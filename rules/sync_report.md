@@ -1,8 +1,8 @@
 # CiliCili 规则同步与测活报告
 
-- 更新时间 (UTC): `2026-12-14 08:52:19`
+- 更新时间 (UTC): `2026-12-15 14:53:34`
 - 候选总数: `54`
-- 通过测活 / 保留输出: `26` / `26`
+- 通过测活 / 保留输出: `27` / `27`
 
 ## 同步日志
 
@@ -29,57 +29,57 @@
 
 | ID | 名称 | 类型 | 状态 | 耗时 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 10001 | SOBT | HTML | 剔除 | 930ms | HTTP 404 |
-| 10002 | 磁力引擎搜索 | HTML | 可用 | 408ms | HTTP 200 可达 |
-| 10003 | 磁力宝 | HTML | 剔除 | 119ms | HTTP 403 |
-| 10004 | 磁力猫 | HTML | 剔除 | 1714ms | HTTP 404 |
-| 10005 | 磁力狗 | HTML | 剔除 | 1075ms | HTTP 404 |
-| 10006 | btfox | HTML | 剔除 | 72ms | 网络异常: <urlopen error [Errno -2] Name or service not known> |
-| 10007 | ØMagnet | HTML | 可用 | 475ms | HTTP 200 可达 |
-| 10008 | 种子吧 | HTML | 剔除 | 184ms | 网络异常: <urlopen error [Errno -2] Name or service not known> |
-| 10009 | 1024BT | HTML | 剔除 | 85ms | HTTP 403 Cloudflare 盾 |
-| 10010 | 吃力网 | HTML | 剔除 | 252ms | HTTP 403 Cloudflare 盾 |
-| 10011 | 磁力树 | HTML | 剔除 | 86ms | HTTP 403 Cloudflare 盾 |
-| 10012 | 小草磁力 | HTML | 剔除 | 546ms | HTTP 403 Cloudflare 盾 |
-| 10013 | BT目录 | HTML | 剔除 | 76ms | HTTP 403 Cloudflare 盾 |
-| 10014 | 简单动漫 | HTML | 剔除 | 482ms | HTTP 404 |
-| 10016 | torrentkitty | HTML | 剔除 | 264ms | HTTP 403 Cloudflare 盾 |
-| 10017 | 吴签磁力 | HTML | 可用 | 1472ms | HTTP 200 可达 |
-| 10018 | 种子搜 | HTML | 剔除 | 829ms | HTTP 404 |
-| 10019 | 磁力爬 | HTML | 可用 | 457ms | HTTP 200 可达 |
-| 10020 | BTMirror | HTML | 剔除 | 708ms | HTTP 401 |
-| 10022 | 磁力海 | HTML | 剔除 | 194ms | HTTP 403 Cloudflare 盾 |
-| 10023 | 飞鱼磁力 | HTML | 剔除 | 669ms | HTTP 403 Cloudflare 盾 |
-| 10024 | 动漫花园 | HTML | 可用 | 564ms | HTTP 200 可达 |
-| 10025 | 磁力天堂 | HTML | 剔除 | 84ms | HTTP 403 Cloudflare 盾 |
-| 10026 | 海盗船 | HTML | 可用 | 1087ms | HTTP 200 可达 |
-| 10027 | 磁力多 | HTML | 可用 | 666ms | HTTP 200 可达 |
-| 10028 | 磁狐搜索 | HTML | 可用 | 521ms | HTTP 200 可达 |
-| 10029 | SKrBT | HTML | 可用 | 258ms | HTTP 200 可达 |
-| 10030 | SoKitty | HTML | 可用 | 121ms | HTTP 200 可达 |
-| 10031 | 52BT | HTML | 剔除 | 84ms | HTTP 403 Cloudflare 盾 |
-| 10032 | 天天磁力 | HTML | 可用 | 982ms | HTTP 200 可达 |
-| 10033 | BT联盟 | HTML | 可用 | 615ms | HTTP 200 可达 |
-| 10034 | 磁力狐 | HTML | 可用 | 979ms | HTTP 200 可达 |
-| 10035 | 磁力搜索 | HTML | 可用 | 355ms | HTTP 200 可达 |
-| 10036 | BTSOW | HTML | 可用 | 309ms | HTTP 200 可达 |
-| 10037 | 磁力星球 | HTML | 可用 | 2875ms | HTTP 200 可达 |
-| 10038 | 吃力网分享 | HTML | 可用 | 353ms | HTTP 200 可达 |
-| 10039 | 高清族 | HTML | 剔除 | 1062ms | HTTP 403 |
-| 10040 | Btkitty | HTML | 剔除 | 1020ms | HTTP 404 |
-| 10041 | 磁力片 | HTML | 可用 | 402ms | HTTP 200 可达 |
-| 10101 | 海盗湾 API | JSON_API | 可用 | 297ms | 命中 100 条 |
-| 10102 | Nyaa 动漫 RSS | RSS | 可用 | 433ms | 命中 1 条 |
-| 10103 | 动漫花园 RSS | RSS | 可用 | 370ms | 命中 2 条 |
-| 10104 | AnimeTosho API | JSON_API | 剔除 | 108ms | 网络异常: <urlopen error [Errno -2] Name or service not known> |
-| 10201 | Uindex | HTML | 剔除 | 80ms | HTTP 403 Cloudflare 盾 |
-| 10202 | Nyaa.si | HTML | 剔除 | 545ms | HTTP 400 |
-| 10203 | Tokyo Toshokan | HTML | 剔除 | 82ms | HTTP 403 Cloudflare 盾 |
-| 10204 | dmhy | HTML | 可用 | 179ms | HTTP 200 可达 |
-| 10205 | EZTV | HTML | 剔除 | 50ms | HTTP 403 Cloudflare 盾 |
-| 10206 | LimeTorrents | HTML | 可用 | 264ms | HTTP 200 可达 |
-| 10207 | The Pirate Bay | JSON_API | 可用 | 273ms | 命中 100 条 |
-| 10208 | 1337x | HTML | 剔除 | 58ms | HTTP 403 Cloudflare 盾 |
-| 10209 | ACG.RIP | HTML | 可用 | 764ms | HTTP 200 可达 |
-| 10210 | 0Magnet | HTML | 可用 | 483ms | HTTP 200 可达 |
-| 10211 | Magnet Cat | HTML | 剔除 | 92ms | HTTP 403 Cloudflare 盾 |
+| 10001 | SOBT | HTML | 剔除 | 920ms | HTTP 404 |
+| 10002 | 磁力引擎搜索 | HTML | 可用 | 337ms | HTTP 200 可达 |
+| 10003 | 磁力宝 | HTML | 剔除 | 111ms | HTTP 403 |
+| 10004 | 磁力猫 | HTML | 剔除 | 930ms | HTTP 404 |
+| 10005 | 磁力狗 | HTML | 剔除 | 919ms | HTTP 404 |
+| 10006 | btfox | HTML | 剔除 | 59ms | 网络异常: <urlopen error [Errno -2] Name or service not known> |
+| 10007 | ØMagnet | HTML | 可用 | 333ms | HTTP 200 可达 |
+| 10008 | 种子吧 | HTML | 剔除 | 55ms | 网络异常: <urlopen error [Errno -2] Name or service not known> |
+| 10009 | 1024BT | HTML | 剔除 | 112ms | HTTP 403 Cloudflare 盾 |
+| 10010 | 吃力网 | HTML | 剔除 | 308ms | HTTP 403 Cloudflare 盾 |
+| 10011 | 磁力树 | HTML | 剔除 | 268ms | HTTP 403 Cloudflare 盾 |
+| 10012 | 小草磁力 | HTML | 剔除 | 475ms | HTTP 403 Cloudflare 盾 |
+| 10013 | BT目录 | HTML | 剔除 | 286ms | HTTP 403 Cloudflare 盾 |
+| 10014 | 简单动漫 | HTML | 剔除 | 473ms | HTTP 404 |
+| 10016 | torrentkitty | HTML | 可用 | 905ms | HTTP 200 可达 |
+| 10017 | 吴签磁力 | HTML | 可用 | 1443ms | HTTP 200 可达 |
+| 10018 | 种子搜 | HTML | 剔除 | 1305ms | HTTP 404 |
+| 10019 | 磁力爬 | HTML | 可用 | 394ms | HTTP 200 可达 |
+| 10020 | BTMirror | HTML | 剔除 | 647ms | HTTP 401 |
+| 10022 | 磁力海 | HTML | 剔除 | 187ms | HTTP 403 Cloudflare 盾 |
+| 10023 | 飞鱼磁力 | HTML | 剔除 | 413ms | HTTP 403 Cloudflare 盾 |
+| 10024 | 动漫花园 | HTML | 可用 | 513ms | HTTP 200 可达 |
+| 10025 | 磁力天堂 | HTML | 剔除 | 120ms | HTTP 403 Cloudflare 盾 |
+| 10026 | 海盗船 | HTML | 可用 | 1024ms | HTTP 200 可达 |
+| 10027 | 磁力多 | HTML | 可用 | 419ms | HTTP 200 可达 |
+| 10028 | 磁狐搜索 | HTML | 可用 | 313ms | HTTP 200 可达 |
+| 10029 | SKrBT | HTML | 可用 | 190ms | HTTP 200 可达 |
+| 10030 | SoKitty | HTML | 可用 | 98ms | HTTP 200 可达 |
+| 10031 | 52BT | HTML | 剔除 | 114ms | HTTP 403 Cloudflare 盾 |
+| 10032 | 天天磁力 | HTML | 可用 | 711ms | HTTP 200 可达 |
+| 10033 | BT联盟 | HTML | 可用 | 605ms | HTTP 200 可达 |
+| 10034 | 磁力狐 | HTML | 可用 | 654ms | HTTP 200 可达 |
+| 10035 | 磁力搜索 | HTML | 可用 | 394ms | HTTP 200 可达 |
+| 10036 | BTSOW | HTML | 可用 | 120ms | HTTP 200 可达 |
+| 10037 | 磁力星球 | HTML | 可用 | 1368ms | HTTP 200 可达 |
+| 10038 | 吃力网分享 | HTML | 可用 | 348ms | HTTP 200 可达 |
+| 10039 | 高清族 | HTML | 剔除 | 1027ms | HTTP 403 |
+| 10040 | Btkitty | HTML | 剔除 | 862ms | HTTP 404 |
+| 10041 | 磁力片 | HTML | 可用 | 210ms | HTTP 200 可达 |
+| 10101 | 海盗湾 API | JSON_API | 可用 | 101ms | 命中 100 条 |
+| 10102 | Nyaa 动漫 RSS | RSS | 可用 | 654ms | 命中 1 条 |
+| 10103 | 动漫花园 RSS | RSS | 可用 | 304ms | 命中 2 条 |
+| 10104 | AnimeTosho API | JSON_API | 剔除 | 189ms | 网络异常: <urlopen error [Errno -2] Name or service not known> |
+| 10201 | Uindex | HTML | 剔除 | 82ms | HTTP 403 Cloudflare 盾 |
+| 10202 | Nyaa.si | HTML | 剔除 | 989ms | HTTP 400 |
+| 10203 | Tokyo Toshokan | HTML | 剔除 | 120ms | HTTP 403 Cloudflare 盾 |
+| 10204 | dmhy | HTML | 可用 | 154ms | HTTP 200 可达 |
+| 10205 | EZTV | HTML | 剔除 | 113ms | HTTP 403 Cloudflare 盾 |
+| 10206 | LimeTorrents | HTML | 可用 | 303ms | HTTP 200 可达 |
+| 10207 | The Pirate Bay | JSON_API | 可用 | 53ms | 命中 100 条 |
+| 10208 | 1337x | HTML | 剔除 | 90ms | HTTP 403 Cloudflare 盾 |
+| 10209 | ACG.RIP | HTML | 可用 | 749ms | HTTP 200 可达 |
+| 10210 | 0Magnet | HTML | 可用 | 327ms | HTTP 200 可达 |
+| 10211 | Magnet Cat | HTML | 剔除 | 123ms | HTTP 403 Cloudflare 盾 |
