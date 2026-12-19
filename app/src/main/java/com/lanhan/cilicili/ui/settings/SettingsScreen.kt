@@ -2,65 +2,95 @@ package com.lanhan.cilicili.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanhan.cilicili.BuildConfig
+import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.domain.update.ReleaseInfo
-import com.lanhan.cilicili.ui.components.InstrumentHairline
-import com.lanhan.cilicili.ui.components.InstrumentSegmentedControl
-import com.lanhan.cilicili.ui.components.InstrumentSwitch
-import com.lanhan.cilicili.ui.components.InstrumentTopBar
-import com.lanhan.cilicili.ui.components.VernierRulerSlider
-import com.lanhan.cilicili.ui.theme.InstrumentTheme
+import com.lanhan.cilicili.ui.components.CiliIcons
+import com.lanhan.cilicili.ui.prism.GlyphTone
+import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
+import com.lanhan.cilicili.ui.prism.PresetSeedColors
+import com.lanhan.cilicili.ui.prism.PrismAlertDialog
+import com.lanhan.cilicili.ui.prism.PrismCard
+import com.lanhan.cilicili.ui.prism.PrismDivider
+import com.lanhan.cilicili.ui.prism.PrismFilledTextField
+import com.lanhan.cilicili.ui.prism.PrismGlyphBadge
+import com.lanhan.cilicili.ui.prism.PrismGroupedSection
+import com.lanhan.cilicili.ui.prism.PrismIconButton
+import com.lanhan.cilicili.ui.prism.PrismListRow
+import com.lanhan.cilicili.ui.prism.PrismSegmentedControl
+import com.lanhan.cilicili.ui.prism.PrismSelectionBadge
+import com.lanhan.cilicili.ui.prism.PrismSelectionCheck
+import com.lanhan.cilicili.ui.prism.PrismShape
+import com.lanhan.cilicili.ui.prism.PrismSlider
+import com.lanhan.cilicili.ui.prism.PrismSwitch
+import com.lanhan.cilicili.ui.prism.PrismTonalButton
+import com.lanhan.cilicili.ui.prism.PrismTopBar
+import com.lanhan.cilicili.ui.prism.PrismTypography
+import com.lanhan.cilicili.ui.prism.parseHexColor
+import com.lanhan.cilicili.ui.prism.toHexRgbString
+import com.lanhan.cilicili.ui.theme.PrismTheme
+
+object SettingsRoutes {
+    const val APPEARANCE = "settings/appearance"
+    const val DNS = "settings/dns"
+    const val ENGINE = "settings/engine"
+}
 
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     snackbarHostState: SnackbarHostState,
+    onOpenAppearance: () -> Unit,
+    onOpenDns: () -> Unit,
+    onOpenEngine: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
-    val c = InstrumentTheme.colors
+    val scheme = PrismTheme.colors
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -69,19 +99,27 @@ fun SettingsScreen(
         }
     }
 
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockClearance = 104.dp + bottomInset
+
+    val dnsShortLabel = when (settings.dohProvider) {
+        DohProvider.SYSTEM -> "系统默认"
+        DohProvider.ALIDNS -> "AliDNS"
+        DohProvider.CLOUDFLARE -> "Cloudflare"
+        DohProvider.QUAD9 -> "Quad9"
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(c.bg),
+            .background(scheme.pageBackground),
     ) {
-        InstrumentTopBar(
-            leading = {
+        PrismTopBar(
+            title = {
                 Text(
                     text = "设置",
-                    fontSize = 14.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = c.text,
+                    style = PrismTypography.title1,
+                    color = scheme.onSurface,
                 )
             },
         )
@@ -89,473 +127,120 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(top = 6.dp, bottom = dockClearance),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            // 01 · DNS-over-HTTPS (2x2 Matrix)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "01 · DNS-over-HTTPS",
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = c.muted,
-                    )
-                    Text(
-                        text = settings.dohProvider.name,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.accent,
-                    )
-                }
-
-                val rows = DohProvider.entries.chunked(2)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rows.forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            pair.forEach { provider ->
-                                val selected = settings.dohProvider == provider
-                                val subText = provider.bootstrapIps.firstOrNull() ?: "系统解析"
-                                val title = when (provider) {
-                                    DohProvider.SYSTEM -> "系统默认"
-                                    DohProvider.ALIDNS -> "阿里 AliDNS"
-                                    DohProvider.CLOUDFLARE -> "Cloudflare"
-                                    DohProvider.QUAD9 -> "Quad9"
-                                }
-                                Surface(
-                                    onClick = { viewModel.setDohProvider(provider) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (selected) c.accent.copy(alpha = 0.10f) else c.panel,
-                                    border = BorderStroke(1.dp, if (selected) c.accent else c.hairline),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = title,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = c.text,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (selected) c.accent else c.tick),
-                                            )
-                                        }
-                                        Text(
-                                            text = subText,
-                                            fontSize = 12.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = c.muted,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            InstrumentHairline()
-
-            // 02 · Engine Concurrency & Timeout (Vernier Rulers)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                Text(
-                    text = "02 · 引擎并发",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.muted,
+            // Section 1: Two-level sub-page entries
+            PrismGroupedSection {
+                PrismListRow(
+                    title = "外观",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Palette, tone = GlyphTone.Settings) },
+                    trailing = {
+                        DisclosureValue("${settings.colorStyle.label} · ${settings.themeMode.label}")
+                    },
+                    onClick = onOpenAppearance,
                 )
 
-                VernierRulerSlider(
-                    label = "最大并发站点数",
-                    valueText = settings.maxConcurrency.toString().padStart(2, '0'),
-                    value = settings.maxConcurrency,
-                    valueRange = 2..12,
-                    majorTicks = listOf(2 to "02", 7 to "07", 12 to "12"),
-                    minorIntervals = 10,
-                    onValueChange = viewModel::setMaxConcurrency,
+                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+
+                PrismListRow(
+                    title = "DNS",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Globe, tone = GlyphTone.Connection) },
+                    trailing = { DisclosureValue(dnsShortLabel) },
+                    onClick = onOpenDns,
                 )
 
-                VernierRulerSlider(
-                    label = "单站请求超时",
-                    valueText = "${settings.timeoutSeconds}s",
-                    value = settings.timeoutSeconds,
-                    valueRange = 5..30,
-                    majorTicks = listOf(
-                        5 to "5s",
-                        10 to "10s",
-                        15 to "15s",
-                        20 to "20s",
-                        25 to "25s",
-                        30 to "30s",
-                    ),
-                    minorIntervals = 10,
-                    onValueChange = viewModel::setTimeoutSeconds,
+                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+
+                PrismListRow(
+                    title = "检索",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Bolt, tone = GlyphTone.Data) },
+                    trailing = {
+                        DisclosureValue("${settings.maxConcurrency}并发 · ${settings.timeoutSeconds}s")
+                    },
+                    onClick = onOpenEngine,
                 )
             }
 
-            InstrumentHairline()
-
-            // 03 · Interaction & Appearance (3-Way Physical Switches)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text(
-                    text = "03 · 交互与外观",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.muted,
+            // Section 2: Privacy & Cache
+            PrismGroupedSection(title = "隐私") {
+                PrismListRow(
+                    title = "无痕模式",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Incognito, tone = GlyphTone.Settings) },
+                    trailing = {
+                        PrismSwitch(
+                            checked = settings.incognitoMode,
+                            onCheckedChange = viewModel::setIncognitoMode,
+                        )
+                    },
+                    onClick = { viewModel.setIncognitoMode(!settings.incognitoMode) },
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "点击搜索结果默认动作",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = c.text,
-                    )
-                    InstrumentSegmentedControl(
-                        options = listOf(
-                            DefaultResultAction.ASK to "询问",
-                            DefaultResultAction.COPY to "复制",
-                            DefaultResultAction.OPEN_DOWNLOADER to "下载",
-                        ),
-                        selected = settings.defaultAction,
-                        onSelect = viewModel::setDefaultAction,
-                    )
-                }
+                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "外观材质",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = c.text,
-                    )
-                    InstrumentSegmentedControl(
-                        options = listOf(
-                            ThemeMode.SYSTEM to "跟随",
-                            ThemeMode.DARK to "石墨",
-                            ThemeMode.LIGHT to "陶瓷",
-                        ),
-                        selected = settings.themeMode,
-                        onSelect = viewModel::setThemeMode,
-                    )
-                }
-            }
-
-            InstrumentHairline()
-
-            // 04 · Cache & Privacy
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "04 · 缓存与隐私",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.muted,
+                PrismListRow(
+                    title = "过盾缓存",
+                    subtitle = "${uiState.verifiedCfHostCount} 个",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Key, tone = GlyphTone.Connection) },
+                    trailing = {
+                        PrismTonalButton(
+                            text = "清除",
+                            onClick = viewModel::clearCfSessions,
+                            enabled = uiState.verifiedCfHostCount > 0,
+                            height = 34.dp,
+                        )
+                    },
                 )
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    color = c.panel,
-                    border = BorderStroke(1.dp, c.hairline),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        // Incognito toggle
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "无痕检索",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = c.text,
-                                )
-                                Text(
-                                    text = "不记录检索历史关键词",
-                                    fontSize = 12.sp,
-                                    color = c.muted,
-                                )
-                            }
-                            InstrumentSwitch(
-                                checked = settings.incognitoMode,
-                                onCheckedChange = viewModel::setIncognitoMode,
-                            )
-                        }
+                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
 
-                        InstrumentHairline()
-
-                        // CF Session Cache
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "过盾凭证缓存",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = c.text,
-                                )
-                                Text(
-                                    text = "${uiState.verifiedCfHostCount} 个域名",
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = c.muted,
-                                )
-                            }
-                            Surface(
-                                onClick = viewModel::clearCfSessions,
-                                enabled = uiState.verifiedCfHostCount > 0,
-                                shape = RoundedCornerShape(6.dp),
-                                color = c.chip,
-                                border = BorderStroke(1.dp, c.hairline),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .height(30.dp)
-                                        .padding(horizontal = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "清除",
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = if (uiState.verifiedCfHostCount > 0) c.text else c.muted,
-                                    )
-                                }
-                            }
-                        }
-
-                        InstrumentHairline()
-
-                        // History clear
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "本地检索历史",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = c.text,
-                                )
-                                Text(
-                                    text = "${uiState.historyCount} 条记录",
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = c.muted,
-                                )
-                            }
-                            Surface(
-                                onClick = viewModel::clearSearchHistory,
-                                enabled = uiState.historyCount > 0,
-                                shape = RoundedCornerShape(6.dp),
-                                color = c.chip,
-                                border = BorderStroke(1.dp, c.hairline),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .height(30.dp)
-                                        .padding(horizontal = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "清空",
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = if (uiState.historyCount > 0) c.text else c.muted,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            InstrumentHairline()
-
-            // 05 · Version & Update Nameplate Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "05 · 版本与更新",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.muted,
+                PrismListRow(
+                    title = "搜索历史",
+                    subtitle = "${uiState.historyCount} 条",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Trash, tone = GlyphTone.System) },
+                    trailing = {
+                        PrismTonalButton(
+                            text = "清空",
+                            onClick = viewModel::clearSearchHistory,
+                            enabled = uiState.historyCount > 0,
+                            height = 34.dp,
+                            contentColor = if (uiState.historyCount > 0) scheme.destructive else scheme.onSurfaceVariant,
+                        )
+                    },
                 )
-
-                Surface(
-                    onClick = viewModel::checkForUpdate,
-                    enabled = !uiState.isCheckingUpdate,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    color = c.panel,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (uiState.isCheckingUpdate) c.accent.copy(alpha = 0.65f) else c.hairline,
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(if (uiState.isCheckingUpdate) c.accent else c.ok),
-                                )
-                                Text(
-                                    text = "CiliCili v${BuildConfig.VERSION_NAME}",
-                                    fontSize = 13.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = c.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Text(
-                                text = if (uiState.isCheckingUpdate) {
-                                    "正在连接 GitHub Releases 通道..."
-                                } else {
-                                    "BUILD #${BuildConfig.VERSION_CODE} · GitHub Releases 更新通道"
-                                },
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = c.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Surface(
-                            onClick = viewModel::checkForUpdate,
-                            enabled = !uiState.isCheckingUpdate,
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (uiState.isCheckingUpdate) c.accent.copy(alpha = 0.12f) else c.chip,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (uiState.isCheckingUpdate) c.accent else c.hairline,
-                            ),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .height(30.dp)
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Crossfade(
-                                    targetState = uiState.isCheckingUpdate,
-                                    animationSpec = tween(140),
-                                    label = "checkUpdateCrossfade",
-                                ) { checking ->
-                                    if (checking) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(11.dp),
-                                                strokeWidth = 1.6.dp,
-                                                color = c.accent,
-                                            )
-                                            Text(
-                                                text = "检查中",
-                                                fontSize = 12.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = c.accent,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    } else {
-                                        Text(
-                                            text = "检查更新",
-                                            fontSize = 12.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Medium,
-                                            color = c.text,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            // Section 3: About & Updates
+            PrismGroupedSection(title = "关于") {
+                PrismListRow(
+                    title = "CiliCili v${BuildConfig.VERSION_NAME}",
+                    subtitle = "Build ${BuildConfig.VERSION_CODE}",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Info, tone = GlyphTone.Data) },
+                    trailing = {
+                        Crossfade(
+                            targetState = uiState.isCheckingUpdate,
+                            animationSpec = tween(160),
+                            label = "updateSpinner",
+                        ) { checking ->
+                            if (checking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = scheme.primary,
+                                )
+                            } else {
+                                PrismTonalButton(
+                                    text = "检查更新",
+                                    onClick = viewModel::checkForUpdate,
+                                    height = 34.dp,
+                                )
+                            }
+                        }
+                    },
+                    onClick = { if (!uiState.isCheckingUpdate) viewModel.checkForUpdate() },
+                )
+            }
         }
     }
 
@@ -577,185 +262,495 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ReleaseUpdateDialog(
-    release: ReleaseInfo,
-    onDismiss: () -> Unit,
-    onDownload: (ReleaseInfo) -> Unit,
+fun SettingsAppearanceScreen(
+    viewModel: SettingsViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val c = InstrumentTheme.colors
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val settings = uiState.settings
+    val scheme = PrismTheme.colors
+    var showHexDialog by remember { mutableStateOf(false) }
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            color = c.panel,
-            border = BorderStroke(1.dp, c.hairline),
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(scheme.pageBackground),
+    ) {
+        PrismTopBar(
+            navigationIcon = {
+                PrismIconButton(
+                    icon = CiliIcons.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
+                    size = 38.dp,
+                )
+            },
+            title = {
+                Text(
+                    text = "外观",
+                    style = PrismTypography.title2,
+                    color = scheme.onSurface,
+                )
+            },
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp, bottom = 28.dp + bottomInset),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Header Section
+            PrismGroupedSection {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PrismSegmentedControl(
+                        options = ThemeMode.entries.map { it to it.label },
+                        selected = settings.themeMode,
+                        onSelect = viewModel::setThemeMode,
+                    )
+                    PrismSegmentedControl(
+                        options = ColorStyle.entries.map { it to it.label },
+                        selected = settings.colorStyle,
+                        onSelect = viewModel::setColorStyle,
+                    )
+                }
+            }
+
+            PrismGroupedSection(title = "主色") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(c.accent),
-                            )
+                            PrismGlyphBadge(icon = CiliIcons.Palette, tone = GlyphTone.Connection)
                             Text(
-                                text = "发现新版本",
-                                fontSize = 14.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = c.text,
+                                text = "主题主色",
+                                style = PrismTypography.bodyMedium,
+                                color = scheme.onSurface,
                             )
                         }
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(c.accent.copy(alpha = 0.14f))
-                                .border(1.dp, c.accent, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = "v${release.versionName}",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = c.accent,
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = buildString {
-                            append("当前 v${BuildConfig.VERSION_NAME} → 最新 ${release.tagName}")
-                            if (release.publishedAt.length >= 10) {
-                                append(" · ${release.publishedAt.take(10)}")
-                            }
-                        },
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = c.muted,
-                    )
-
-                    if (release.title.isNotBlank() && release.title != release.tagName) {
                         Text(
-                            text = release.title,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.text,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            text = if (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                "跟随壁纸"
+                            } else {
+                                PresetSeedColors.firstOrNull { it.argb == settings.seedColorArgb }?.name
+                                    ?: settings.seedColorArgb.toHexRgbString()
+                            },
+                            style = PrismTypography.tabularFootnote,
+                            color = scheme.onSurfaceVariant,
                         )
                     }
-                }
 
-                InstrumentHairline()
-
-                // Changelog Scroll Area
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "CHANGELOG · 变更日志",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = c.muted,
-                    )
-
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 84.dp, max = 240.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(c.bg)
-                            .border(1.dp, c.hairline, RoundedCornerShape(6.dp))
-                            .verticalScroll(rememberScrollState())
-                            .padding(12.dp),
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = release.changelog,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = c.text,
-                            lineHeight = 18.sp,
-                        )
-                    }
-                }
-
-                InstrumentHairline()
-
-                // Action Buttons
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(6.dp),
-                        color = c.chip,
-                        border = BorderStroke(1.dp, c.hairline),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(38.dp)
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "稍后",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Medium,
-                                color = c.text,
-                            )
+                        val isCustom = PresetSeedColors.none { it.argb == settings.seedColorArgb } && !settings.dynamicColor
+                        PresetSeedColors.forEach { preset ->
+                            val selected = !settings.dynamicColor && settings.seedColorArgb == preset.argb
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(preset.color)
+                                    .clickable {
+                                        if (settings.dynamicColor) {
+                                            viewModel.setDynamicColor(false)
+                                        }
+                                        viewModel.setSeedColorArgb(preset.argb)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PrismSelectionBadge(
+                                    selected = selected,
+                                    size = 20.dp,
+                                    badgeColor = Color.White.copy(alpha = 0.92f),
+                                    checkColor = preset.color,
+                                )
+                            }
                         }
-                    }
 
-                    Surface(
-                        onClick = { onDownload(release) },
-                        modifier = Modifier.weight(1.4f),
-                        shape = RoundedCornerShape(6.dp),
-                        color = c.accent,
-                    ) {
                         Box(
                             modifier = Modifier
-                                .height(38.dp)
-                                .padding(horizontal = 12.dp),
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isCustom) Color(settings.seedColorArgb)
+                                    else LocalSurfaceLevel.current.next.colorOf(scheme),
+                                )
+                                .clickable { showHexDialog = true },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "前往下载 APK",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = c.onAccent,
-                            )
+                            if (isCustom) {
+                                PrismSelectionBadge(
+                                    selected = true,
+                                    size = 20.dp,
+                                    badgeColor = Color.White.copy(alpha = 0.92f),
+                                    checkColor = Color(settings.seedColorArgb),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = CiliIcons.Plus,
+                                    contentDescription = "自定义主题色",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
+
+            PrismGroupedSection {
+                PrismListRow(
+                    title = "液态玻璃",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Sparkle, tone = GlyphTone.Settings) },
+                    trailing = {
+                        PrismSwitch(
+                            checked = settings.liquidGlass,
+                            onCheckedChange = viewModel::setLiquidGlass,
+                        )
+                    },
+                    onClick = { viewModel.setLiquidGlass(!settings.liquidGlass) },
+                )
+
+                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+
+                PrismListRow(
+                    title = "纯黑模式",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Moon, tone = GlyphTone.System) },
+                    trailing = {
+                        PrismSwitch(
+                            checked = settings.pureBlack,
+                            onCheckedChange = viewModel::setPureBlack,
+                        )
+                    },
+                    onClick = { viewModel.setPureBlack(!settings.pureBlack) },
+                )
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+                    PrismListRow(
+                        title = "壁纸取色",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Globe, tone = GlyphTone.Data) },
+                        trailing = {
+                            PrismSwitch(
+                                checked = settings.dynamicColor,
+                                onCheckedChange = viewModel::setDynamicColor,
+                            )
+                        },
+                        onClick = { viewModel.setDynamicColor(!settings.dynamicColor) },
+                    )
+                }
+            }
         }
     }
+
+    if (showHexDialog) {
+        CustomSeedColorDialog(
+            initialArgb = settings.seedColorArgb,
+            onDismiss = { showHexDialog = false },
+            onConfirm = { newArgb ->
+                showHexDialog = false
+                viewModel.setDynamicColor(false)
+                viewModel.setSeedColorArgb(newArgb)
+            },
+        )
+    }
+}
+
+@Composable
+fun SettingsDnsScreen(
+    viewModel: SettingsViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val settings = uiState.settings
+    val scheme = PrismTheme.colors
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(scheme.pageBackground),
+    ) {
+        PrismTopBar(
+            navigationIcon = {
+                PrismIconButton(
+                    icon = CiliIcons.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
+                    size = 38.dp,
+                )
+            },
+            title = {
+                Text(
+                    text = "DNS",
+                    style = PrismTypography.title2,
+                    color = scheme.onSurface,
+                )
+            },
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp, bottom = 28.dp + bottomInset),
+        ) {
+            PrismGroupedSection {
+                DohProvider.entries.forEachIndexed { idx, provider ->
+                    if (idx > 0) PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                    val selected = settings.dohProvider == provider
+                    val title = when (provider) {
+                        DohProvider.SYSTEM -> "系统默认"
+                        DohProvider.ALIDNS -> "阿里 AliDNS"
+                        DohProvider.CLOUDFLARE -> "Cloudflare"
+                        DohProvider.QUAD9 -> "Quad9"
+                    }
+                    val subtitle = provider.bootstrapIps.firstOrNull()
+                    PrismListRow(
+                        title = title,
+                        subtitle = subtitle,
+                        trailing = { PrismSelectionCheck(selected = selected) },
+                        onClick = { viewModel.setDohProvider(provider) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsEngineScreen(
+    viewModel: SettingsViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val settings = uiState.settings
+    val scheme = PrismTheme.colors
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(scheme.pageBackground),
+    ) {
+        PrismTopBar(
+            navigationIcon = {
+                PrismIconButton(
+                    icon = CiliIcons.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
+                    size = 38.dp,
+                )
+            },
+            title = {
+                Text(
+                    text = "检索",
+                    style = PrismTypography.title2,
+                    color = scheme.onSurface,
+                )
+            },
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp, bottom = 28.dp + bottomInset),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            PrismGroupedSection {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    PrismSlider(
+                        label = "并发数",
+                        valueText = "${settings.maxConcurrency}",
+                        value = settings.maxConcurrency,
+                        valueRange = 2..12,
+                        onValueChange = viewModel::setMaxConcurrency,
+                    )
+                    PrismSlider(
+                        label = "超时",
+                        valueText = "${settings.timeoutSeconds}s",
+                        value = settings.timeoutSeconds,
+                        valueRange = 5..30,
+                        onValueChange = viewModel::setTimeoutSeconds,
+                    )
+                }
+            }
+
+            PrismGroupedSection(title = "点击行为") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    PrismSegmentedControl(
+                        options = listOf(
+                            DefaultResultAction.ASK to "询问",
+                            DefaultResultAction.COPY to "复制",
+                            DefaultResultAction.OPEN_DOWNLOADER to "下载",
+                        ),
+                        selected = settings.defaultAction,
+                        onSelect = viewModel::setDefaultAction,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisclosureValue(value: String) {
+    val scheme = PrismTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = value,
+            style = PrismTypography.tabularSubheadline,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            imageVector = CiliIcons.ChevronRight,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun CustomSeedColorDialog(
+    initialArgb: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit,
+) {
+    val scheme = PrismTheme.colors
+    var hexText by remember(initialArgb) { mutableStateOf(initialArgb.toHexRgbString()) }
+    val parsedColor = parseHexColor(hexText)
+
+    PrismAlertDialog(
+        onDismissRequest = onDismiss,
+        title = "自定义主色",
+        content = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(PrismShape.md)
+                        .background(parsedColor?.let { Color(it) } ?: scheme.surfaceContainerHighest),
+                )
+                PrismFilledTextField(
+                    value = hexText,
+                    onValueChange = { hexText = it.take(9) },
+                    placeholder = "#007AFF",
+                    textStyle = PrismTypography.codeFootnote,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (hexText.isNotBlank() && parsedColor == null) {
+                Text(
+                    text = "色值格式无效，请输入 #RRGGBB。",
+                    style = PrismTypography.caption1,
+                    color = scheme.error,
+                )
+            }
+        },
+        confirmText = "应用",
+        confirmEnabled = parsedColor != null,
+        onConfirm = { parsedColor?.let(onConfirm) },
+    )
+}
+
+@Composable
+private fun ReleaseUpdateDialog(
+    release: ReleaseInfo,
+    onDismiss: () -> Unit,
+    onDownload: (ReleaseInfo) -> Unit,
+) {
+    val scheme = PrismTheme.colors
+    val subtitle = buildString {
+        append("当前 v${BuildConfig.VERSION_NAME} → 最新 ${release.tagName}")
+        if (release.publishedAt.length >= 10) {
+            append(" · ${release.publishedAt.take(10)}")
+        }
+    }
+
+    PrismAlertDialog(
+        onDismissRequest = onDismiss,
+        title = "发现新版本 v${release.versionName}",
+        message = subtitle,
+        content = {
+            if (release.title.isNotBlank() && release.title != release.tagName) {
+                Text(
+                    text = release.title,
+                    style = PrismTypography.calloutMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            PrismCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 84.dp, max = 240.dp),
+                shape = PrismShape.md,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        text = release.changelog,
+                        style = PrismTypography.footnote,
+                        color = scheme.onSurface,
+                    )
+                }
+            }
+        },
+        confirmText = "下载 APK",
+        dismissText = "稍后",
+        onConfirm = { onDownload(release) },
+    )
 }

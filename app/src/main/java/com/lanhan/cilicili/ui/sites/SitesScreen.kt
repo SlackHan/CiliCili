@@ -3,23 +3,21 @@ package com.lanhan.cilicili.ui.sites
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,20 +25,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
+import com.lanhan.cilicili.ui.components.CiliIcons
 import com.lanhan.cilicili.ui.components.CloudflareVerifyDialog
-import com.lanhan.cilicili.ui.components.InstrumentHairline
-import com.lanhan.cilicili.ui.components.InstrumentTopBar
-import com.lanhan.cilicili.ui.theme.InstrumentTheme
+import com.lanhan.cilicili.ui.prism.PrismEmptyState
+import com.lanhan.cilicili.ui.prism.PrismFilledButton
+import com.lanhan.cilicili.ui.prism.PrismIconButton
+import com.lanhan.cilicili.ui.prism.PrismTopBar
+import com.lanhan.cilicili.ui.prism.PrismTypography
+import com.lanhan.cilicili.ui.theme.PrismTheme
 
 @Composable
 fun SitesScreen(
@@ -50,12 +47,13 @@ fun SitesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val c = InstrumentTheme.colors
+    val scheme = PrismTheme.colors
 
     var showHealthDialog by remember { mutableStateOf(false) }
     var showImportJsonDialog by remember { mutableStateOf(false) }
     var showSubscriptionDialog by remember { mutableStateOf(false) }
     var showAddApiDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect ->
@@ -75,128 +73,147 @@ fun SitesScreen(
     val healthyCount = state.allRules.count { it.healthStatus == SiteHealthStatus.OK }
     val cfCount = state.allRules.count { it.healthStatus == SiteHealthStatus.CF_CHALLENGE }
     val otherCount = (totalCount - healthyCount - cfCount).coerceAtLeast(0)
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockClearance = 104.dp + bottomInset
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(c.bg),
+            .background(scheme.pageBackground),
     ) {
-        // Top Strip
-        InstrumentTopBar(
-            leading = {
+        PrismTopBar(
+            title = {
                 Text(
                     text = "节点",
-                    fontSize = 14.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = c.text,
+                    style = PrismTypography.title1,
+                    color = scheme.onSurface,
                 )
             },
-            trailing = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        onClick = { showAddApiDialog = true },
-                        shape = RoundedCornerShape(6.dp),
-                        color = c.chip,
-                        border = BorderStroke(1.dp, c.hairline),
-                    ) {
-                        Box(
-                            modifier = Modifier.size(32.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "+",
-                                fontSize = 16.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = c.text,
-                            )
-                        }
-                    }
+            actions = {
+                PrismIconButton(
+                    icon = CiliIcons.Plus,
+                    contentDescription = "添加聚合源",
+                    onClick = { showAddApiDialog = true },
+                    size = 38.dp,
+                )
 
-                    Surface(
-                        onClick = {
-                            if (state.isCheckingHealth) viewModel.cancelHealthCheck() else showHealthDialog = true
-                        },
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (state.isCheckingHealth) c.activeBg else c.accent,
+                Box {
+                    PrismIconButton(
+                        icon = CiliIcons.MoreVert,
+                        contentDescription = "更多操作",
+                        onClick = { showMoreMenu = true },
+                        size = 38.dp,
+                    )
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .height(32.dp)
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (state.isCheckingHealth) c.accent else c.onAccent),
-                            )
-                            Text(
-                                text = if (state.isCheckingHealth) "停止" else "全部测活",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (state.isCheckingHealth) c.activeText else c.onAccent,
-                            )
-                        }
+                        DropdownMenuItem(
+                            text = { Text("添加 Prowlarr / Torznab 源", style = PrismTypography.calloutMedium) },
+                            onClick = {
+                                showMoreMenu = false
+                                showAddApiDialog = true
+                            },
+                        )
+                        HorizontalDivider(color = scheme.divider)
+                        DropdownMenuItem(
+                            text = { Text("仅启用可用站点", style = PrismTypography.calloutMedium) },
+                            onClick = {
+                                showMoreMenu = false
+                                viewModel.enableOnlyHealthy()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("全部启用", style = PrismTypography.calloutMedium) },
+                            onClick = {
+                                showMoreMenu = false
+                                viewModel.enableAll()
+                            },
+                        )
+                        HorizontalDivider(color = scheme.divider)
+                        DropdownMenuItem(
+                            text = { Text("导入 JSON 规则", style = PrismTypography.calloutMedium) },
+                            onClick = {
+                                showMoreMenu = false
+                                showImportJsonDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("远程订阅更新", style = PrismTypography.calloutMedium) },
+                            onClick = {
+                                showMoreMenu = false
+                                showSubscriptionDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("导出 JSON 到剪贴板", style = PrismTypography.calloutMedium) },
+                            onClick = {
+                                showMoreMenu = false
+                                viewModel.exportJson()
+                            },
+                        )
+                        HorizontalDivider(color = scheme.divider)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "重置为内置规则",
+                                    style = PrismTypography.calloutMedium,
+                                    color = scheme.destructive,
+                                )
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                viewModel.resetDefaults()
+                            },
+                        )
                     }
                 }
+
+                PrismFilledButton(
+                    text = if (state.isCheckingHealth) "停止" else "测活",
+                    onClick = {
+                        if (state.isCheckingHealth) viewModel.cancelHealthCheck() else showHealthDialog = true
+                    },
+                    height = 38.dp,
+                    containerColor = if (state.isCheckingHealth) scheme.onSurface else scheme.primary,
+                    contentColor = if (state.isCheckingHealth) scheme.pageBackground else scheme.onPrimary,
+                )
             },
         )
 
-        // Global Health Summary + Filter Area
-        SitesTelemetryHeader(
-            state = state,
-            totalCount = totalCount,
-            enabledCount = enabledCount,
-            healthyCount = healthyCount,
-            cfCount = cfCount,
-            otherCount = otherCount,
-            onSearchQueryChange = viewModel::setSearchQuery,
-            onFilterSelect = viewModel::setFilter,
-            onShowAddApiDialog = { showAddApiDialog = true },
-            onEnableOnlyHealthy = viewModel::enableOnlyHealthy,
-            onEnableAll = viewModel::enableAll,
-            onShowImportJsonDialog = { showImportJsonDialog = true },
-            onShowSubscriptionDialog = { showSubscriptionDialog = true },
-            onExportJson = viewModel::exportJson,
-            onResetDefaults = viewModel::resetDefaults,
-        )
-
-        InstrumentHairline()
-
-        // Node Telemetry Rows
-        if (state.filteredRules.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "没有匹配的节点",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.muted,
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = dockClearance),
+        ) {
+            item(key = "sites_overview_header") {
+                SitesOverviewHeader(
+                    state = state,
+                    totalCount = totalCount,
+                    enabledCount = enabledCount,
+                    healthyCount = healthyCount,
+                    cfCount = cfCount,
+                    otherCount = otherCount,
+                    onSearchQueryChange = viewModel::setSearchQuery,
+                    onFilterSelect = viewModel::setFilter,
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 12.dp),
-            ) {
+
+            if (state.filteredRules.isEmpty()) {
+                item(key = "sites_empty") {
+                    PrismEmptyState(
+                        icon = CiliIcons.Nodes,
+                        title = "无匹配节点",
+                    )
+                }
+            } else {
                 items(state.filteredRules, key = { it.id }) { rule ->
-                    NodeTelemetryRow(
+                    NodeStatusCard(
                         rule = rule,
                         onToggle = { enabled -> viewModel.toggleSite(rule.id, enabled) },
                         onClick = { viewModel.openInspect(rule) },
                         onVerifyCf = { viewModel.openCfVerifyForSite(rule) },
                     )
-                    InstrumentHairline()
                 }
             }
         }

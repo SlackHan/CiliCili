@@ -7,10 +7,9 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,27 +22,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
@@ -52,45 +46,42 @@ import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
 import com.lanhan.cilicili.ui.components.CiliIcons
-import com.lanhan.cilicili.ui.theme.InstrumentTheme
+import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
+import com.lanhan.cilicili.ui.prism.PrismDivider
+import com.lanhan.cilicili.ui.prism.PrismPillChip
+import com.lanhan.cilicili.ui.prism.PrismSearchField
+import com.lanhan.cilicili.ui.prism.PrismSelectionCheck
+import com.lanhan.cilicili.ui.prism.PrismShape
+import com.lanhan.cilicili.ui.prism.PrismTypography
+import com.lanhan.cilicili.ui.prism.SurfaceLevel
+import com.lanhan.cilicili.ui.prism.SurfaceScope
+import com.lanhan.cilicili.ui.theme.PrismTheme
 
 @Composable
 internal fun StealthModeBadge(
     visible: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val c = InstrumentTheme.colors
+    val scheme = PrismTheme.colors
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
         enter = fadeIn(tween(200)) + expandHorizontally(tween(200)),
         exit = fadeOut(tween(180)) + shrinkHorizontally(tween(180)),
     ) {
-        Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = c.stealthChipBg,
-            border = BorderStroke(1.dp, c.stealthBorder),
+        Row(
+            modifier = Modifier
+                .clip(PrismShape.full)
+                .background(scheme.stealthChipBg)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = CiliIcons.Incognito,
-                    contentDescription = null,
-                    modifier = Modifier.size(11.dp),
-                    tint = c.stealthInk,
-                )
-                Text(
-                    text = "无痕",
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.stealthInk,
-                    maxLines = 1,
-                )
-            }
+            Icon(
+                imageVector = CiliIcons.Incognito,
+                contentDescription = "无痕模式",
+                modifier = Modifier.size(14.dp),
+                tint = scheme.stealthInk,
+            )
         }
     }
 }
@@ -101,71 +92,37 @@ internal fun BookmarksEntryBadge(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val c = InstrumentTheme.colors
+    val scheme = PrismTheme.colors
     val hasItems = count > 0
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(5.dp),
-        color = if (hasItems) c.accent.copy(alpha = 0.14f) else c.chip,
-        border = BorderStroke(1.dp, if (hasItems) c.accent else c.hairline),
+    Box(
+        modifier = modifier
+            .height(36.dp)
+            .clip(PrismShape.full)
+            .background(if (hasItems) scheme.primary else LocalSurfaceLevel.current.next.colorOf(scheme))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = (if (hasItems) scheme.onPrimary else scheme.onSurface).copy(alpha = 0.14f)),
+                onClick = onClick,
+            )
+            .padding(horizontal = if (hasItems) 11.dp else 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .height(26.dp)
-                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = if (hasItems) "★" else "☆",
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                color = if (hasItems) c.accent else c.muted,
+            Icon(
+                imageVector = if (hasItems) CiliIcons.Bookmark else CiliIcons.BookmarkOutline,
+                contentDescription = "收藏",
+                tint = if (hasItems) scheme.onPrimary else scheme.onSurface,
+                modifier = Modifier.size(17.dp),
             )
-            Text(
-                text = "收藏 $count",
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = if (hasItems) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (hasItems) c.text else c.muted,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun CommandPromptGlyph(
-    incognitoMode: Boolean,
-    boxWidth: Dp,
-    fontSize: TextUnit,
-    iconSize: Dp,
-    label: String,
-) {
-    val c = InstrumentTheme.colors
-    Box(
-        modifier = Modifier.width(boxWidth),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Crossfade(
-            targetState = incognitoMode,
-            animationSpec = tween(200),
-            label = label,
-        ) { stealth ->
-            if (stealth) {
-                Icon(
-                    imageVector = CiliIcons.Incognito,
-                    contentDescription = "无痕模式",
-                    modifier = Modifier.size(iconSize),
-                    tint = c.stealthInk,
-                )
-            } else {
+            if (hasItems) {
                 Text(
-                    text = ">_",
-                    fontSize = fontSize,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = c.accent,
+                    text = "$count",
+                    style = PrismTypography.tabularCaption.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onPrimary,
+                    maxLines = 1,
                 )
             }
         }
@@ -173,33 +130,54 @@ internal fun CommandPromptGlyph(
 }
 
 @Composable
+internal fun SearchLeadingGlyph(
+    incognitoMode: Boolean,
+    iconSize: Dp = 18.dp,
+    label: String = "searchLeading",
+) {
+    val scheme = PrismTheme.colors
+    Crossfade(
+        targetState = incognitoMode,
+        animationSpec = tween(200),
+        label = label,
+    ) { stealth ->
+        Icon(
+            imageVector = if (stealth) CiliIcons.Incognito else CiliIcons.Search,
+            contentDescription = if (stealth) "无痕模式" else "搜索",
+            modifier = Modifier.size(iconSize),
+            tint = if (stealth) scheme.stealthInk else scheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 internal fun NodeSignalBars(bars: List<SiteSignalBar>) {
-    val c = InstrumentTheme.colors
+    val scheme = PrismTheme.colors
     if (bars.isEmpty()) return
     Row(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.Bottom,
-        modifier = Modifier.height(24.dp),
+        modifier = Modifier.height(22.dp),
     ) {
         bars.forEach { bar ->
             val (heightDp, color) = when (bar.status) {
                 SiteHealthStatus.OK -> {
                     val ms = bar.latencyMs ?: 400L
                     val h = when {
-                        ms < 300L -> 22.dp
-                        ms < 800L -> 16.dp
-                        else -> 12.dp
+                        ms < 300L -> 20.dp
+                        ms < 800L -> 14.dp
+                        else -> 10.dp
                     }
-                    h to c.ok
+                    h to scheme.success
                 }
-                SiteHealthStatus.CF_CHALLENGE -> 10.dp to c.warn
-                else -> 6.dp to c.fail
+                SiteHealthStatus.CF_CHALLENGE -> 9.dp to scheme.warning
+                else -> 5.dp to scheme.onSurfaceVariant.copy(alpha = 0.28f)
             }
             Box(
                 modifier = Modifier
                     .width(4.dp)
                     .height(heightDp)
-                    .clip(RoundedCornerShape(1.dp))
+                    .clip(PrismShape.full)
                     .background(color),
             )
         }
@@ -212,15 +190,15 @@ internal fun SiteProgressFilterCapsule(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
-    val c = InstrumentTheme.colors
+    val scheme = PrismTheme.colors
     val status = siteState.status
     val dotColor = when {
-        isSelected -> c.accent
-        status is SiteSearchStatus.Success && status.count > 0 -> c.ok
-        status is SiteSearchStatus.Success -> c.muted
-        status is SiteSearchStatus.ChallengeRequired -> c.warn
-        status is SiteSearchStatus.Running || status is SiteSearchStatus.Pending -> c.muted
-        else -> c.fail
+        isSelected -> scheme.onPrimary
+        status is SiteSearchStatus.Success && status.count > 0 -> scheme.success
+        status is SiteSearchStatus.Success -> scheme.onSurfaceVariant
+        status is SiteSearchStatus.ChallengeRequired -> scheme.warning
+        status is SiteSearchStatus.Running || status is SiteSearchStatus.Pending -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
+        else -> scheme.error.copy(alpha = 0.7f)
     }
     val countSuffix = when (status) {
         is SiteSearchStatus.Success -> " ${status.count}"
@@ -229,35 +207,13 @@ internal fun SiteProgressFilterCapsule(
         else -> ""
     }
 
-    Surface(
+    PrismPillChip(
+        text = "${siteState.site.name}$countSuffix",
+        selected = isSelected,
         onClick = onClick,
-        shape = RoundedCornerShape(6.dp),
-        color = if (isSelected) c.accent.copy(alpha = 0.15f) else c.chip,
-        border = BorderStroke(1.dp, if (isSelected) c.accent else c.hairline),
-    ) {
-        Row(
-            modifier = Modifier
-                .height(30.dp)
-                .padding(horizontal = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(dotColor),
-            )
-            Text(
-                text = "${siteState.site.name}$countSuffix",
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                color = if (isSelected) c.text else c.muted,
-                maxLines = 1,
-            )
-        }
-    }
+        leadingDotColor = dotColor,
+        height = 32.dp,
+    )
 }
 
 @Composable
@@ -270,325 +226,202 @@ internal fun SecondaryFilterToolbar(
     onClearSiteFilter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val c = InstrumentTheme.colors
-    val focusManager = LocalFocusManager.current
+    val scheme = PrismTheme.colors
     val hasActiveFilter = secondaryQuery.isNotBlank() || !selectedSiteName.isNullOrBlank()
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!selectedSiteName.isNullOrBlank()) {
-            Surface(
+            PrismPillChip(
+                text = "$selectedSiteName ×",
+                selected = true,
                 onClick = onClearSiteFilter,
-                shape = RoundedCornerShape(6.dp),
-                color = c.accent.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, c.accent),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .height(30.dp)
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(c.accent),
-                    )
-                    Text(
-                        text = "仅看:$selectedSiteName ×",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                        color = c.text,
-                        maxLines = 1,
-                    )
-                }
-            }
+                height = 36.dp,
+            )
         }
 
-        Surface(
+        PrismSearchField(
+            value = secondaryQuery,
+            onValueChange = onSecondaryQueryChange,
+            placeholder = "筛选 / -排除",
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(6.dp),
-            color = c.panel,
-            border = BorderStroke(1.dp, if (secondaryQuery.isNotBlank()) c.accent else c.hairline),
-        ) {
-            Row(
-                modifier = Modifier
-                    .height(30.dp)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "FLT",
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = if (secondaryQuery.isNotBlank()) c.accent else c.muted,
+            height = 36.dp,
+            containerColor = LocalSurfaceLevel.current.next.colorOf(scheme),
+            leading = {
+                Icon(
+                    imageVector = CiliIcons.Filter,
+                    contentDescription = null,
+                    tint = if (secondaryQuery.isNotBlank()) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
                 )
-                BasicTextField(
-                    value = secondaryQuery,
-                    onValueChange = onSecondaryQueryChange,
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = c.text,
-                    ),
-                    cursorBrush = SolidColor(c.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (secondaryQuery.isEmpty()) {
-                                Text(
-                                    text = "二次筛选 / -排除词 (如 4K -720p !cam)...",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = c.muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            inner()
-                        }
-                    },
-                )
-                if (secondaryQuery.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { onSecondaryQueryChange("") },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "×",
-                            fontSize = 14.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = c.muted,
-                        )
-                    }
-                }
-            }
-        }
+            },
+            imeAction = ImeAction.Done,
+        )
 
         if (hasActiveFilter) {
             Text(
                 text = "$displayedCount/$totalCount",
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                color = c.accent,
+                style = PrismTypography.tabularCaption,
+                color = scheme.primary,
+                modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Compact 2-row grouped list item (Scheme D):
+ * - Top: title (max 2 lines, tight line height)
+ * - Bottom: left inline metadata + right 3 compact action icons (bookmark, copy, download)
+ * - Full InfoHash moves inside the tap-to-open detail sheet for maximum scan density.
+ */
 @Composable
-internal fun MagnetResultRow(
+internal fun CompactMagnetResultRow(
     item: AggregatedMagnetItem,
     isBookmarked: Boolean,
     isResolving: Boolean,
+    positionShape: Shape,
+    showTopDivider: Boolean,
     onRowClick: () -> Unit,
     onToggleBookmark: () -> Unit,
     onCopyClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onSiteClick: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
-    val c = InstrumentTheme.colors
+    val scheme = PrismTheme.colors
+    val cardLevel = LocalSurfaceLevel.current.next
+    val cardBg = cardLevel.colorOf(scheme)
+    val chipBg = cardLevel.next.colorOf(scheme)
+
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = !isResolving, onClick = onRowClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp)
+            .clip(positionShape)
+            .background(cardBg),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            Text(
-                text = item.title,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = c.text,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+        SurfaceScope(level = cardLevel) {
+            if (showTopDivider) {
+                PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+            }
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp),
-            )
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(if (isBookmarked) c.accent.copy(alpha = 0.14f) else c.chip)
-                    .border(
-                        width = 1.dp,
-                        color = if (isBookmarked) c.accent else c.hairline,
-                        shape = RoundedCornerShape(5.dp),
-                    )
-                    .clickable(onClick = onToggleBookmark),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .clickable(enabled = !isResolving, onClick = onRowClick)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = if (isBookmarked) "★" else "☆",
-                    fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (isBookmarked) c.accent else c.muted,
+                    text = item.title,
+                    style = PrismTypography.calloutMedium.copy(lineHeight = 19.sp),
+                    color = scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            val sourceLabel = if (item.sources.size > 1) {
-                "${item.primarySource.siteName} +${item.sources.size - 1}"
-            } else {
-                item.primarySource.siteName
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(c.chip)
-                    .border(1.dp, c.hairline, RoundedCornerShape(4.dp))
-                    .let { mod ->
-                        if (onSiteClick != null) {
-                            mod.clickable { onSiteClick(item.primarySource.siteName) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val sourceLabel = if (item.sources.size > 1) {
+                            "${item.primarySource.siteName} +${item.sources.size - 1}"
                         } else {
-                            mod
+                            item.primarySource.siteName
                         }
-                    }
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    text = sourceLabel,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.text,
-                )
-            }
-
-            if (item.sizeText.isNotBlank()) {
-                Text(
-                    text = item.sizeText,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.text,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-            }
-            item.seeders?.let { seeders ->
-                Text(
-                    text = "↑ $seeders",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (seeders > 0) c.ok else c.muted,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-            }
-            if (item.dateText.isNotBlank()) {
-                Text(
-                    text = item.dateText,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.muted,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = item.infoHash?.take(8)?.uppercase()?.let { "#$it" }.orEmpty(),
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                color = c.muted,
-            )
-
-            if (isResolving) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = c.accent,
-                )
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        onClick = onToggleBookmark,
-                        shape = RoundedCornerShape(5.dp),
-                        color = if (isBookmarked) c.accent.copy(alpha = 0.14f) else c.chip,
-                        border = BorderStroke(1.dp, if (isBookmarked) c.accent else c.hairline),
-                    ) {
                         Box(
                             modifier = Modifier
-                                .height(30.dp)
-                                .padding(horizontal = 9.dp),
-                            contentAlignment = Alignment.Center,
+                                .clip(PrismShape.full)
+                                .background(chipBg)
+                                .let { mod ->
+                                    if (onSiteClick != null) {
+                                        mod.clickable { onSiteClick(item.primarySource.siteName) }
+                                    } else {
+                                        mod
+                                    }
+                                }
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
                         ) {
                             Text(
-                                text = if (isBookmarked) "★ 已藏" else "☆ 收藏",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (isBookmarked) c.accent else c.text,
+                                text = sourceLabel,
+                                style = PrismTypography.caption2.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        if (item.sizeText.isNotBlank()) {
+                            Text(
+                                text = item.sizeText,
+                                style = PrismTypography.tabularFootnote.copy(fontWeight = FontWeight.Medium),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                        item.seeders?.let { seeders ->
+                            Text(
+                                text = "↑$seeders",
+                                style = PrismTypography.tabularFootnote.copy(fontWeight = FontWeight.Medium),
+                                color = if (seeders > 0) scheme.success else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        if (item.dateText.isNotBlank()) {
+                            Text(
+                                text = item.dateText,
+                                style = PrismTypography.tabularCaption,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                    Surface(
-                        onClick = onCopyClick,
-                        shape = RoundedCornerShape(5.dp),
-                        color = c.chip,
-                        border = BorderStroke(1.dp, c.hairline),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(30.dp)
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center,
+
+                    if (isResolving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = scheme.primary,
+                        )
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "复制",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = c.text,
+                            CompactActionIcon(
+                                icon = if (isBookmarked) CiliIcons.Bookmark else CiliIcons.BookmarkOutline,
+                                contentDescription = if (isBookmarked) "取消收藏" else "收藏",
+                                tint = if (isBookmarked) scheme.primary else scheme.onSurfaceVariant,
+                                backgroundColor = if (isBookmarked) scheme.primary.copy(alpha = 0.16f) else chipBg,
+                                onClick = onToggleBookmark,
                             )
-                        }
-                    }
-                    Surface(
-                        onClick = onDownloadClick,
-                        shape = RoundedCornerShape(5.dp),
-                        color = c.chip,
-                        border = BorderStroke(1.dp, c.hairline),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(30.dp)
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "下载 ↗",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = c.text,
+                            CompactActionIcon(
+                                icon = CiliIcons.Copy,
+                                contentDescription = "复制",
+                                tint = scheme.onSurface,
+                                backgroundColor = chipBg,
+                                onClick = onCopyClick,
+                            )
+                            CompactActionIcon(
+                                icon = CiliIcons.ExternalLink,
+                                contentDescription = "下载",
+                                tint = scheme.primary,
+                                backgroundColor = chipBg,
+                                onClick = onDownloadClick,
                             )
                         }
                     }
@@ -598,11 +431,91 @@ internal fun MagnetResultRow(
     }
 }
 
-internal fun SortOption.shortLabel(): String = when (this) {
-    SortOption.RELEVANCE -> "综合"
-    SortOption.SEEDERS_DESC -> "做种"
-    SortOption.SIZE_DESC -> "体积↓"
-    SortOption.SIZE_ASC -> "体积↑"
-    SortOption.DATE_DESC -> "最新"
-    SortOption.SOURCES_DESC -> "多站"
+@Composable
+private fun CompactActionIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: androidx.compose.ui.graphics.Color,
+    backgroundColor: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(backgroundColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = tint.copy(alpha = 0.18f)),
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+/**
+ * Compact 4-item Prism-styled sort dropdown menu.
+ * Tapping an already selected directional item (做种 / 体积 / 时间) flips ascending <-> descending.
+ */
+@Composable
+internal fun SortDropdownMenu(
+    expanded: Boolean,
+    selected: SortOption,
+    ascending: Boolean,
+    onDismiss: () -> Unit,
+    onSelectOrToggle: (SortOption) -> Unit,
+) {
+    val scheme = PrismTheme.colors
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = PrismShape.lg,
+        containerColor = SurfaceLevel.floatingOf(scheme).colorOf(scheme),
+        shadowElevation = if (scheme.isDark) 8.dp else 6.dp,
+    ) {
+        SortOption.entries.forEach { option ->
+            val isSelected = option == selected
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = option.label,
+                        style = PrismTypography.calloutMedium.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (isSelected) scheme.primary else scheme.onSurface,
+                    )
+                },
+                trailingIcon = {
+                    when {
+                        isSelected && option.supportsDirection -> {
+                            Text(
+                                text = if (ascending) "↑" else "↓",
+                                style = PrismTypography.calloutMedium.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.primary,
+                            )
+                        }
+                        isSelected -> PrismSelectionCheck(selected = true)
+                        else -> Unit
+                    }
+                },
+                onClick = {
+                    onSelectOrToggle(option)
+                    onDismiss()
+                },
+            )
+        }
+    }
+}
+
+internal fun SortOption.displayLabel(ascending: Boolean): String = when {
+    !supportsDirection -> label
+    ascending -> "$label ↑"
+    else -> "$label ↓"
 }

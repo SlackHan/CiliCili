@@ -67,21 +67,19 @@ data class SiteExecutionState(
     val status: SiteSearchStatus,
 )
 
-enum class SortOption(val label: String) {
-    RELEVANCE("综合排序"),
-    SEEDERS_DESC("做种数优先"),
-    SIZE_DESC("体积从大到小"),
-    SIZE_ASC("体积从小到大"),
-    DATE_DESC("收录时间优先"),
-    SOURCES_DESC("多站命中优先"),
+enum class SortOption(val label: String, val supportsDirection: Boolean = true) {
+    RELEVANCE("综合", supportsDirection = false),
+    SEEDERS_DESC("做种", supportsDirection = true),
+    SIZE_DESC("体积", supportsDirection = true),
+    DATE_DESC("时间", supportsDirection = true),
 }
 
 enum class MinSizeFilter(val label: String, val minBytes: Long) {
-    ALL("全部大小", -1L),
-    OVER_20_MB("> 20 MB", 20L * 1024 * 1024),
-    OVER_100_MB("> 100 MB", 100L * 1024 * 1024),
-    OVER_500_MB("> 500 MB", 500L * 1024 * 1024),
-    OVER_1_GB("> 1 GB", 1024L * 1024 * 1024),
+    ALL("大小", -1L),
+    OVER_20_MB("> 20M", 20L * 1024 * 1024),
+    OVER_100_MB("> 100M", 100L * 1024 * 1024),
+    OVER_500_MB("> 500M", 500L * 1024 * 1024),
+    OVER_1_GB("> 1G", 1024L * 1024 * 1024),
 }
 
 enum class DohProvider(val label: String, val url: String, val bootstrapIps: List<String>) {
@@ -99,6 +97,13 @@ enum class DefaultResultAction(val label: String) {
 
 enum class ThemeMode(val label: String) {
     SYSTEM("跟随系统"),
-    LIGHT("浅色模式"),
-    DARK("深色模式"),
+    LIGHT("浅色"),
+    DARK("深色"),
+}
+
+enum class ColorStyle(val label: String, val description: String) {
+    VIVID("鲜明", "高饱和主色，背景保持近中性灰"),
+    TINTED("微染", "背景表面融入柔和主题色相"),
+    SOFT("柔和", "更克制温和的低饱和主色"),
+    MONOCHROME("单色", "去除色相，仅保留纯粹明暗层次"),
 }

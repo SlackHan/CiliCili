@@ -1,6 +1,6 @@
 # CiliCili
 
-**CiliCili** 是一款面向 Android 平台的多源磁力与 BT 聚合搜索工具，采用 **Kotlin + Jetpack Compose** 构建，融合博朗（Braun）与 Teenage Engineering 的精密硬件仪表设计语言，提供高速流式并发检索、多协议索引源兼容、内置 Cloudflare 过盾凭证复用与每日自动化规则测活订阅。
+**CiliCili** 是一款面向 Android 平台的多源磁力与 BT 聚合搜索工具，采用 **Kotlin + Jetpack Compose** 构建，采用借鉴自 FlClash（`prism_ui`）的 **Prism 极简无边框视觉设计语言**与分级液态玻璃效果，提供高速流式并发检索、客户端相关性过滤、多协议索引源兼容、内置 Cloudflare 过盾凭证复用与每日自动化规则测活订阅。
 
 - **GitHub 仓库**：[https://github.com/SlackHan/CiliCili](https://github.com/SlackHan/CiliCili)
 - **最新 APK 下载（Releases）**：[https://github.com/SlackHan/CiliCili/releases](https://github.com/SlackHan/CiliCili/releases)
@@ -9,14 +9,18 @@
 
 ## 视觉与交互设计理念
 
-CiliCili 延续 **博朗（Braun）/ Teenage Engineering 精密硬件仪表风格**，将搜索、信号测活与过滤操作还原为高对比度、高响应度的实体仪器交互体验：
+CiliCili 全面采用 **FlClash / Prism 设计语言**（详见 [.agents/design-system.md](.agents/design-system.md)），用明度台阶构建结构、把色彩留给状态，追求现代、克制、高信息密度的移动端体验：
 
-- **色彩体系**：
-  - 日间陶瓷浅色面板（`#EDEEF0` / `#F9FAF8`）与夜间石墨深色机壳（`#101216` / `#181B21`）
-  - 高辨识度朱砂橙主控强调色（`#FF4F1F`）
-  - 无痕模式专属石板蓝（`stealth*` 语义色彩令牌）
-- **零纵向布局跳变（No Layout Shift）**：
-  - 搜索进度展开、无痕模式切换、筛选栏联动与站点状态指示均采用色彩导轨、微距徽标与 `Crossfade` 原位过渡，杜绝界面跳动。
+- **四级自动递进无边框表面**：`Page → Card → Block → Inset` 通过 `SurfaceScope` 自动抬升（深色底部弹窗自动高一阶），彻底去除结构性 `1.dp` 边框。
+- **OKLCH 感知均匀配色体系**：
+  - 支持 **4 档配色风格**（鲜明 / 微染 / 柔和 / 单色）+ **8 色精选主色与自定义 `#RRGGBB`** + **OLED 纯黑深色模式** + Android 12+ 壁纸取色。
+  - 状态色（成功绿 / 警告橙 / 错误红）独立于主题种子色；无痕模式保留专属石板靛蓝 `stealth*` 语义令牌。
+- **分级液态玻璃（Liquid Glass）**：
+  - 底部悬浮胶囊 Dock（支持点击与拖拽滑动）采用兄弟节点实时背景采样，Android 13+ 启用 `RenderEffect` 实时毛玻璃 + AGSL 边缘折射与色散，Android 12 启用实时背景毛玻璃，Android 8-11 自动优雅降级为高通透磨砂层。
+- **连续曲率与物理动效**：
+  - 全局采用 `SquircleShape` 超椭圆圆角、弹簧物理动效、无痕模式零纵向布局跳变（No Layout Shift）、以及 `Less is More` 极简图标化界面。
+- **高效信息密度与二级设置**：
+  - 搜索结果页采用高密度连续分组列表（顶部仅固定搜索框，筛选栏随滚动收起，二次筛选默认折叠）；设置页收敛为极简首页 + `外观` / `DNS` / `检索` 三个二级子页面（进入子页自动隐藏底部 Dock）。
 
 ---
 
@@ -35,9 +39,10 @@ CiliCili 延续 **博朗（Braun）/ Teenage Engineering 精密硬件仪表风�
 4. **DoH（DNS-over-HTTPS）与无痕模式**
    - 内置 Cloudflare / Google / 阿里 / 腾讯等 DoH 安全域名解析，降低 DNS 污染导致的站点不可达问题。
    - 支持一键切换无痕搜索模式，不留存本地搜索历史。
-5. **结果二次过滤、排除词与按站筛选**
-   - 在已聚合结果列表中支持实时二次关键词过滤，支持以 `-排除词` 或 `!排除词` 剔除干扰项（多个词以空格分隔）。
-   - 点击搜索进度栏中的站点胶囊即可快速切换「仅看该站」，配合最小体积门槛（如 `100MB` 至 `4GB`）与多维排序迅速定位目标资源。
+5. **相关性过滤、升降序排序与二次筛选**
+   - 内置客户端相关性评分与零命中拦截，自动过滤站端在中文等关键词下静默返回的无关热门榜噪声；支持精确 `InfoHash` / 磁力链直搜与英文分隔符无关匹配。
+   - 精简 4 维排序菜单（`综合` / `做种` / `体积` / `时间`），再次点击已选中的方向维度可原地翻转升/降序（`↓` ↔ `↑`），未知项始终沉底。
+   - 支持折叠式二次关键词与 `-排除词` / `!排除词` 筛选、点击站点胶囊「仅看该站」以及最小体积门槛（`> 20M` 至 `> 1G`）。
 6. **本地稍后下载收藏夹**
    - 搜索结果卡片与详情弹窗均支持一键加入本地 Room 收藏夹（稍后下载清单）。
    - 支持单条复制/打开、一键批量复制全部收藏磁力链接（换行分隔）与一键清空；无痕模式下添加收藏会贴心提示用完可一键清理。
@@ -78,6 +83,8 @@ CiliCili 延续 **博朗（Braun）/ Teenage Engineering 精密硬件仪表风�
 
 ```text
 CiliCili/
+├── .agents/
+│   └── design-system.md                  # Prism / FlClash 视觉与交互设计规范
 ├── app/
 │   ├── src/main/
 │   │   ├── assets/
@@ -85,9 +92,11 @@ CiliCili/
 │   │   ├── java/com/lanhan/cilicili/
 │   │   │   ├── data/                     # Room 数据库（站点、历史、收藏夹）、DataStore 与网络抓取层
 │   │   │   ├── domain/                   # 多协议解析引擎（HTML/JSON/RSS/Torznab）、搜索聚合器与版本检查器
-│   │   │   └── ui/                       # Jetpack Compose 界面（搜索、收藏夹、站点管理、过盾页、设置）
+│   │   │   └── ui/
+│   │   │       ├── prism/                # 设计系统（色域引擎、超椭圆、四级表面、液态玻璃与基础组件）
+│   │   │       └── ...                   # Compose 界面（搜索、收藏夹、站点管理、过盾页、二级设置）
 │   │   └── res/                          # 图标、主题与字符串资源
-│   └── src/test/                         # Kotlin 单元测试（解析器、二次过滤、收藏夹、版本比对等）
+│   └── src/test/                         # Kotlin 单元测试（解析器、相关性过滤、色彩引擎、设计红线 lint 等）
 ├── rules/
 │   ├── sites_live.json                   # 每日自动测活产出的在线可用订阅源
 │   └── sync_report.md                    # 每日站点同步与测活状态报告

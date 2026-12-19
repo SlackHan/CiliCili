@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ThemeMode
@@ -24,7 +25,11 @@ data class AppSettings(
     val incognitoMode: Boolean = false,
     val defaultAction: DefaultResultAction = DefaultResultAction.ASK,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    val colorStyle: ColorStyle = ColorStyle.VIVID,
+    val seedColorArgb: Long = SettingsRepository.DEFAULT_SEED_COLOR_ARGB,
+    val pureBlack: Boolean = false,
+    val liquidGlass: Boolean = true,
+    val dynamicColor: Boolean = false,
     val subscriptionUrl: String = SettingsRepository.DEFAULT_SUBSCRIPTION_URL,
     val autoSyncSubscription: Boolean = true,
     val subscriptionSyncIntervalHours: Int = 24,
@@ -42,6 +47,10 @@ class SettingsRepository(private val context: Context) {
         val INCOGNITO_MODE = booleanPreferencesKey("incognito_mode")
         val DEFAULT_ACTION = stringPreferencesKey("default_action")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val COLOR_STYLE = stringPreferencesKey("color_style")
+        val SEED_COLOR_ARGB = longPreferencesKey("seed_color_argb")
+        val PURE_BLACK = booleanPreferencesKey("pure_black")
+        val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val SUBSCRIPTION_URL = stringPreferencesKey("subscription_url")
         val AUTO_SYNC_SUBSCRIPTION = booleanPreferencesKey("auto_sync_subscription")
@@ -64,7 +73,13 @@ class SettingsRepository(private val context: Context) {
             themeMode = prefs[Keys.THEME_MODE]
                 ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.SYSTEM,
-            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
+            colorStyle = prefs[Keys.COLOR_STYLE]
+                ?.let { runCatching { ColorStyle.valueOf(it) }.getOrNull() }
+                ?: ColorStyle.VIVID,
+            seedColorArgb = prefs[Keys.SEED_COLOR_ARGB] ?: DEFAULT_SEED_COLOR_ARGB,
+            pureBlack = prefs[Keys.PURE_BLACK] ?: false,
+            liquidGlass = prefs[Keys.LIQUID_GLASS] ?: true,
+            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
             subscriptionUrl = prefs[Keys.SUBSCRIPTION_URL] ?: DEFAULT_SUBSCRIPTION_URL,
             autoSyncSubscription = prefs[Keys.AUTO_SYNC_SUBSCRIPTION] ?: true,
             subscriptionSyncIntervalHours = 24,
@@ -98,6 +113,22 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
+    suspend fun setColorStyle(style: ColorStyle) {
+        context.dataStore.edit { it[Keys.COLOR_STYLE] = style.name }
+    }
+
+    suspend fun setSeedColorArgb(argb: Long) {
+        context.dataStore.edit { it[Keys.SEED_COLOR_ARGB] = argb or 0xFF000000L }
+    }
+
+    suspend fun setPureBlack(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PURE_BLACK] = enabled }
+    }
+
+    suspend fun setLiquidGlass(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LIQUID_GLASS] = enabled }
+    }
+
     suspend fun setDynamicColor(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
     }
@@ -128,6 +159,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     companion object {
+        const val DEFAULT_SEED_COLOR_ARGB = 0xFF007AFFL
         const val OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL =
             "https://raw.githubusercontent.com/SlackHan/CiliCili/main/rules/sites_live.json"
         const val OFFICIAL_CDN_SUBSCRIPTION_URL =

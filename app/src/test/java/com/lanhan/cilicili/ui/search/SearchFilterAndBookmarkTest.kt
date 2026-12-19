@@ -176,4 +176,157 @@ class SearchFilterAndBookmarkTest {
         assertEquals(entity, fromCompanion)
         assertTrue(fromCompanion.toAggregatedItem().sources.any { it.siteName == "UIndex" })
     }
+
+    @Test
+    fun `relevance filter drops unrelated top-100 fallback noise on Chinese queries`() {
+        val mixed = listOf(
+            AggregatedMagnetItem(
+                dedupKey = "noise_1",
+                infoHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                title = "You.Can.See.Everything.2026.1080p.WEBRip",
+                sizeText = "2.16 GB",
+                sizeBytes = 2_160_000_000L,
+                dateText = "2026-11-24",
+                magnetUri = null,
+                sources = listOf(SiteSourceRef(10101L, "海盗湾 API", "", null)),
+                seeders = 9069,
+            ),
+            AggregatedMagnetItem(
+                dedupKey = "noise_2",
+                infoHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                title = "The Odyssey (2026) [1080p] [BluRay]",
+                sizeText = "3.18 GB",
+                sizeBytes = 3_180_000_000L,
+                dateText = "2026-11-11",
+                magnetUri = null,
+                sources = listOf(SiteSourceRef(10101L, "海盗湾 API", "", null)),
+                seeders = 7464,
+            ),
+            AggregatedMagnetItem(
+                dedupKey = "hit_incomplete",
+                infoHash = "cccccccccccccccccccccccccccccccccccccccc",
+                title = "超凡蜘蛛侠1",
+                sizeText = "",
+                sizeBytes = -1L,
+                dateText = "",
+                magnetUri = null,
+                sources = listOf(SiteSourceRef(1L, "磁狐搜索", "", null)),
+                seeders = null,
+            ),
+            AggregatedMagnetItem(
+                dedupKey = "hit_rich",
+                infoHash = "dddddddddddddddddddddddddddddddddddddddd",
+                title = "蜘蛛侠三部曲+超凡蜘蛛侠 蓝光收藏版",
+                sizeText = "7.93 GB",
+                sizeBytes = 7_930_000_000L,
+                dateText = "2014-06-07",
+                magnetUri = null,
+                sources = listOf(
+                    SiteSourceRef(1L, "磁力多", "", null),
+                    SiteSourceRef(2L, "磁狐搜索", "", null),
+                ),
+                seeders = 129,
+            ),
+        )
+
+        val result = SearchViewModel.filterAndSortResults(
+            items = mixed,
+            activeKeyword = "蜘蛛侠",
+            sortOption = SortOption.RELEVANCE,
+        )
+        assertEquals(listOf("hit_rich", "hit_incomplete"), result.map { it.dedupKey })
+    }
+
+    @Test
+    fun `relevance filter supports separator-insensitive English and exact InfoHash queries`() {
+        val items = listOf(
+            AggregatedMagnetItem(
+                dedupKey = "spidey",
+                infoHash = "1234567890abcdef1234567890abcdef12345678",
+                title = "Spider.Man.Brand.New.Day.2026.1080p",
+                sizeText = "2.67 GB",
+                sizeBytes = 2_670_000_000L,
+                dateText = "2026-10-06",
+                magnetUri = null,
+                sources = listOf(SiteSourceRef(10101L, "海盗湾 API", "", null)),
+                seeders = 5819,
+            ),
+            AggregatedMagnetItem(
+                dedupKey = "other",
+                infoHash = "9999999999999999999999999999999999999999",
+                title = "Dexter.Resurrection.S02E08.1080p",
+                sizeText = "1.5 GB",
+                sizeBytes = 1_500_000_000L,
+                dateText = "2026-11-01",
+                magnetUri = null,
+                sources = listOf(SiteSourceRef(10101L, "海盗湾 API", "", null)),
+                seeders = 5168,
+            ),
+        )
+
+        assertEquals(
+            listOf("spidey"),
+            SearchViewModel.filterAndSortResults(items = items, activeKeyword = "Spider-Man").map { it.dedupKey },
+        )
+        assertEquals(
+            listOf("spidey"),
+            SearchViewModel.filterAndSortResults(
+                items = items,
+                activeKeyword = "1234567890ABCDEF1234567890ABCDEF12345678",
+            ).map { it.dedupKey },
+        )
+    }
+
+    @Test
+    fun `sort ascending flips size seeders and date while keeping unknowns last`() {
+        val withUnknown = sampleItems + AggregatedMagnetItem(
+            dedupKey = "unknown_meta",
+            infoHash = "5555555555555555555555555555555555555555",
+            title = "Dune.Unknown.Meta",
+            sizeText = "",
+            sizeBytes = -1L,
+            dateText = "",
+            magnetUri = null,
+            sources = listOf(SiteSourceRef(1L, "Nyaa", "", null)),
+            seeders = null,
+        )
+
+        val sizeAsc = SearchViewModel.filterAndSortResults(
+            items = withUnknown,
+            sortOption = SortOption.SIZE_DESC,
+            sortAscending = true,
+        )
+        assertEquals(
+            listOf("hash_ost_flac", "hash_720p_cam", "hash_1080p_web", "hash_4k_remux", "unknown_meta"),
+            sizeAsc.map { it.dedupKey },
+        )
+
+        val sizeDesc = SearchViewModel.filterAndSortResults(
+            items = withUnknown,
+            sortOption = SortOption.SIZE_DESC,
+            sortAscending = false,
+        )
+        assertEquals("hash_4k_remux", sizeDesc.first().dedupKey)
+        assertEquals("unknown_meta", sizeDesc.last().dedupKey)
+
+        val seedAsc = SearchViewModel.filterAndSortResults(
+            items = withUnknown,
+            sortOption = SortOption.SEEDERS_DESC,
+            sortAscending = true,
+        )
+        assertEquals(
+            listOf("hash_720p_cam", "hash_ost_flac", "hash_4k_remux", "hash_1080p_web", "unknown_meta"),
+            seedAsc.map { it.dedupKey },
+        )
+
+        val dateAsc = SearchViewModel.filterAndSortResults(
+            items = withUnknown,
+            sortOption = SortOption.DATE_DESC,
+            sortAscending = true,
+        )
+        assertEquals(
+            listOf("hash_720p_cam", "hash_ost_flac", "hash_4k_remux", "hash_1080p_web", "unknown_meta"),
+            dateAsc.map { it.dedupKey },
+        )
+    }
 }

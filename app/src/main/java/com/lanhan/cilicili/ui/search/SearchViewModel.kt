@@ -67,6 +67,8 @@ data class SearchUiState(
     val totalAggregatedCount: Int = 0,
     val siteStates: List<SiteExecutionState> = emptyList(),
     val sortOption: SortOption = SortOption.RELEVANCE,
+    val sortAscending: Boolean = false,
+    val searchSessionId: Long = 0L,
     val minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
     val secondaryFilterQuery: String = "",
     val selectedSiteName: String? = null,
@@ -98,6 +100,8 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     private val _rawResults = MutableStateFlow<List<RawSiteResult>>(emptyList())
     private val _siteStates = MutableStateFlow<List<SiteExecutionState>>(emptyList())
     private val _sortOption = MutableStateFlow(SortOption.RELEVANCE)
+    private val _sortAscending = MutableStateFlow(false)
+    private val _searchSessionId = MutableStateFlow(0L)
     private val _minSizeFilter = MutableStateFlow(MinSizeFilter.ALL)
     private val _secondaryFilterQuery = MutableStateFlow("")
     private val _selectedSiteName = MutableStateFlow<String?>(null)
@@ -121,6 +125,10 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     private var searchJob: Job? = null
 
+    private val sortAndSessionFlow = combine(_sortOption, _sortAscending, _searchSessionId) { option, asc, session ->
+        Triple(option, asc, session)
+    }
+
     val uiState: StateFlow<SearchUiState> = combine(
         _query,
         _activeKeyword,
@@ -130,7 +138,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         _resolvingKey,
         _rawResults,
         _siteStates,
-        _sortOption,
+        sortAndSessionFlow,
         _minSizeFilter,
         _secondaryFilterQuery,
         _selectedSiteName,
@@ -152,7 +160,11 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         val rawResults = values[6] as List<RawSiteResult>
         @Suppress("UNCHECKED_CAST")
         val siteStates = values[7] as List<SiteExecutionState>
-        val sortOption = values[8] as SortOption
+        @Suppress("UNCHECKED_CAST")
+        val sortAndSession = values[8] as Triple<SortOption, Boolean, Long>
+        val sortOption = sortAndSession.first
+        val sortAscending = sortAndSession.second
+        val searchSessionId = sortAndSession.third
         val minSizeFilter = values[9] as MinSizeFilter
         val secondaryFilterQuery = values[10] as String
         val selectedSiteName = values[11] as String?
@@ -168,12 +180,19 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         val allRules = values[18] as List<SiteRule>
 
         val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults)
+        val relevantPool = if (activeKeyword.isBlank()) {
+            aggregated
+        } else {
+            aggregated.filter { computeRelevanceScore(it, activeKeyword) > 0 }
+        }
         val filtered = filterAndSortResults(
-            items = aggregated,
+            items = relevantPool,
             minSizeFilter = minSizeFilter,
             sortOption = sortOption,
             secondaryQuery = secondaryFilterQuery,
             selectedSiteName = selectedSiteName,
+            activeKeyword = activeKeyword,
+            sortAscending = sortAscending,
         )
         val bookmarkedKeySet = bookmarks.mapTo(LinkedHashSet(bookmarks.size)) { it.dedupKey }
 
@@ -202,9 +221,11 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
             isLoadingMore = isLoadingMore,
             resolvingDedupKey = resolvingKey,
             displayedResults = filtered,
-            totalAggregatedCount = aggregated.size,
+            totalAggregatedCount = relevantPool.size,
             siteStates = siteStates,
             sortOption = sortOption,
+            sortAscending = sortAscending,
+            searchSessionId = searchSessionId,
             minSizeFilter = minSizeFilter,
             secondaryFilterQuery = secondaryFilterQuery,
             selectedSiteName = selectedSiteName,
@@ -258,6 +279,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         searchJob?.cancel()
+        _searchSessionId.update { it + 1L }
         _activeKeyword.value = keyword
         _currentPage.value = 1
         _rawResults.value = emptyList()
@@ -326,6 +348,16 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setSortOption(option: SortOption) {
         _sortOption.value = option
+        _sortAscending.value = false
+    }
+
+    fun selectOrToggleSort(option: SortOption) {
+        if (option == _sortOption.value && option.supportsDirection) {
+            _sortAscending.update { !it }
+        } else {
+            _sortOption.value = option
+            _sortAscending.value = false
+        }
     }
 
     fun setMinSizeFilter(filter: MinSizeFilter) {
@@ -562,6 +594,89 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val HASH_QUERY_REGEX = Regex("^[0-9a-fA-F]{32,40}$")
+        private val BTIH_IN_MAGNET_REGEX = Regex("btih:([0-9a-fA-F]{32,40})", RegexOption.IGNORE_CASE)
+        private val ASCII_TOKEN_REGEX = Regex("[a-z0-9]+")
+        private val CJK_RUN_REGEX = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]+")
+        private val SEPARATOR_STRIP_REGEX = Regex("[\\s._\\-\\[\\]()【】（）:：,，/\\\\·+]+")
+
+        /**
+         * Computes a relevance score for [item] against [activeKeyword].
+         * Returns `0` when the item does not match the query at all (filtering out fallback
+         * "top 100" noise returned by APIs like apibay.org on unsupported CJK keywords).
+         */
+        fun computeRelevanceScore(item: AggregatedMagnetItem, activeKeyword: String): Int {
+            val rawKw = activeKeyword.trim()
+            if (rawKw.isEmpty()) return 1
+
+            val lowerKw = rawKw.lowercase()
+            val titleLower = item.title.lowercase()
+
+            // Direct InfoHash / magnet search
+            val magnetHash = BTIH_IN_MAGNET_REGEX.find(rawKw)?.groupValues?.getOrNull(1)?.lowercase()
+            val exactHash = when {
+                magnetHash != null -> magnetHash
+                HASH_QUERY_REGEX.matches(lowerKw) -> lowerKw
+                else -> null
+            }
+            if (exactHash != null) {
+                val itemHash = item.infoHash?.lowercase().orEmpty()
+                val itemMagnet = item.magnetUri?.lowercase().orEmpty()
+                return if (itemHash.contains(exactHash) || itemMagnet.contains(exactHash) || titleLower.contains(exactHash)) {
+                    2000
+                } else {
+                    0
+                }
+            }
+
+            val titleCompact = SEPARATOR_STRIP_REGEX.replace(titleLower, "")
+            val kwCompact = SEPARATOR_STRIP_REGEX.replace(lowerKw, "")
+            val exactMatch = kwCompact.isNotEmpty() && titleCompact.contains(kwCompact)
+
+            val tokens = extractQueryTokens(lowerKw)
+            if (tokens.isEmpty()) return 1
+
+            val matchedCount = tokens.count { token ->
+                titleLower.contains(token) || titleCompact.contains(token)
+            }
+            if (!exactMatch && matchedCount == 0) {
+                return 0
+            }
+
+            var score = 0
+            if (exactMatch) {
+                score += 1000
+                val idx = titleCompact.indexOf(kwCompact)
+                if (idx in 0..8) score += 80
+            }
+            score += (matchedCount * 400) / tokens.size
+            score += minOf((item.sources.size - 1).coerceAtLeast(0), 5) * 60
+            score += minOf((item.seeders ?: 0).coerceAtLeast(0), 200)
+            if (item.sizeBytes > 0L) score += 40
+            if (item.dateText.isNotBlank()) score += 20
+            return score
+        }
+
+        private fun extractQueryTokens(lowerKeyword: String): List<String> {
+            val result = LinkedHashSet<String>()
+            ASCII_TOKEN_REGEX.findAll(lowerKeyword).forEach { match ->
+                val tok = match.value
+                if (tok.isNotEmpty()) result.add(tok)
+            }
+            CJK_RUN_REGEX.findAll(lowerKeyword).forEach { match ->
+                val run = match.value
+                if (run.isNotEmpty()) {
+                    result.add(run)
+                    // Add 2-char bigrams for partial CJK title matching (e.g. "蜘蛛侠" -> "蜘蛛", "蛛侠")
+                    if (run.length >= 3) {
+                        for (i in 0..run.length - 2) {
+                            result.add(run.substring(i, i + 2))
+                        }
+                    }
+                }
+            }
+            return result.toList()
+        }
 
         fun filterAndSortResults(
             items: List<AggregatedMagnetItem>,
@@ -569,6 +684,8 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
             sortOption: SortOption = SortOption.RELEVANCE,
             secondaryQuery: String = "",
             selectedSiteName: String? = null,
+            activeKeyword: String = "",
+            sortAscending: Boolean = false,
         ): List<AggregatedMagnetItem> {
             val tokens = secondaryQuery
                 .trim()
@@ -589,34 +706,61 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
             }
 
             val siteFilter = selectedSiteName?.takeIf { it.isNotBlank() }
+            val scored = ArrayList<Pair<AggregatedMagnetItem, Int>>(items.size)
 
-            val filtered = items.filter { item ->
-                if (minSizeFilter.minBytes > 0 && item.sizeBytes < minSizeFilter.minBytes) {
-                    return@filter false
-                }
-                if (siteFilter != null && item.sources.none { it.siteName == siteFilter }) {
-                    return@filter false
-                }
+            for (item in items) {
+                val relevance = if (activeKeyword.isBlank()) 1 else computeRelevanceScore(item, activeKeyword)
+                if (relevance <= 0) continue
+
+                if (minSizeFilter.minBytes > 0 && item.sizeBytes < minSizeFilter.minBytes) continue
+                if (siteFilter != null && item.sources.none { it.siteName == siteFilter }) continue
                 if (excludeTerms.isNotEmpty() && excludeTerms.any { term -> item.title.contains(term, ignoreCase = true) }) {
-                    return@filter false
+                    continue
                 }
                 if (includeTerms.isNotEmpty()) {
                     val allMatched = includeTerms.all { term ->
                         item.title.contains(term, ignoreCase = true) ||
                             item.sources.any { src -> src.siteName.contains(term, ignoreCase = true) }
                     }
-                    if (!allMatched) return@filter false
+                    if (!allMatched) continue
                 }
-                true
+                scored.add(item to relevance)
             }
 
             return when (sortOption) {
-                SortOption.RELEVANCE -> filtered
-                SortOption.SEEDERS_DESC -> filtered.sortedByDescending { it.seeders ?: -1 }
-                SortOption.SIZE_DESC -> filtered.sortedByDescending { it.sizeBytes }
-                SortOption.SIZE_ASC -> filtered.sortedBy { if (it.sizeBytes < 0) Long.MAX_VALUE else it.sizeBytes }
-                SortOption.DATE_DESC -> filtered.sortedByDescending { it.dateText }
-                SortOption.SOURCES_DESC -> filtered.sortedByDescending { it.sources.size }
+                SortOption.RELEVANCE -> scored
+                    .sortedByDescending { it.second }
+                    .map { it.first }
+
+                SortOption.SEEDERS_DESC -> if (sortAscending) {
+                    scored.map { it.first }.sortedWith(
+                        compareBy<AggregatedMagnetItem> { it.seeders == null }
+                            .thenBy { it.seeders ?: Int.MAX_VALUE },
+                    )
+                } else {
+                    scored.map { it.first }.sortedByDescending { it.seeders ?: -1 }
+                }
+
+                SortOption.SIZE_DESC -> if (sortAscending) {
+                    scored.map { it.first }.sortedWith(
+                        compareBy<AggregatedMagnetItem> { it.sizeBytes <= 0L }
+                            .thenBy { it.sizeBytes },
+                    )
+                } else {
+                    scored.map { it.first }.sortedByDescending { it.sizeBytes }
+                }
+
+                SortOption.DATE_DESC -> if (sortAscending) {
+                    scored.map { it.first }.sortedWith(
+                        compareBy<AggregatedMagnetItem> { it.dateText.isBlank() }
+                            .thenBy { it.dateText },
+                    )
+                } else {
+                    scored.map { it.first }.sortedWith(
+                        compareBy<AggregatedMagnetItem> { it.dateText.isBlank() }
+                            .thenByDescending { it.dateText },
+                    )
+                }
             }
         }
     }

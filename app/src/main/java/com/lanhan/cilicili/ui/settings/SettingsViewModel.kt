@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.lanhan.cilicili.AppContainer
 import com.lanhan.cilicili.BuildConfig
 import com.lanhan.cilicili.data.local.AppSettings
+import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ThemeMode
@@ -77,6 +78,22 @@ class SettingsViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { container.settingsRepository.setThemeMode(mode) }
+    }
+
+    fun setColorStyle(style: ColorStyle) {
+        viewModelScope.launch { container.settingsRepository.setColorStyle(style) }
+    }
+
+    fun setSeedColorArgb(argb: Long) {
+        viewModelScope.launch { container.settingsRepository.setSeedColorArgb(argb) }
+    }
+
+    fun setPureBlack(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setPureBlack(enabled) }
+    }
+
+    fun setLiquidGlass(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setLiquidGlass(enabled) }
     }
 
     fun setDynamicColor(enabled: Boolean) {
