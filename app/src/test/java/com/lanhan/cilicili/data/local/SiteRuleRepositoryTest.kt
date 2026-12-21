@@ -238,6 +238,24 @@ class SiteRuleRepositoryTest {
             AppSettings().subscriptionUrl,
         )
         assertEquals(2, SettingsRepository.OFFICIAL_SUBSCRIPTION_PRESETS.size)
+        assertEquals(
+            listOf(
+                SettingsRepository.OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL,
+                SettingsRepository.OFFICIAL_CDN_SUBSCRIPTION_URL,
+            ),
+            SettingsRepository.subscriptionCandidateUrls(SettingsRepository.OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL),
+        )
+        assertEquals(
+            listOf(
+                SettingsRepository.OFFICIAL_CDN_SUBSCRIPTION_URL,
+                SettingsRepository.OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL,
+            ),
+            SettingsRepository.subscriptionCandidateUrls(SettingsRepository.OFFICIAL_CDN_SUBSCRIPTION_URL),
+        )
+        assertEquals(
+            listOf("https://custom.example.org/rules.json"),
+            SettingsRepository.subscriptionCandidateUrls("https://custom.example.org/rules.json"),
+        )
     }
 
     private fun makeEntity(

@@ -52,7 +52,8 @@ class AppContainer(application: Application) {
             if (settings.autoSyncSubscription && settings.subscriptionUrl.isNotBlank()) {
                 val intervalMs = settings.subscriptionSyncIntervalHours.coerceAtLeast(1) * 3_600_000L
                 if (System.currentTimeMillis() - settings.lastSubscriptionSyncAt >= intervalMs) {
-                    searchOrchestrator.fetchRemoteText(settings.subscriptionUrl).onSuccess { text ->
+                    val urls = SettingsRepository.subscriptionCandidateUrls(settings.subscriptionUrl)
+                    searchOrchestrator.fetchRemoteTextWithFallback(urls).onSuccess { text ->
                         runCatching {
                             siteRuleRepository.importFromJson(
                                 rawJson = text,

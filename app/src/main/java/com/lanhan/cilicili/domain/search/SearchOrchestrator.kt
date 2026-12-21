@@ -163,6 +163,23 @@ class SearchOrchestrator(
         }
     }
 
+    /**
+     * Attempts each URL in [urls] sequentially until one returns a non-blank subscription payload.
+     */
+    suspend fun fetchRemoteTextWithFallback(urls: List<String>): Result<String> {
+        val candidates = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (candidates.isEmpty()) {
+            return Result.failure(IllegalArgumentException("订阅链接为空"))
+        }
+        var lastError: Throwable? = null
+        for (candidate in candidates) {
+            val res = fetchRemoteText(candidate)
+            if (res.isSuccess) return res
+            lastError = res.exceptionOrNull()
+        }
+        return Result.failure(lastError ?: IllegalStateException("所有订阅镜像均拉取失败"))
+    }
+
     private suspend fun executeSingleSite(
         site: SiteRule,
         keyword: String,

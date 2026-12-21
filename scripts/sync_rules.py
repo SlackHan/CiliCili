@@ -23,6 +23,16 @@ try:
 except ImportError:  # pragma: no cover - optional when --no-sync-prowlarr is used
     yaml = None
 
+try:
+    from bs4 import BeautifulSoup  # type: ignore
+except ImportError:  # pragma: no cover - optional for stdlib-only local runs
+    BeautifulSoup = None
+
+try:
+    from lxml import html as lxml_html  # type: ignore
+except ImportError:  # pragma: no cover - optional for stdlib-only local runs
+    lxml_html = None
+
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
@@ -50,6 +60,11 @@ CURATED_PROWLARR_INDEXERS = [
 ]
 
 ZERO_INFO_HASH = "0" * 40
+CSS_ATTR_SUFFIX_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+MAGNET_OR_HASH_RE = re.compile(
+    r"(?:magnet:\?xt=urn:btih:[a-zA-Z0-9]{32,40}|(?<![a-fA-F0-9])[a-fA-F0-9]{40}(?![a-fA-F0-9]))"
+)
+FALLBACK_PROBE_KEYWORDS: tuple[str, ...] = ("frieren", "inception")
 
 
 def _strip_yaml_comment(line: str) -> str:
@@ -529,9 +544,14 @@ def convert_cardigann_yaml(yaml_text: str, rule_id: int) -> dict[str, Any] | Non
     links = data.get("links") or []
     if not isinstance(links, list) or not links:
         return None
-    main_url = str(links[0]).strip().rstrip("/")
-    if not main_url.startswith(("http://", "https://")):
+    normalized_links: list[str] = []
+    for raw_link in links:
+        candidate_link = str(raw_link or "").strip().rstrip("/")
+        if candidate_link.startswith(("http://", "https://")) and candidate_link not in normalized_links:
+            normalized_links.append(candidate_link)
+    if not normalized_links:
         return None
+    main_url = normalized_links[0]
 
     search = data.get("search")
     if not isinstance(search, dict):
@@ -574,6 +594,7 @@ def convert_cardigann_yaml(yaml_text: str, rule_id: int) -> dict[str, Any] | Non
     if not search_rel:
         return None
 
+    mirror_origins: list[str] = []
     if search_rel.startswith(("http://", "https://")):
         search_url = search_rel
         parsed_search = urllib.parse.urlparse(search_url)
@@ -581,6 +602,7 @@ def convert_cardigann_yaml(yaml_text: str, rule_id: int) -> dict[str, Any] | Non
             main_url = f"{parsed_search.scheme}://{parsed_search.netloc}"
     else:
         search_url = f"{main_url}/{search_rel.lstrip('/')}"
+        mirror_origins = normalized_links[1:]
 
     rows = search.get("rows")
     fields = search.get("fields")
@@ -688,7 +710,7 @@ def convert_cardigann_yaml(yaml_text: str, rule_id: int) -> dict[str, Any] | Non
         data.get("description") or f"Synced from Prowlarr ({data.get('id', rule_id)})"
     ).strip()
 
-    return {
+    rule_dict: dict[str, Any] = {
         "id": rule_id,
         "name": name,
         "info": info,
@@ -714,6 +736,14 @@ def convert_cardigann_yaml(yaml_text: str, rule_id: int) -> dict[str, Any] | Non
             "magnet": magnet_expr,
         },
     }
+    if mirror_origins:
+        rule_dict["_mirrorOrigins"] = mirror_origins
+    return rule_dict
+
+
+def strip_internal_fields(rule: dict[str, Any]) -> dict[str, Any]:
+    """Returns a copy of [rule] with internal helper keys (`_*`) removed before export."""
+    return {k: copy.deepcopy(v) for k, v in rule.items() if not str(k).startswith("_")}
 
 
 def fetch_prowlarr_definition(
@@ -769,7 +799,50 @@ def sync_prowlarr_public_rules(
     return converted, logs
 
 
-def is_valid_json_api_response(body: str, group_expr: str) -> tuple[bool, int, str]:
+def _extract_json_path(obj: Any, path: str) -> str:
+    current: Any = obj
+    for raw_seg in path.split("."):
+        seg = raw_seg.strip()
+        if not seg:
+            continue
+        if isinstance(current, dict):
+            if seg not in current:
+                return ""
+            current = current[seg]
+        elif isinstance(current, list):
+            if not seg.isdigit():
+                return ""
+            idx = int(seg)
+            if idx < 0 or idx >= len(current):
+                return ""
+            current = current[idx]
+        else:
+            return ""
+    if current is None or isinstance(current, (dict, list)):
+        return ""
+    val = str(current).strip()
+    if val.lower() == "null":
+        return ""
+    return val
+
+
+def _resolve_json_field(obj: dict[str, Any], expr: str, default_fallback: str) -> str:
+    effective = expr.strip() or default_fallback
+    for alt in effective.split("|"):
+        path = alt.strip()
+        if not path:
+            continue
+        val = _extract_json_path(obj, path)
+        if val:
+            return val
+    return ""
+
+
+def is_valid_json_api_response(
+    body: str,
+    group_expr: str,
+    expr_model: dict[str, Any] | None = None,
+) -> tuple[bool, int, str]:
     try:
         root = json.loads(body)
     except Exception as exc:
@@ -785,29 +858,43 @@ def is_valid_json_api_response(body: str, group_expr: str) -> tuple[bool, int, s
                 continue
             if isinstance(current, dict) and seg in current:
                 current = current[seg]
+            elif isinstance(current, list) and seg.isdigit():
+                idx = int(seg)
+                if 0 <= idx < len(current):
+                    current = current[idx]
+                else:
+                    return False, 0, f"JSON 路径缺失: {group_expr}"
             else:
                 return False, 0, f"JSON 路径缺失: {group_expr}"
 
     if not isinstance(current, list):
         return False, 0, "JSON 结果根节点非数组"
 
+    expr = expr_model if isinstance(expr_model, dict) else {}
+    title_expr = str(expr.get("title") or "")
+    magnet_expr = str(expr.get("magnet") or "")
+
     valid_count = 0
     for item in current:
         if not isinstance(item, dict):
             continue
-        title = str(item.get("title") or item.get("name") or "").strip()
+        title = _resolve_json_field(item, title_expr, "title|name")
         if not title or title.lower() == "no results returned":
             continue
-        info_hash = str(
-            item.get("info_hash") or item.get("infoHash") or item.get("hash") or ""
-        ).strip().lower()
-        if info_hash == ZERO_INFO_HASH:
+        magnet_val = _resolve_json_field(
+            item,
+            magnet_expr,
+            "magnet|magnet_uri|magnetUrl|info_hash|infoHash|infohash|hash",
+        )
+        if magnet_val.lower() == ZERO_INFO_HASH:
+            continue
+        if magnet_expr and not magnet_val:
             continue
         valid_count += 1
 
     if valid_count == 0:
         return False, 0, "JSON 接口无有效结果"
-    return True, valid_count, f"命中 {valid_count} 条"
+    return True, valid_count, f"解析命中 {valid_count} 条"
 
 
 def is_valid_rss_response(body: str) -> tuple[bool, int, str]:
@@ -820,11 +907,154 @@ def is_valid_rss_response(body: str) -> tuple[bool, int, str]:
     for elem in root.iter():
         tag = elem.tag.split("}")[-1].lower()
         if tag in ("item", "entry"):
-            count += 1
+            title_text = ""
+            for child in elem:
+                if child.tag.split("}")[-1].lower() == "title":
+                    title_text = "".join(child.itertext()).strip()
+                    if title_text:
+                        break
+            if title_text:
+                count += 1
 
     if count == 0:
-        return False, 0, "RSS/Atom 无 <item> 或 <entry>"
-    return True, count, f"命中 {count} 条"
+        return False, 0, "RSS/Atom 无有效 <item> 或 <entry>"
+    return True, count, f"解析命中 {count} 条"
+
+
+def parse_css_spec(expr: str) -> tuple[str, str | None]:
+    """Parses CiliCili `css:<selector>[@<attr>]` syntax matching RuleExtractor.kt."""
+    body = expr.lstrip()
+    if body.lower().startswith("css:"):
+        body = body[4:].strip()
+    if not body:
+        return "", None
+    if body.startswith("@"):
+        attr = body[1:].strip()
+        if CSS_ATTR_SUFFIX_RE.match(attr):
+            return "", attr
+    at_idx = body.rfind("@")
+    if at_idx > 0:
+        prefix = body[:at_idx].strip()
+        suffix = body[at_idx + 1 :].strip()
+        has_unclosed_bracket = prefix.rfind("[") > prefix.rfind("]")
+        if prefix and not has_unclosed_bracket and CSS_ATTR_SUFFIX_RE.match(suffix):
+            return prefix, suffix
+    return body, None
+
+
+def _normalize_soup_selector(selector: str) -> str:
+    return re.sub(r":contains\(", ":-soup-contains(", selector)
+
+
+def _eval_bs4_expr(node: Any, expr: str, expect_value: bool = False) -> str:
+    clean = expr.strip()
+    if not clean:
+        return ""
+    selector, attr = parse_css_spec(clean)
+    target = node if not selector else node.select_one(_normalize_soup_selector(selector))
+    if target is None:
+        return ""
+    if attr:
+        val = target.get(attr)
+        if isinstance(val, list):
+            return " ".join(str(x) for x in val).strip()
+        return str(val or "").strip()
+    if expect_value:
+        for fallback_attr in ("href", "value", "data-magnet", "data-clipboard-text"):
+            val = target.get(fallback_attr)
+            if val:
+                return str(val).strip()
+    return target.get_text(" ", strip=True)
+
+
+def _eval_xpath_expr(node: Any, expr: str, expect_value: bool = False) -> str:
+    clean = expr.strip()
+    if not clean:
+        return ""
+    matches = node.xpath(clean)
+    if not matches:
+        return ""
+    first = matches[0]
+    if isinstance(first, str):
+        return first.strip()
+    if hasattr(first, "attrib") and expect_value:
+        for fallback_attr in ("href", "value", "data-magnet", "data-clipboard-text"):
+            val = first.attrib.get(fallback_attr)
+            if val:
+                return str(val).strip()
+    if hasattr(first, "itertext"):
+        return " ".join("".join(first.itertext()).split()).strip()
+    return str(first).strip()
+
+
+def is_valid_html_response(
+    body: str,
+    expr_model: dict[str, Any] | None,
+) -> tuple[bool, int, str]:
+    """Validates an HTML search response using the rule's actual CSS or XPath selectors."""
+    stripped = body.strip()
+    if len(stripped) < 512:
+        return False, 0, "HTML 响应内容过短"
+
+    expr = expr_model if isinstance(expr_model, dict) else {}
+    group_expr = str(expr.get("group") or "").strip()
+    title_expr = str(expr.get("title") or "").strip()
+    url_expr = str(expr.get("url") or "").strip()
+    magnet_expr = str(expr.get("magnet") or "").strip()
+
+    if not group_expr:
+        return False, 0, "规则缺少 group 选择器"
+
+    is_css = group_expr.lower().startswith("css:")
+    if is_css:
+        if BeautifulSoup is None:
+            return True, 1, "HTTP 200 可达 (未安装 BeautifulSoup)"
+        try:
+            parser_name = "lxml" if lxml_html is not None else "html.parser"
+            soup = BeautifulSoup(stripped, parser_name)
+            group_sel, _ = parse_css_spec(group_expr)
+            if not group_sel:
+                return False, 0, "CSS group 选择器为空"
+            nodes = soup.select(_normalize_soup_selector(group_sel))
+        except Exception as exc:
+            return False, 0, f"HTML CSS 解析异常: {exc}"
+        eval_fn = _eval_bs4_expr
+    else:
+        if lxml_html is None:
+            return True, 1, "HTTP 200 可达 (未安装 lxml)"
+        try:
+            doc = lxml_html.fromstring(stripped)
+            nodes = doc.xpath(group_expr)
+        except Exception as exc:
+            return False, 0, f"HTML XPath 解析异常: {exc}"
+        eval_fn = _eval_xpath_expr
+
+    if not nodes:
+        return False, 0, "HTML 解析无结果 (group=0)"
+
+    valid_items = 0
+    for node in nodes[:30]:
+        try:
+            title = eval_fn(node, title_expr, False) if title_expr else (
+                node.get_text(" ", strip=True) if is_css else " ".join("".join(node.itertext()).split()).strip()
+            )
+            if not title:
+                continue
+            if url_expr:
+                detail_url = eval_fn(node, url_expr, True)
+                if not detail_url:
+                    continue
+            elif magnet_expr:
+                mag_val = eval_fn(node, magnet_expr, True)
+                if not mag_val:
+                    continue
+            valid_items += 1
+        except Exception:
+            continue
+
+    if valid_items == 0:
+        return False, 0, f"HTML 命中 {len(nodes)} 组但未解析到有效条目"
+    return True, valid_items, f"解析命中 {valid_items} 条"
 
 
 def is_cloudflare_challenge(status_code: int, headers: dict[str, str], body: str) -> bool:
@@ -851,18 +1081,20 @@ def build_probe_url(rule: dict[str, Any], keyword: str) -> str:
     )
 
 
-def probe_rule(
+def _probe_single_request(
     rule: dict[str, Any],
-    keyword: str = "ubuntu",
-    timeout: int = 12,
-) -> tuple[bool, int, str]:
+    keyword: str,
+    timeout: int,
+) -> tuple[bool, bool, int, str]:
+    """Returns (ok, retry_with_fallback_keyword, latency_ms, message)."""
     url = build_probe_url(rule, keyword)
     if not url.startswith(("http://", "https://")):
-        return False, 0, "searchUrl 无效"
+        return False, False, 0, "searchUrl 无效"
 
     start = time.monotonic()
     headers = rule.get("request", {}).get("header", {})
     source_type = str(rule.get("sourceType", "HTML")).upper()
+    expr_model = rule.get("expressionModel") if isinstance(rule.get("expressionModel"), dict) else {}
 
     try:
         status, resp_headers, body = http_get_text(
@@ -873,24 +1105,71 @@ def probe_rule(
         latency_ms = int((time.monotonic() - start) * 1000)
 
         if is_cloudflare_challenge(status, resp_headers, body):
-            return False, latency_ms, f"HTTP {status} Cloudflare 盾"
+            return False, False, latency_ms, f"HTTP {status} Cloudflare 盾"
         if status < 200 or status >= 300:
-            return False, latency_ms, f"HTTP {status}"
+            return False, False, latency_ms, f"HTTP {status}"
 
         if source_type == "JSON_API":
-            group_expr = str(rule.get("expressionModel", {}).get("group", ""))
-            ok, _, msg = is_valid_json_api_response(body, group_expr)
-            return ok, latency_ms, msg
+            group_expr = str(expr_model.get("group", ""))
+            ok, _, msg = is_valid_json_api_response(body, group_expr, expr_model)
+            return ok, (not ok and ("无有效结果" in msg or "非数组" in msg or "路径缺失" in msg)), latency_ms, msg
         if source_type == "RSS":
             ok, _, msg = is_valid_rss_response(body)
-            return ok, latency_ms, msg
+            return ok, (not ok and "无有效" in msg), latency_ms, msg
 
-        if len(body.strip()) < 512:
-            return False, latency_ms, "HTML 响应内容过短"
-        return True, latency_ms, "HTTP 200 可达"
+        ok, _, msg = is_valid_html_response(body, expr_model)
+        return ok, (not ok and "无结果" in msg), latency_ms, msg
     except Exception as exc:
         latency_ms = int((time.monotonic() - start) * 1000)
-        return False, latency_ms, f"网络异常: {exc}"
+        return False, False, latency_ms, f"网络异常: {exc}"
+
+
+def probe_and_resolve_rule(
+    rule: dict[str, Any],
+    keyword: str = "ubuntu",
+    timeout: int = 12,
+    fallback_keywords: tuple[str, ...] = FALLBACK_PROBE_KEYWORDS,
+) -> tuple[dict[str, Any], bool, int, str]:
+    """Probes [rule] with fallback keywords and alternate `_mirrorOrigins`, returning the winning rule."""
+    candidate_rules: list[tuple[dict[str, Any], str | None]] = [(copy.deepcopy(rule), None)]
+    mirrors = rule.get("_mirrorOrigins")
+    if isinstance(mirrors, list):
+        for mirror_origin in mirrors:
+            m_str = str(mirror_origin or "").strip().rstrip("/")
+            if m_str.startswith(("http://", "https://")):
+                candidate_rules.append((replace_rule_origin(rule, m_str), m_str))
+
+    keywords_to_try: list[str] = [keyword]
+    for fb in fallback_keywords:
+        if fb and fb not in keywords_to_try:
+            keywords_to_try.append(fb)
+
+    last_latency = 0
+    last_msg = "未测活"
+    best_rule = candidate_rules[0][0]
+
+    for cand_rule, switched_origin in candidate_rules:
+        for idx, kw in enumerate(keywords_to_try):
+            ok, can_retry_kw, latency_ms, msg = _probe_single_request(cand_rule, kw, timeout)
+            last_latency = latency_ms
+            last_msg = msg
+            if ok:
+                suffix = f" (词:{kw})" if idx > 0 else ""
+                mirror_note = f" [镜像:{switched_origin}]" if switched_origin else ""
+                return cand_rule, True, latency_ms, f"{msg}{suffix}{mirror_note}"
+            if not can_retry_kw:
+                break
+
+    return best_rule, False, last_latency, last_msg
+
+
+def probe_rule(
+    rule: dict[str, Any],
+    keyword: str = "ubuntu",
+    timeout: int = 12,
+) -> tuple[bool, int, str]:
+    _, ok, latency_ms, msg = probe_and_resolve_rule(rule, keyword=keyword, timeout=timeout)
+    return ok, latency_ms, msg
 
 
 def merge_rules_by_id(
@@ -968,31 +1247,35 @@ def main(argv: list[str] | None = None) -> int:
     if args.probe:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
             future_map = {
-                pool.submit(probe_rule, rule, args.keyword, args.timeout): rule
+                pool.submit(probe_and_resolve_rule, rule, args.keyword, args.timeout): rule
                 for rule in merged
             }
-            results_by_id: dict[int, tuple[bool, int, str]] = {}
+            results_by_id: dict[int, tuple[dict[str, Any], bool, int, str]] = {}
             for future in concurrent.futures.as_completed(future_map):
-                rule = future_map[future]
-                ok, latency_ms, msg = future.result()
-                results_by_id[rule["id"]] = (ok, latency_ms, msg)
+                orig_rule = future_map[future]
+                resolved_rule, ok, latency_ms, msg = future.result()
+                results_by_id[orig_rule["id"]] = (resolved_rule, ok, latency_ms, msg)
 
         now_str = utc_now_str()
         for rule in merged:
-            ok, latency_ms, msg = results_by_id[rule["id"]]
-            probe_rows.append((rule, ok, latency_ms, msg))
+            resolved_rule, ok, latency_ms, msg = results_by_id[rule["id"]]
+            orig_main = rule.get("request", {}).get("mainUrl", "")
+            new_main = resolved_rule.get("request", {}).get("mainUrl", "")
+            if ok and orig_main and new_main and new_main != orig_main:
+                logs.append(f"镜像自动切换 [{resolved_rule['name']}]: {orig_main} -> {new_main}")
+            probe_rows.append((resolved_rule, ok, latency_ms, msg))
             if ok:
-                rule_copy = copy.deepcopy(rule)
+                rule_copy = strip_internal_fields(resolved_rule)
                 rule_copy["state"] = True
                 rule_copy["updateTime"] = now_str
                 final_rules.append(rule_copy)
             elif args.keep_failed:
-                rule_copy = copy.deepcopy(rule)
+                rule_copy = strip_internal_fields(resolved_rule)
                 rule_copy["state"] = False
                 final_rules.append(rule_copy)
     else:
-        final_rules = merged
-        for rule in merged:
+        final_rules = [strip_internal_fields(rule) for rule in merged]
+        for rule in final_rules:
             probe_rows.append((rule, True, 0, "未测活（--no-probe）"))
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -1002,12 +1285,24 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     ok_count = sum(1 for _, ok, _, _ in probe_rows if ok)
+    cf_count = sum(1 for _, ok, _, msg in probe_rows if not ok and "Cloudflare" in msg)
+    parse_empty_count = sum(
+        1 for _, ok, _, msg in probe_rows
+        if not ok and ("无结果" in msg or "未解析" in msg or "无有效" in msg)
+    )
+    http_err_count = sum(
+        1 for _, ok, _, msg in probe_rows
+        if not ok and msg.startswith("HTTP ") and "Cloudflare" not in msg
+    )
+    net_err_count = sum(1 for _, ok, _, msg in probe_rows if not ok and msg.startswith("网络异常"))
+
     report_lines = [
         "# CiliCili 规则同步与测活报告",
         "",
         f"- 更新时间 (UTC): `{utc_now_str()}`",
         f"- 候选总数: `{len(merged)}`",
-        f"- 通过测活 / 保留输出: `{ok_count}` / `{len(final_rules)}`",
+        f"- 通过真解析测活 / 保留输出: `{ok_count}` / `{len(final_rules)}`",
+        f"- 剔除分布: Cloudflare 盾 `{cf_count}` · 假200/解析无结果 `{parse_empty_count}` · HTTP 错误 `{http_err_count}` · 网络异常 `{net_err_count}`",
         "",
     ]
     if logs:
