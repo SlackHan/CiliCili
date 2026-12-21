@@ -2,10 +2,10 @@
   {
     "id": 10002,
     "name": "磁力引擎搜索",
-    "info": "全球资源最丰富的磁力链BT种子搜索下载网站和垂直搜索引擎!",
+    "info": "中文综合磁力与 BT 种子搜索引擎",
     "state": true,
     "time": "2022-01-15 22:43:00",
-    "updateTime": "2026-12-20 23:00:27",
+    "updateTime": "2026-12-21 17:52:46",
     "request": {
       "method": "GET",
       "mainUrl": "http://eclso.fun",
@@ -13,7 +13,7 @@
       "header": {
         "Host": "eclso.fun",
         "Referer": "http://eclso.fun/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
       }
     },
     "expressionModel": {
@@ -28,17 +28,17 @@
   {
     "id": 10007,
     "name": "ØMagnet",
-    "info": "Made Torrent Sharing  Easy",
+    "info": "轻快无盾的综合 BT/磁力搜索索引",
     "state": true,
     "time": "2022-01-16 22:19:00",
-    "updateTime": "2026-12-20 23:00:27",
+    "updateTime": "2026-12-21 17:52:46",
     "request": {
       "method": "GET",
       "mainUrl": "https://wuji.me/",
       "searchUrl": "https://wuji.me/search?q=[keyword]&page=[page]",
       "header": {
         "Referer": "https://wuji.me/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
       }
     },
     "expressionModel": {
@@ -51,126 +51,21 @@
     }
   },
   {
-    "id": 10017,
-    "name": "吴签磁力",
-    "info": "推荐，干净、好用的磁力链和网盘资源搜索引擎！",
-    "state": true,
-    "time": "2022-08-27 17:24:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://wuqianwo.cc",
-      "searchUrl": "https://wuqianwo.cc/search?keyword=[keyword]&sos=relevance&sofs=all&sot=all&soft=all&som=auto&p=[page]",
-      "header": {
-        "referer": "https://wuqianwo.cc/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[@class='panel panel-default border-radius']",
-      "title": ".//div[@class='panel-heading']//h3",
-      "date": ".//div[@class='panel-footer']//span[3]",
-      "size": ".//div[@class='panel-footer']//span[1]",
-      "url": ".//div[@class='panel-heading']//a/@href",
-      "magnet": "//a[@id='magnet']/@href"
-    }
-  },
-  {
-    "id": 10019,
-    "name": "磁力爬",
-    "info": "磁力爬搜索",
-    "state": true,
-    "time": "2022-08-29 10:09:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://clp138.shop/",
-      "searchUrl": "https://clp138.shop/Search/[keyword]?page=[page]",
-      "header": {
-        "User-Agent": "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/50.0.2661.87 Safari/537.36",
-        "referer": "https://clp138.shop/"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[@class='panel panel-default']",
-      "title": ".//h5[@class='item-title']/a",
-      "date": ".//div[@class='panel-body']/span/i",
-      "size": ".//div[@class='panel-body']/span/b",
-      "url": "",
-      "magnet": ".//h5[@class='item-title']/a/@href"
-    }
-  },
-  {
-    "id": 10024,
-    "name": "动漫花园",
-    "info": "動漫花園資源網 - 動漫愛好者的自由交流平台",
-    "state": true,
-    "time": "2023-01-31 12:00:00",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://dmhy.anoneko.com/",
-      "searchUrl": "https://dmhy.anoneko.com/topics/list/page/[page]?keyword=[keyword]",
-      "header": {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//table[@class='tablesorter']/tbody/tr",
-      "title": ".//td[@class='title']/a",
-      "date": ".//dd[@class'info']",
-      "size": "",
-      "url": ".//td[@class='title']/a/@href",
-      "magnet": "//a[@id='magnet2']"
-    },
-    "updateTime": "2026-12-20 23:00:27"
-  },
-  {
-    "id": 10026,
-    "name": "海盗船",
-    "info": "Download music, movies, games, software! The Pirate Bay - The galaxy's most resilient BitTorrent site",
-    "state": true,
-    "time": "2023-01-31 15:09:00",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://thepiratebay0.org",
-      "searchUrl": "https://thepiratebay0.org/search/[keyword]/[page]/99/0",
-      "header": {
-        "User-Agent": "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/50.0.2661.87 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//table[@id='searchResult']//tr",
-      "title": ".//tr/td/a['title']",
-      "date": ".//font[@class='detDesc']",
-      "size": "",
-      "url": "",
-      "magnet": ".//td/a/@href"
-    },
-    "updateTime": "2026-12-20 23:00:27"
-  },
-  {
     "id": 10027,
     "name": "磁力多",
-    "info": "推荐，国内资源非常丰富的磁力搜索引擎！",
+    "info": "中文综合磁力搜索引擎，列表页直出 InfoHash",
     "state": true,
     "time": "2023-08-31 18:01:00",
+    "updateTime": "2026-12-21 17:52:46",
     "request": {
       "method": "GET",
       "mainUrl": "https://doc2.htmcdn.com:39988/",
       "searchUrl": "https://doc2.htmcdn.com:39988/search?word=[keyword]&sort=&page=[page]",
       "header": {
-        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "accept-language": "zh-CN,zh;q=0.9",
         "referer": "https://doc2.htmcdn.com:39988/",
-        "sec-ch-ua": "\"Chromium\";v=\"21\", \" Not;A Brand\";v=\"99\"",
-        "sec-ch-ua-mobile": "?0",
-        "sec-ch-ua-platform": "\"Windows\"",
-        "sec-fetch-dest": "iframe",
-        "sec-fetch-mode": "navigate",
-        "sec-fetch-site": "same-origin",
-        "sec-fetch-user": "?1",
-        "upgrade-insecure-requests": "1",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/95.0.4638.69 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
       }
     },
     "expressionModel": {
@@ -180,108 +75,22 @@
       "size": ".//div[@class='sbar']/span[3]/b",
       "url": "",
       "magnet": ".//div[@class='title']/h3/a/@href"
-    },
-    "updateTime": "2026-12-20 23:00:27"
-  },
-  {
-    "id": 10028,
-    "name": "磁狐搜索",
-    "info": "推荐，国内资源非常丰富的磁力搜索引擎！",
-    "state": true,
-    "time": "2023-08-31 18:01:00",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://doc2.htmcdn.com:39988/",
-      "searchUrl": "https://doc2.htmcdn.com:39988/search?word=[keyword]&sort=&page=[page]",
-      "header": {
-        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
-        "accept-language": "zh-CN,zh;q=0.9",
-        "referer": "https://doc2.htmcdn.com:39988/",
-        "sec-ch-ua": "\"Chromium\";v=\"21\", \" Not;A Brand\";v=\"99\"",
-        "sec-ch-ua-mobile": "?0",
-        "sec-ch-ua-platform": "\"Windows\"",
-        "sec-fetch-dest": "iframe",
-        "sec-fetch-mode": "navigate",
-        "sec-fetch-site": "same-origin",
-        "sec-fetch-user": "?1",
-        "upgrade-insecure-requests": "1",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/95.0.4638.69 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[@class='tbox']/div[@class='ssbox']",
-      "title": ".//div[@class='title']/h3/a",
-      "date": ".//div[@class='sbar']/span[2]/b",
-      "size": ".//div[@class='sbar']/span[3]/b",
-      "url": "",
-      "magnet": ".//div[@class='title']/h3/a/@href"
-    },
-    "updateTime": "2026-12-20 23:00:27"
-  },
-  {
-    "id": 10029,
-    "name": "SKrBT",
-    "info": "推荐，国内资源非常丰富的磁力搜索引擎！",
-    "state": true,
-    "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://skrbttv.top",
-      "searchUrl": "https://skrbttv.top/search?keyword=[keyword]&sos=relevance&sofs=all&sot=all&soft=all&som=auto&p=[page]",
-      "header": {
-        "Referer": "https://skrbttv.top/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/95.0.4638.69 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//ul[@class='list-unstyled']",
-      "title": ".//li[1]/a",
-      "date": ".//li[@class='rrmi']/span[contains(., '收录时间')]/span[@class='rrmiv']",
-      "size": ".//li[@class='rrmi']/span[contains(., '文件大小')]/span[@class='rrmiv']",
-      "url": ".//li[1]/a/@href",
-      "magnet": ".//li[@class='rrmi']/a[contains(@title, 'magnet')]/@href"
-    }
-  },
-  {
-    "id": 10030,
-    "name": "SoKitty",
-    "info": "磁力链接资源搜索",
-    "state": true,
-    "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://w1.sokitty.me",
-      "searchUrl": "https://w1.sokitty.me/search?key=[keyword]&page=[page]",
-      "header": {
-        "Referer": "https://w1.sokitty.me/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/95.0.4638.69 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[contains(concat(' ', normalize-space(@class), ' '), ' search-panel ')][./div/h3/a[starts-with(@href, '/bt/')]]",
-      "title": "./div/h3/a[starts-with(@href, '/bt/')]",
-      "date": "./div[contains(concat(' ', normalize-space(@class), ' '), ' panel-footer ')]/span[3]",
-      "size": "./div[contains(concat(' ', normalize-space(@class), ' '), ' panel-footer ')]/span[1]",
-      "url": "",
-      "magnet": "./div/h3/a[starts-with(@href, '/bt/')]/@href"
     }
   },
   {
     "id": 10032,
     "name": "天天磁力",
-    "info": "BT种子和磁力链接搜索引擎",
+    "info": "中文 BT 种子与磁力搜索，列表页直出 InfoHash",
     "state": true,
     "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-20 23:00:27",
+    "updateTime": "2026-12-21 17:52:46",
     "request": {
       "method": "GET",
       "mainUrl": "https://so.ttbt.top",
       "searchUrl": "https://so.ttbt.top/list.php?key=[keyword]&page=[page]&ap=4",
       "header": {
         "Referer": "https://so.ttbt.top/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
       }
     },
     "expressionModel": {
@@ -294,170 +103,19 @@
     }
   },
   {
-    "id": 10033,
-    "name": "BT联盟",
-    "info": "BT种子和磁力链接搜索引擎",
-    "state": true,
-    "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://cdn.btlm.top:65533",
-      "searchUrl": "https://cdn.btlm.top:65533/s?word=[keyword]&page=[page]",
-      "header": {
-        "Referer": "https://cdn.btlm.top:65533/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//ul[contains(concat(' ', normalize-space(@class), ' '), ' list-unstyled ')][./li/h2/a[starts-with(@href, '/hash/')]]",
-      "title": "./li/h2/a[starts-with(@href, '/hash/')]",
-      "date": "./li[@class='result-resource-meta-info']/span[@class='result-resource-meta-info-value'][3]",
-      "size": "./li[@class='result-resource-meta-info']/span[@class='result-resource-meta-info-value'][1]",
-      "url": "",
-      "magnet": "./li/h2/a[starts-with(@href, '/hash/')]/@href"
-    }
-  },
-  {
-    "id": 10034,
-    "name": "磁力狐",
-    "info": "BT种子和磁力链接搜索引擎",
-    "state": true,
-    "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://cache.foxn.top",
-      "searchUrl": "https://cache.foxn.top/search?word=[keyword]&page=[page]",
-      "header": {
-        "Referer": "https://cache.foxn.top/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[@id='biuuu_city_list']//div[contains(concat(' ', normalize-space(@class), ' '), ' search-box ')][./h2/a[starts-with(@href, '/doc/')]]",
-      "title": "./h2/a[starts-with(@href, '/doc/')]/@title",
-      "date": "./div[contains(concat(' ', normalize-space(@class), ' '), ' layui-colla-content ')]/p[1]/span",
-      "size": "./div[contains(concat(' ', normalize-space(@class), ' '), ' layui-colla-content ')]/p[2]/span",
-      "url": "",
-      "magnet": "./h2/a[starts-with(@href, '/doc/')]/@href"
-    }
-  },
-  {
-    "id": 10035,
-    "name": "磁力搜索",
-    "info": "磁力链接资源搜索引擎",
-    "state": true,
-    "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "http://eclso.fun",
-      "searchUrl": "http://eclso.fun/soso/[keyword]_rel_[page].html",
-      "header": {
-        "Referer": "http://eclso.fun/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[contains(concat(' ', normalize-space(@class), ' '), ' search-item ')][./div[@class='item-title']/h3/a]",
-      "title": "./div[@class='item-title']/h3/a",
-      "date": "./div[@class='item-bar']/span[2]/b",
-      "size": "./div[@class='item-bar']/span[3]/b",
-      "url": "./div[@class='item-title']/h3/a/@href",
-      "magnet": "//a[@id='down-url']/@href"
-    }
-  },
-  {
-    "id": 10036,
-    "name": "BTSOW",
-    "info": "BT种子和磁力链接搜索引擎",
-    "state": true,
-    "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://so2.btsow.top",
-      "searchUrl": "https://so2.btsow.top/search?key=[keyword]&page=[page]&ap=2",
-      "header": {
-        "Referer": "https://so2.btsow.top/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][./div/h5/a[starts-with(@href, '/hash/')]]",
-      "title": "./div/h5/a[starts-with(@href, '/hash/')]",
-      "date": "./div/p[contains(@class, 'card-text')][1]",
-      "size": "./div/div[contains(@class, 'card-subtitle')]/span[contains(@class, 'text-warning')]",
-      "url": "",
-      "magnet": "./div/p[contains(@class, 'card-text')][2]/a[starts-with(@href, 'magnet:')]/@href"
-    }
-  },
-  {
-    "id": 10037,
-    "name": "磁力星球",
-    "info": "磁力星球 BT 种子和磁力链接搜索",
-    "state": true,
-    "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://so.starcs.top",
-      "searchUrl": "https://so.starcs.top/search?word=[keyword]&page=[page]&sort=rel&ap=2",
-      "header": {
-        "Referer": "https://so.starcs.top/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][.//h5//a[contains(@href, '/hash/')]]",
-      "title": ".//h5//a[contains(@href, '/hash/')]",
-      "date": ".//p[contains(concat(' ', normalize-space(@class), ' '), ' card-text ')][1]",
-      "size": ".//div[contains(concat(' ', normalize-space(@class), ' '), ' card-subtitle ')]//span[contains(concat(' ', normalize-space(@class), ' '), ' text-warning ')]",
-      "url": "",
-      "magnet": ".//a[starts-with(@href, 'magnet:')]/@href"
-    }
-  },
-  {
-    "id": 10038,
-    "name": "吃力网分享",
-    "info": "一站式全网磁力多引擎磁力种子搜索功能",
-    "state": true,
-    "time": "2022-01-16 21:03:00",
-    "updateTime": "2026-12-20 23:00:27",
-    "request": {
-      "method": "GET",
-      "mainUrl": "http://eclso.fun/",
-      "searchUrl": "http://eclso.fun/soso/[keyword]_rel_[page].html",
-      "header": {
-        "Host": "eclso.fun",
-        "Referer": "http://eclso.fun/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "//div[contains(concat(' ', normalize-space(@class), ' '), ' search-item ')]",
-      "title": ".//div[contains(concat(' ', normalize-space(@class), ' '), ' item-title ')]//h3/a",
-      "date": ".//div[contains(concat(' ', normalize-space(@class), ' '), ' item-bar ')]/span[2]/b",
-      "size": ".//div[contains(concat(' ', normalize-space(@class), ' '), ' item-bar ')]/span[3]/b",
-      "url": ".//div[contains(concat(' ', normalize-space(@class), ' '), ' item-title ')]//h3/a/@href",
-      "magnet": "//input[@id='m_link']/@value"
-    }
-  },
-  {
     "id": 10041,
     "name": "磁力片",
-    "info": "磁力片 - 高效的磁力搜索工具",
+    "info": "中文综合磁力搜索引擎",
     "state": true,
     "time": "2026-10-29 00:00:00",
-    "updateTime": "2026-12-20 23:00:27",
+    "updateTime": "2026-12-21 17:52:46",
     "request": {
       "method": "GET",
       "mainUrl": "https://so.btapp.top",
       "searchUrl": "https://so.btapp.top/so.php?page=[page]&word=[keyword]",
       "header": {
         "Referer": "https://so.btapp.top/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.6261.95 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
       }
     },
     "expressionModel": {
@@ -472,10 +130,10 @@
   {
     "id": 10102,
     "name": "Nyaa 动漫 RSS",
-    "info": "Nyaa.si 官方 RSS 订阅源，结构稳定",
+    "info": "Nyaa.si 官方 RSS 订阅源，结构稳定、自带做种数与 InfoHash",
     "state": true,
     "time": "2026-11-21 00:00:00",
-    "updateTime": "2026-12-20 23:00:27",
+    "updateTime": "2026-12-21 17:52:46",
     "sourceType": "RSS",
     "request": {
       "method": "GET",
@@ -488,10 +146,10 @@
   {
     "id": 10103,
     "name": "动漫花园 RSS",
-    "info": "動漫花園官方 RSS 订阅源，自带磁力与文件大小",
+    "info": "動漫花園官方 RSS 订阅源，自带磁力链接与发布时间",
     "state": true,
     "time": "2026-11-21 00:00:00",
-    "updateTime": "2026-12-20 23:00:27",
+    "updateTime": "2026-12-21 17:52:46",
     "sourceType": "RSS",
     "request": {
       "method": "GET",
@@ -502,12 +160,181 @@
     "expressionModel": {}
   },
   {
+    "id": 10105,
+    "name": "Torrents-CSV API",
+    "info": "开源 DHT 公共索引 JSON 接口，免过盾、响应快、含做种数",
+    "state": true,
+    "time": "2026-12-21 00:00:00",
+    "updateTime": "2026-12-21 17:52:46",
+    "sourceType": "JSON_API",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://torrents-csv.com",
+      "searchUrl": "https://torrents-csv.com/service/search?q=[keyword]&size=30",
+      "header": {}
+    },
+    "expressionModel": {
+      "group": "torrents",
+      "title": "name",
+      "date": "created_unix",
+      "size": "size_bytes",
+      "url": "",
+      "magnet": "infohash"
+    }
+  },
+  {
+    "id": 10106,
+    "name": "SolidTorrents API",
+    "info": "SolidTorrents 公开 JSON 接口，支持翻页、免 HTML 解析",
+    "state": true,
+    "time": "2026-12-21 00:00:00",
+    "updateTime": "2026-12-21 17:52:46",
+    "sourceType": "JSON_API",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://solidtorrents.eu",
+      "searchUrl": "https://solidtorrents.eu/api/v1/search?q=[keyword]&page=[page]",
+      "header": {}
+    },
+    "expressionModel": {
+      "group": "results",
+      "title": "title",
+      "date": "createdAt|updatedAt",
+      "size": "size",
+      "url": "",
+      "magnet": "infohash"
+    }
+  },
+  {
+    "id": 10107,
+    "name": "BT4G 磁力 RSS",
+    "info": "BT4G 公共 DHT 磁力 RSS 源，自带多 Tracker 磁力链接与体积",
+    "state": true,
+    "time": "2026-12-21 00:00:00",
+    "updateTime": "2026-12-21 17:52:46",
+    "sourceType": "RSS",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://bt4gprx.com",
+      "searchUrl": "https://bt4gprx.com/search?q=[keyword]&page=rss",
+      "header": {}
+    },
+    "expressionModel": {}
+  },
+  {
+    "id": 10108,
+    "name": "YTS 影视 API",
+    "info": "YTS 官方公开电影 JSON 接口，高清影视直出 InfoHash 与做种数",
+    "state": true,
+    "time": "2026-12-21 00:00:00",
+    "updateTime": "2026-12-21 17:52:46",
+    "sourceType": "JSON_API",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://yts.lt",
+      "searchUrl": "https://yts.lt/api/v2/list_movies.json?query_term=[keyword]&limit=20&page=[page]",
+      "header": {}
+    },
+    "expressionModel": {
+      "group": "data.movies",
+      "title": "title_long|title",
+      "date": "torrents.0.date_uploaded_unix|date_uploaded_unix",
+      "size": "torrents.0.size_bytes|torrents.0.size",
+      "url": "url",
+      "magnet": "torrents.0.hash"
+    }
+  },
+  {
+    "id": 10109,
+    "name": "蜜柑计划 RSS",
+    "info": "蜜柑计划 Mikan 动漫字幕组官方 RSS 源，自带精确体积与 InfoHash",
+    "state": true,
+    "time": "2026-12-21 00:00:00",
+    "updateTime": "2026-12-21 17:52:46",
+    "sourceType": "RSS",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://mikanime.tv",
+      "searchUrl": "https://mikanime.tv/RSS/Search?searchstr=[keyword]",
+      "header": {}
+    },
+    "expressionModel": {}
+  },
+  {
+    "id": 10110,
+    "name": "TokyoTosho RSS",
+    "info": "Tokyo Toshokan 官方 RSS 订阅源，动漫与东亚影音资源，直出磁力",
+    "state": true,
+    "time": "2026-12-21 00:00:00",
+    "updateTime": "2026-12-21 17:52:46",
+    "sourceType": "RSS",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://tokyo-tosho.net",
+      "searchUrl": "https://tokyo-tosho.net/rss.php?terms=[keyword]",
+      "header": {}
+    },
+    "expressionModel": {}
+  },
+  {
+    "id": 10111,
+    "name": "Knaben 多站聚合",
+    "info": "Knaben 公共多站聚合索引（整合 TPB/1337x/RuTracker/Nyaa 等），直出磁力免二次抓详情",
+    "state": true,
+    "time": "2026-12-21 00:00:00",
+    "updateTime": "2026-12-21 17:52:46",
+    "sourceType": "HTML",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://knaben.org",
+      "searchUrl": "https://knaben.org/search/[keyword]/0/[page]/seeders",
+      "header": {
+        "Referer": "https://knaben.org/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+      }
+    },
+    "expressionModel": {
+      "group": "css:table tbody tr[data-id]",
+      "title": "css:td:nth-child(2) a[href^=\"magnet:\"]",
+      "date": "css:td:nth-child(4)",
+      "size": "css:td:nth-child(3)",
+      "url": "",
+      "magnet": "css:td:nth-child(2) a[href^=\"magnet:\"]@href"
+    }
+  },
+  {
+    "id": 10202,
+    "name": "Nyaa.si",
+    "info": "Nyaa is a Public torrent site focused on Eastern ASIAN media including anime, manga, literature and music",
+    "state": true,
+    "time": "2026-12-21 17:52:20",
+    "updateTime": "2026-12-21 17:52:46",
+    "sourceType": "HTML",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://nyaa.wiki",
+      "searchUrl": "https://nyaa.wiki/?q=[keyword]&f=0&c=0&s=id&o=desc",
+      "header": {
+        "Referer": "https://nyaa.wiki/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+      }
+    },
+    "expressionModel": {
+      "group": "css:tr.default,tr.danger,tr.success",
+      "title": "css:td:nth-child(2) a:last-of-type",
+      "date": "css:td:nth-child(5)",
+      "size": "css:td:nth-child(4)",
+      "url": "",
+      "magnet": "css:td:nth-child(3) a[href^=\"magnet:?\"]@href"
+    }
+  },
+  {
     "id": 10204,
     "name": "dmhy",
     "info": "dmhy is a TAIWANESE Public magnet tracker for ANIME",
     "state": true,
-    "time": "2026-12-20 23:00:11",
-    "updateTime": "2026-12-20 23:00:27",
+    "time": "2026-12-21 17:52:20",
+    "updateTime": "2026-12-21 17:52:46",
     "sourceType": "HTML",
     "request": {
       "method": "GET",
@@ -528,38 +355,12 @@
     }
   },
   {
-    "id": 10209,
-    "name": "ACG.RIP",
-    "info": "ACG.RIP is a CHINESE Public torrent tracker for the latest anime and Japanese related torrents",
-    "state": true,
-    "time": "2026-12-20 23:00:12",
-    "updateTime": "2026-12-20 23:00:27",
-    "sourceType": "HTML",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://acg.rip",
-      "searchUrl": "https://acg.rip/?term=[keyword]",
-      "header": {
-        "Referer": "https://acg.rip/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "css:tbody tr",
-      "title": "css:td.title > span.title a",
-      "date": "css:td.date time@datetime",
-      "size": "css:td.size",
-      "url": "css:td.title > span.title a@href",
-      "magnet": "css:td.action a@href"
-    }
-  },
-  {
     "id": 10210,
     "name": "0Magnet",
     "info": "ØMagnet is a CHINESE Public tracker for Asian 3X (JAV)",
     "state": true,
-    "time": "2026-12-20 23:00:12",
-    "updateTime": "2026-12-20 23:00:27",
+    "time": "2026-12-21 17:52:21",
+    "updateTime": "2026-12-21 17:52:46",
     "sourceType": "HTML",
     "request": {
       "method": "GET",
