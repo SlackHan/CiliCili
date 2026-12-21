@@ -231,7 +231,8 @@ class SitesViewModel(private val container: AppContainer) : ViewModel() {
         if (cleanUrl.isEmpty()) return
         viewModelScope.launch {
             container.settingsRepository.setSubscriptionUrl(cleanUrl)
-            val fetched = container.searchOrchestrator.fetchRemoteText(cleanUrl)
+            val urls = com.lanhan.cilicili.data.local.SettingsRepository.subscriptionCandidateUrls(cleanUrl)
+            val fetched = container.searchOrchestrator.fetchRemoteTextWithFallback(urls)
             fetched.onSuccess { text ->
                 runCatching {
                     container.siteRuleRepository.importFromJson(

@@ -56,7 +56,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_SYNC_SUBSCRIPTION = booleanPreferencesKey("auto_sync_subscription")
         val LAST_SUBSCRIPTION_SYNC_AT = longPreferencesKey("last_subscription_sync_at")
         val LAST_SUBSCRIPTION_SYNC_SUMMARY = stringPreferencesKey("last_subscription_sync_summary")
-        val BUILT_IN_PUBLIC_SOURCES_SEEDED = booleanPreferencesKey("built_in_public_sources_seeded_v1")
+        val BUILT_IN_PUBLIC_SOURCES_SEEDED = booleanPreferencesKey("built_in_public_sources_seeded_v2")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -170,5 +170,26 @@ class SettingsRepository(private val context: Context) {
             "填入官方源 (GitHub Raw)" to OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL,
             "填入官方源 (CDN 镜像)" to OFFICIAL_CDN_SUBSCRIPTION_URL,
         )
+
+        /**
+         * Returns candidate URLs to attempt when syncing [primaryUrl]. For official CiliCili
+         * subscription endpoints, automatically appends the alternate official mirror as fallback
+         * without altering user-configured third-party subscription URLs.
+         */
+        fun subscriptionCandidateUrls(primaryUrl: String): List<String> {
+            val clean = primaryUrl.trim()
+            if (clean.isEmpty()) return emptyList()
+            return when (clean) {
+                OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL -> listOf(
+                    OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL,
+                    OFFICIAL_CDN_SUBSCRIPTION_URL,
+                )
+                OFFICIAL_CDN_SUBSCRIPTION_URL -> listOf(
+                    OFFICIAL_CDN_SUBSCRIPTION_URL,
+                    OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL,
+                )
+                else -> listOf(clean)
+            }
+        }
     }
 }

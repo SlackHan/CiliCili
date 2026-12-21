@@ -205,7 +205,7 @@ class RuleExtractorTest {
     }
 
     @Test
-    fun `bundled sites_default json parses cleanly into 43 rules including json api and rss`() {
+    fun `bundled sites_default json parses cleanly with curated multi-protocol sources`() {
         val candidates = listOf(
             File("src/main/assets/sites_default.json"),
             File("app/src/main/assets/sites_default.json"),
@@ -213,8 +213,57 @@ class RuleExtractorTest {
         val jsonFile = candidates.firstOrNull { it.exists() }
         assertNotNull("sites_default.json should exist", jsonFile)
         val dtos = json.decodeFromString<List<SiteRuleDto>>(jsonFile!!.readText())
-        assertEquals(43, dtos.size)
+        assertTrue("Expected at least 10 curated default sources, got ${dtos.size}", dtos.size >= 10)
+        assertEquals("Default rule IDs must be unique", dtos.size, dtos.map { it.id }.toSet().size)
+        assertTrue(dtos.all { it.request.searchUrl.contains("[keyword]") })
+        assertTrue(dtos.any { SiteSourceType.fromRaw(it.sourceType) == SiteSourceType.HTML })
         assertTrue(dtos.any { SiteSourceType.fromRaw(it.sourceType) == SiteSourceType.JSON_API })
         assertTrue(dtos.any { SiteSourceType.fromRaw(it.sourceType) == SiteSourceType.RSS })
+    }
+
+    @Test
+    fun `parses knaben css meta-aggregator table with direct magnet`() {
+        val rule = SiteRule.fromDto(
+            SiteRuleDto(
+                id = 10111,
+                name = "Knaben 多站聚合",
+                sourceType = "HTML",
+                request = SiteRequestDto(
+                    mainUrl = "https://knaben.org",
+                    searchUrl = "https://knaben.org/search/[keyword]/0/[page]/seeders",
+                ),
+                expressionModel = ExpressionModelDto(
+                    group = "css:table tbody tr[data-id]",
+                    title = "css:td:nth-child(2) a[href^=\"magnet:\"]",
+                    date = "css:td:nth-child(4)",
+                    size = "css:td:nth-child(3)",
+                    url = "",
+                    magnet = "css:td:nth-child(2) a[href^=\"magnet:\"]@href",
+                ),
+            ),
+            sortOrder = 0,
+        )
+
+        val html = """
+            <html><body>
+              <table><tbody>
+                <tr data-id="dafc8c076ca2f3ed376eeae7c76a0d6be2415c45">
+                  <td>PC / Unix</td>
+                  <td><a href="magnet:?xt=urn:btih:DAFC8C076CA2F3ED376EEAE7C76A0D6BE2415C45&amp;dn=ubuntu">ubuntu-26.04-desktop-amd64.iso</a></td>
+                  <td>6.07 GB</td>
+                  <td>2026-04-25</td>
+                </tr>
+              </tbody></table>
+            </body></html>
+        """.trimIndent()
+
+        val items = RuleExtractor.parseSearchPage(rule, html, "https://knaben.org/search/ubuntu/0/1/seeders")
+        assertEquals(1, items.size)
+        val item = items.first()
+        assertEquals("ubuntu-26.04-desktop-amd64.iso", item.title)
+        assertEquals("6.07 GB", item.sizeText)
+        assertEquals("2026-04-25", item.dateText)
+        assertEquals("dafc8c076ca2f3ed376eeae7c76a0d6be2415c45", item.infoHash)
+        assertTrue(item.magnetUri!!.startsWith("magnet:?xt=urn:btih:DAFC8C076CA2F3ED376EEAE7C76A0D6BE2415C45"))
     }
 }

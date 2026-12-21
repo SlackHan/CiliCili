@@ -353,4 +353,125 @@ class ApiSourceParserTest {
         assertEquals("8888888888888888888888888888888888888888", atomItems.first().infoHash)
         assertEquals("https://example.org/entry/1", atomItems.first().detailUrl)
     }
+
+    @Test
+    fun `parses torrents-csv, solidtorrents, and yts nested json apis`() {
+        val tcsvRule = SiteRule.fromDto(
+            SiteRuleDto(
+                id = 10105,
+                name = "Torrents-CSV API",
+                sourceType = "JSON_API",
+                request = SiteRequestDto(
+                    mainUrl = "https://torrents-csv.com",
+                    searchUrl = "https://torrents-csv.com/service/search?q=[keyword]&size=30",
+                ),
+                expressionModel = ExpressionModelDto(
+                    group = "torrents",
+                    title = "name",
+                    date = "created_unix",
+                    size = "size_bytes",
+                    magnet = "infohash",
+                ),
+            ),
+            sortOrder = 0,
+        )
+        val tcsvJson = """
+            {"torrents":[{"infohash":"232cd67eb3ffbd7c37bf9ec3ee887417e5ae1ee6","name":"Ubuntu Guide 2025","size_bytes":8554738,"created_unix":1700000000,"seeders":23}]}
+        """.trimIndent()
+        val tcsvItems = RuleExtractor.parseSearchResponse(tcsvRule, tcsvJson, tcsvRule.searchUrl)
+        assertEquals(1, tcsvItems.size)
+        assertEquals("Ubuntu Guide 2025", tcsvItems.first().title)
+        assertEquals(23, tcsvItems.first().seeders)
+        assertEquals("232cd67eb3ffbd7c37bf9ec3ee887417e5ae1ee6", tcsvItems.first().infoHash)
+
+        val ytsRule = SiteRule.fromDto(
+            SiteRuleDto(
+                id = 10108,
+                name = "YTS 影视 API",
+                sourceType = "JSON_API",
+                request = SiteRequestDto(
+                    mainUrl = "https://yts.lt",
+                    searchUrl = "https://yts.lt/api/v2/list_movies.json?query_term=[keyword]",
+                ),
+                expressionModel = ExpressionModelDto(
+                    group = "data.movies",
+                    title = "title_long|title",
+                    date = "torrents.0.date_uploaded_unix|date_uploaded_unix",
+                    size = "torrents.0.size_bytes|torrents.0.size",
+                    url = "url",
+                    magnet = "torrents.0.hash",
+                ),
+            ),
+            sortOrder = 0,
+        )
+        val ytsJson = """
+            {"data":{"movies":[{"title_long":"Inception (2010)","url":"https://yts.lt/movies/inception-2010","torrents":[{"hash":"CE9156EB497762F8B7577B71C0647A4B0C3423E1","size_bytes":1148903752,"seeds":93,"date_uploaded_unix":1446333277}]}]}}
+        """.trimIndent()
+        val ytsItems = RuleExtractor.parseSearchResponse(ytsRule, ytsJson, ytsRule.searchUrl)
+        assertEquals(1, ytsItems.size)
+        assertEquals("Inception (2010)", ytsItems.first().title)
+        assertEquals(93, ytsItems.first().seeders)
+        assertEquals("ce9156eb497762f8b7577b71c0647a4b0c3423e1", ytsItems.first().infoHash)
+        assertTrue(ytsItems.first().sizeBytes == 1148903752L)
+    }
+
+    @Test
+    fun `parses bt4g description size, mikan torrent pubDate, and tokyotosho base32 magnet rss`() {
+        val rssRule = SiteRule.fromDto(
+            SiteRuleDto(
+                id = 10107,
+                name = "RSS",
+                sourceType = "RSS",
+                request = SiteRequestDto(
+                    mainUrl = "https://bt4gprx.com",
+                    searchUrl = "https://bt4gprx.com/search?q=[keyword]&page=rss",
+                ),
+            ),
+            sortOrder = 0,
+        )
+
+        val bt4gXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"><channel><item>
+              <title>ubuntu-24.04.5.1-desktop-amd64.iso</title>
+              <link>magnet:?xt=urn:btih:9ebcf0d1529875a0b29dfe2230e41f1620909baf&amp;dn=ubuntu</link>
+              <pubDate>Sun, 20 Dec 2026 12:38:01 -0000</pubDate>
+              <description>ubuntu-24.04.5.1-desktop-amd64.iso&lt;br&gt;5.82GB&lt;br&gt;Archive file</description>
+            </item></channel></rss>
+        """.trimIndent()
+        val bt4gItems = RuleExtractor.parseSearchResponse(rssRule, bt4gXml, rssRule.searchUrl)
+        assertEquals(1, bt4gItems.size)
+        assertEquals("9ebcf0d1529875a0b29dfe2230e41f1620909baf", bt4gItems.first().infoHash)
+        assertEquals("5.82 GB", bt4gItems.first().sizeText)
+        assertTrue(bt4gItems.first().sizeBytes > 5_000_000_000L)
+
+        val mikanXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"><channel><item>
+              <title>[Sub] Frieren 1080p</title>
+              <link>https://mikanani.me/Home/Episode/8e4e8471b226e311eb7b3b77476eec7834052dbd</link>
+              <torrent xmlns="https://mikanani.me/0.1/">
+                <contentLength>8160437760</contentLength>
+                <pubDate>2026-10-17T23:42:00</pubDate>
+              </torrent>
+            </item></channel></rss>
+        """.trimIndent()
+        val mikanItems = RuleExtractor.parseSearchResponse(rssRule, mikanXml, rssRule.searchUrl)
+        assertEquals(1, mikanItems.size)
+        assertEquals("8e4e8471b226e311eb7b3b77476eec7834052dbd", mikanItems.first().infoHash)
+        assertEquals(8160437760L, mikanItems.first().sizeBytes)
+        assertTrue(mikanItems.first().dateText.startsWith("2026-10-17"))
+
+        val tokyoXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"><channel><item>
+              <title>Frieren OST</title>
+              <description>&lt;a href="magnet:?xt=urn:btih:CD64O72PKNIPFXY7BS5JGO4DWLISRYYK"&gt;Magnet&lt;/a&gt;&lt;br /&gt;Size: 34.43MB</description>
+            </item></channel></rss>
+        """.trimIndent()
+        val tokyoItems = RuleExtractor.parseSearchResponse(rssRule, tokyoXml, rssRule.searchUrl)
+        assertEquals(1, tokyoItems.size)
+        assertEquals(40, tokyoItems.first().infoHash?.length)
+        assertEquals("34.43 MB", tokyoItems.first().sizeText)
+    }
 }

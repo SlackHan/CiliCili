@@ -132,7 +132,7 @@ search:
       selector: div.zsky-result-meta span:nth-child(2)
 """
 
-SAMPLE_JSON_CARDIGANN_YAML = """
+SAMPLE_JSON_CARDIGANN_YAML = r"""
 id: thepiratebay
 name: The Pirate Bay
 type: public
@@ -372,6 +372,111 @@ class SyncRulesTest(unittest.TestCase):
         ok2, count2, _ = sync_rules.is_valid_rss_response(atom_xml)
         self.assertTrue(ok2)
         self.assertEqual(1, count2)
+
+    def test_is_valid_json_api_response_supports_nested_expression_model(self) -> None:
+        yts_body = json.dumps(
+            {
+                "data": {
+                    "movies": [
+                        {
+                            "title_long": "Inception (2010)",
+                            "torrents": [
+                                {"hash": "ce9156eb497762f8b7577b71c0647a4b0c3423e1"}
+                            ],
+                        }
+                    ]
+                }
+            }
+        )
+        expr = {
+            "group": "data.movies",
+            "title": "title_long|title",
+            "magnet": "torrents.0.hash",
+        }
+        ok, count, _ = sync_rules.is_valid_json_api_response(yts_body, "data.movies", expr)
+        self.assertTrue(ok)
+        self.assertEqual(1, count)
+
+    def test_is_valid_html_response_detects_fake_200_when_parsers_available(self) -> None:
+        padding = "<!-- " + ("x" * 600) + " -->"
+        fake_page = f"<html><body>{padding}<div>Parking Page</div></body></html>"
+        valid_css_page = (
+            f"<html><body>{padding}<table><tbody>"
+            '<tr data-id="abc"><td>PC</td>'
+            '<td><a href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">Ubuntu</a></td>'
+            "</tr></tbody></table></body></html>"
+        )
+        css_expr = {
+            "group": "css:table tbody tr[data-id]",
+            "title": 'css:td:nth-child(2) a[href^="magnet:"]',
+            "url": "",
+            "magnet": 'css:td:nth-child(2) a[href^="magnet:"]@href',
+        }
+        if sync_rules.BeautifulSoup is not None:
+            ok_fake, _, _ = sync_rules.is_valid_html_response(fake_page, css_expr)
+            self.assertFalse(ok_fake)
+            ok_real, hits, _ = sync_rules.is_valid_html_response(valid_css_page, css_expr)
+            self.assertTrue(ok_real)
+            self.assertEqual(1, hits)
+
+        xpath_expr = {
+            "group": "//div[@class='item']",
+            "title": ".//a",
+            "url": ".//a/@href",
+            "magnet": "//input/@value",
+        }
+        valid_xpath_page = f"<html><body>{padding}<div class='item'><a href='/d/1'>Ubuntu ISO</a></div></body></html>"
+        if sync_rules.lxml_html is not None:
+            ok_fake_x, _, _ = sync_rules.is_valid_html_response(fake_page, xpath_expr)
+            self.assertFalse(ok_fake_x)
+            ok_real_x, hits_x, _ = sync_rules.is_valid_html_response(valid_xpath_page, xpath_expr)
+            self.assertTrue(ok_real_x)
+            self.assertEqual(1, hits_x)
+
+    def test_probe_and_resolve_rule_fallback_keyword_and_mirror_failover(self) -> None:
+        multi_mirror_yaml = """
+id: samplemirror
+name: Sample Mirror
+type: public
+links:
+  - https://dead-primary.example.org/
+  - https://alive-mirror.example.org/
+search:
+  paths:
+    - path: search?q={{ .Keywords }}
+      method: get
+      response:
+        type: json
+  rows:
+    selector: items
+  fields:
+    title:
+      selector: title
+    infohash:
+      selector: infohash
+"""
+        rule = sync_rules.convert_cardigann_yaml(multi_mirror_yaml, 10299)
+        self.assertIsNotNone(rule)
+        assert rule is not None
+        self.assertEqual(["https://alive-mirror.example.org"], rule.get("_mirrorOrigins"))
+
+        def fake_http_get(url: str, headers=None, timeout: int = 12):
+            if "dead-primary" in url:
+                return 403, {"cf-mitigated": "challenge"}, "Just a moment..."
+            if "alive-mirror" in url and "q=ubuntu" in url:
+                return 200, {}, '{"items": []}'
+            if "alive-mirror" in url and "q=frieren" in url:
+                return 200, {}, '{"items": [{"title": "Frieren", "infohash": "1111111111111111111111111111111111111111"}]}'
+            return 404, {}, "Not Found"
+
+        with mock.patch.object(sync_rules, "http_get_text", side_effect=fake_http_get):
+            resolved, ok, _, msg = sync_rules.probe_and_resolve_rule(rule, keyword="ubuntu")
+
+        self.assertTrue(ok)
+        self.assertEqual("https://alive-mirror.example.org", resolved["request"]["mainUrl"])
+        self.assertIn("frieren", msg)
+        cleaned = sync_rules.strip_internal_fields(resolved)
+        self.assertNotIn("_mirrorOrigins", cleaned)
 
 
 if __name__ == "__main__":

@@ -229,7 +229,7 @@ object ApiSourceParser {
                 ?.takeIf { isHttpUrl(it) }
                 .orEmpty()
 
-            val seeders = resolveJsonField(obj, "", "seeders|seeds").toIntOrNull()
+            val seeders = resolveJsonField(obj, "", "seeders|seeds|torrents.0.seeds").toIntOrNull()
 
             results.add(
                 RawSiteResult(
@@ -273,6 +273,7 @@ object ApiSourceParser {
             var torrentInfoHash: String? = null
             var torrentMagnetUri: String? = null
             var torrentContentLength: String? = null
+            var torrentPubDate: String? = null
 
             for (el in item.children()) {
                 val tag = el.tagName().lowercase()
@@ -286,6 +287,7 @@ object ApiSourceParser {
                                 "infohash" -> torrentInfoHash = child.text().trim()
                                 "magneturi" -> torrentMagnetUri = child.text().trim()
                                 "contentlength" -> torrentContentLength = child.text().trim()
+                                "pubdate" -> torrentPubDate = child.text().trim()
                             }
                         }
                     }
@@ -309,6 +311,7 @@ object ApiSourceParser {
                 nyaaSize,
                 torrentContentLength,
                 enclosureLen,
+                description.takeIf { it.isNotBlank() },
             ).filter { it.isNotBlank() }
 
             var sizeBytes = -1L
@@ -331,9 +334,9 @@ object ApiSourceParser {
                 }
             }
 
-            val dateText = formatDateLabel(
-                item.selectFirst("pubDate, published, updated")?.text()?.trim().orEmpty(),
-            )
+            val rawDate = item.selectFirst("pubDate, published, updated")?.text()?.trim().orEmpty()
+                .ifBlank { torrentPubDate.orEmpty() }
+            val dateText = formatDateLabel(rawDate)
             val seeders = torznabAttrs["seeders"]?.toIntOrNull() ?: nyaaSeeders?.toIntOrNull()
 
             val magnetCandidates = listOfNotNull(
