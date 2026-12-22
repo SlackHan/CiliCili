@@ -42,15 +42,40 @@ Notes:
 - `gradlew` may not have the executable bit set on Linux checkouts; invoke via `bash ./gradlew` or ensure `+x`.
 - Target bytecode is JVM 17 (`sourceCompatibility` / `targetCompatibility` / `jvmTarget = 17`).
 
+### Local Emulator Deployment (MuMu `#0`)
+
+When asked to build, install, or verify on the local MuMu `#0` Android emulator:
+
+- Use `adb` from `PATH` (aligned with `sdk.dir` in `local.properties`) and target serial `127.0.0.1:16384`. If `adb devices` does not list it, run `adb connect 127.0.0.1:16384` first.
+- Always pass `-s 127.0.0.1:16384` explicitly to avoid installing to another connected emulator or physical device.
+- Standard deploy & launch steps (run the Windows build command above first whenever source code changed; skip straight to install/launch if verifying an already-built APK):
+  1. **Install Debug APK:**
+     ```powershell
+     adb -s 127.0.0.1:16384 install -r app\build\outputs\apk\debug\app-debug.apk
+     ```
+  2. **Cold-restart & launch main activity (`com.lanhan.cilicili/.MainActivity`):**
+     ```powershell
+     adb -s 127.0.0.1:16384 shell am start -S -n com.lanhan.cilicili/.MainActivity
+     ```
+
+### Debug vs. Release Signing
+
+- `assembleDebug` signs with the `Android Debug` key; `assembleRelease` signs with the fixed release certificate (`CN=CiliCili`, configured via environment variables or ignored `local.properties`). Because signatures differ, do not overwrite one with the other via `adb install -r`.
+- Use `assembleDebug` for daily deployment to MuMu `#0`. To verify R8 shrinking and release signing locally, run `.\gradlew.bat assembleRelease` and inspect with `apksigner verify` instead of installing over the emulator's Debug build.
+
 ## UI & Design System Rules
 
 - **Mandatory reference:** Before editing anything under `app/src/main/java/com/lanhan/cilicili/ui/`, read `.agents/design-system.md` and follow every rule strictly.
 - **Core visual invariants:**
   - Four-tier borderless surface ladder (`Page → Card → Block → Inset` via `SurfaceScope`); no structural `1.dp` borders.
+  - Four seed color styles (`VIVID`, `TINTED`, `SOFT`, `MONOCHROME`) plus optional OLED pure black, and slate-indigo `stealth*` semantic tokens for stealth mode.
   - Use `PrismShape` / `SquircleShape` and spring motion.
   - Liquid Glass uses sibling backdrop capture (`liquidGlassBackdropSource`) with API 33+ / API 31–32 / API 26–30 graceful degradation.
   - Top-level scrollable screens must include `104.dp + navigationBars` bottom clearance for the floating dock.
-  - Keep stealth mode toggle free of vertical layout shift.
+  - **Motion discipline:** Interactive state switches (such as stealth mode toggle) must never cause vertical layout shift; prefer color transitions, `Crossfade`, and compact in-place pill badges.
+- **Icons & launcher icon:**
+  - Use `CiliIcons` lightweight stroked vector icons across business UI, and `PrismGlyphBadge` colorful rounded badges as settings item prefixes.
+  - The launcher icon follows a minimal black / white / orange geometric design; when modifying it, keep `app/src/main/res/values/colors.xml`, `app/src/main/res/values-night/colors.xml`, and `app/src/main/res/drawable/ic_launcher_monochrome.xml` in sync.
 - **Automated guardrail:** Never introduce or reference legacy `Instrument*` symbols; `DesignSystemLintTest` enforces zero occurrences across all `.kt` files.
 
 ## Site Rules & Subscription Pipeline Conventions
@@ -67,9 +92,28 @@ Notes:
   - `20000+` (`CUSTOM_RULE_MIN_ID = 20000`): User-created custom rules (protected from subscription auto-deactivation).
   - Self-hosted `PROWLARR` and `TORZNAB` sources are also always protected from subscription deactivation and `resetToDefaults`.
 
-## Git, Security & Remote Agent Workflow
+## Versioning Policy
 
-- **Branch + PR only:** Never push directly to `main`. Create a descriptive branch (`feat/...`, `fix/...`, `chore/...`, `docs/...`), run tests, and open a Pull Request.
+Maintain `defaultConfig.versionCode` (positive integer, `+1` per bump) and `defaultConfig.versionName` (SemVer `MAJOR.MINOR.PATCH`) in `app/build.gradle.kts`. After completing code changes, decide autonomously whether to bump the version without repeatedly asking:
+
+- **No bump:** Docs/rules only (`AGENTS.md`, `.gitignore`), peripheral scripts or generated rule data (`scripts/`, `rules/`), comments/formatting, unit-test-only edits, or unfinalized exploratory changes.
+- **`PATCH` (`x.y.Z` +1, `versionCode` +1):** Bug fixes, UI/motion/icon polish, bundled default site rule fixes, or performance/stability improvements.
+- **`MINOR` (`x.Y.0` +1, `versionCode` +1):** New user-visible features, new data sources/parsers, or substantial UI/UX refactors.
+- **`MAJOR` (`X.0.0` +1, `versionCode` +1):** Breaking data-schema/rule-format changes or major rewrites (confirm with the user first).
+- **Execution rules:**
+  - Batch consecutive tweaks within the same task into a single version bump to avoid skipping numbers.
+  - Always update `versionCode` and `versionName` together, and briefly note the old → new version and reason in the final reply (leave unchanged when no bump is needed).
+
+## Git, Security & Release Workflow
+
+- **Branch + PR & human-triggered Git:**
+  - Remote Agents must always work via a descriptive branch (`feat/...`, `fix/...`, `chore/...`, `docs/...`), run tests, and open a Pull Request—never push directly to `main`.
+  - Local agents must only execute `git commit`, `git tag`, or `git push` when explicitly requested by the user.
 - **Rebase awareness:** Because `sync-rules.yml` commits to `main` daily, keep branches focused and rebase onto `origin/main` if needed before merging.
-- **Secrets hygiene:** Never commit release keystores (`.jks`), signing passwords, `local.properties`, private Prowlarr/Torznab URLs, or API keys. Release signing uses GitHub Secrets or local environment variables (`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`).
-- **Releases:** Do not create or push `v*` tags unless explicitly requested—pushing a `v*` tag triggers `.github/workflows/release.yml` and publishes a GitHub Release.
+- **Secrets & pre-push hygiene:**
+  - Never commit release keystores (`*.jks`, `*.keystore`), signing passwords, `local.properties`, private Prowlarr/Torznab URLs or API keys, or temporary captured `Cookie`, `cf_clearance`, `JSESSIONID`, or `Referer` headers containing sensitive search queries in site rule JSONs.
+  - Store the release keystore outside the repository; inject it locally via ignored `local.properties` or environment variables (`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`), and in CI via GitHub Repository Secrets.
+  - Before every `git push`, inspect `git status` and the outgoing diff to ensure no sensitive files, session cookies, or machine-specific local paths are leaked.
+- **Releases & Git Tag sync:**
+  - Do not create or push `v*` tags unless explicitly requested—pushing a `v*` tag triggers `.github/workflows/release.yml` and publishes a GitHub Release.
+  - When the user explicitly requests a release after bumping `versionName`, create an annotated tag `v<versionName>` matching `versionName` and push it (e.g. `git push origin main v<versionName>` when releasing from `main`, or push the tag after PR merge) so the built APK version and GitHub Release tag stay in sync.
