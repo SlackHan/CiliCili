@@ -993,14 +993,28 @@ def _eval_xpath_expr(node: Any, expr: str, expect_value: bool = False) -> str:
     return str(first).strip()
 
 
+MAX_DETAIL_PROBE_SAMPLES = 3
+
+
+def resolve_detail_url(main_url: str, request_url: str, raw: str) -> str:
+    """Resolves relative detail URLs against [request_url] first, matching Kotlin RuleExtractor.resolveUrl."""
+    trimmed = raw.strip()
+    if not trimmed:
+        return ""
+    if trimmed.lower().startswith(("http://", "https://", "magnet:")):
+        return trimmed
+    base = request_url.strip() or main_url.strip()
+    return urllib.parse.urljoin(base, trimmed) if base else trimmed
+
+
 def _parse_html_response(
     body: str,
     expr_model: dict[str, Any] | None,
-) -> tuple[bool, int, str, str]:
-    """Validates an HTML search response and returns (ok, count, message, first_detail_url)."""
+) -> tuple[bool, int, str, list[str]]:
+    """Validates an HTML search response and returns (ok, count, message, sampled_detail_urls)."""
     stripped = body.strip()
     if len(stripped) < 512:
-        return False, 0, "HTML 响应内容过短", ""
+        return False, 0, "HTML 响应内容过短", []
 
     expr = expr_model if isinstance(expr_model, dict) else {}
     group_expr = str(expr.get("group") or "").strip()
@@ -1009,37 +1023,37 @@ def _parse_html_response(
     magnet_expr = str(expr.get("magnet") or "").strip()
 
     if not group_expr:
-        return False, 0, "规则缺少 group 选择器", ""
+        return False, 0, "规则缺少 group 选择器", []
 
     is_css = group_expr.lower().startswith("css:")
     if is_css:
         if BeautifulSoup is None:
-            return True, 1, "HTTP 200 可达 (未安装 BeautifulSoup)", ""
+            return True, 1, "HTTP 200 可达 (未安装 BeautifulSoup)", []
         try:
             parser_name = "lxml" if lxml_html is not None else "html.parser"
             soup = BeautifulSoup(stripped, parser_name)
             group_sel, _ = parse_css_spec(group_expr)
             if not group_sel:
-                return False, 0, "CSS group 选择器为空", ""
+                return False, 0, "CSS group 选择器为空", []
             nodes = soup.select(_normalize_soup_selector(group_sel))
         except Exception as exc:
-            return False, 0, f"HTML CSS 解析异常: {exc}", ""
+            return False, 0, f"HTML CSS 解析异常: {exc}", []
         eval_fn = _eval_bs4_expr
     else:
         if lxml_html is None:
-            return True, 1, "HTTP 200 可达 (未安装 lxml)", ""
+            return True, 1, "HTTP 200 可达 (未安装 lxml)", []
         try:
             doc = lxml_html.fromstring(stripped)
             nodes = doc.xpath(group_expr)
         except Exception as exc:
-            return False, 0, f"HTML XPath 解析异常: {exc}", ""
+            return False, 0, f"HTML XPath 解析异常: {exc}", []
         eval_fn = _eval_xpath_expr
 
     if not nodes:
-        return False, 0, "HTML 解析无结果 (group=0)", ""
+        return False, 0, "HTML 解析无结果 (group=0)", []
 
     valid_items = 0
-    first_detail_url = ""
+    detail_urls: list[str] = []
     for node in nodes[:30]:
         try:
             title = eval_fn(node, title_expr, False) if title_expr else (
@@ -1051,19 +1065,33 @@ def _parse_html_response(
                 detail_url = eval_fn(node, url_expr, True)
                 if not detail_url:
                     continue
-                if not first_detail_url:
-                    first_detail_url = detail_url
+                # App-side RuleExtractor fetches urlExpr as a detail page unless it is already a magnet: URI
+                if (
+                    not detail_url.lower().startswith("magnet:")
+                    and detail_url not in detail_urls
+                    and len(detail_urls) < MAX_DETAIL_PROBE_SAMPLES
+                ):
+                    detail_urls.append(detail_url)
             elif magnet_expr:
                 mag_val = eval_fn(node, magnet_expr, True)
                 if not mag_val:
                     continue
+                # Mirror RuleExtractor.buildRawResult: non-hash/non-magnet values in magnetExpr
+                # with empty urlExpr fall back to detail-page fetching.
+                if (
+                    not mag_val.lower().startswith("magnet:")
+                    and not MAGNET_OR_HASH_RE.search(mag_val)
+                    and mag_val not in detail_urls
+                    and len(detail_urls) < MAX_DETAIL_PROBE_SAMPLES
+                ):
+                    detail_urls.append(mag_val)
             valid_items += 1
         except Exception:
             continue
 
     if valid_items == 0:
-        return False, 0, f"HTML 命中 {len(nodes)} 组但未解析到有效条目", ""
-    return True, valid_items, f"解析命中 {valid_items} 条", first_detail_url
+        return False, 0, f"HTML 命中 {len(nodes)} 组但未解析到有效条目", []
+    return True, valid_items, f"解析命中 {valid_items} 条", detail_urls
 
 
 def is_valid_html_response(
@@ -1181,15 +1209,23 @@ def _probe_single_request(
             ok, _, msg = is_valid_rss_response(body)
             return ok, (not ok and "无有效" in msg), latency_ms, msg
 
-        ok, _, msg, first_detail_url = _parse_html_response(body, expr_model)
+        ok, _, msg, detail_urls = _parse_html_response(body, expr_model)
         if not ok:
             return False, ("无结果" in msg), latency_ms, msg
 
-        # End-to-end sample check for two-step HTML rules whose list page links to a detail page
-        if first_detail_url and not MAGNET_OR_HASH_RE.search(first_detail_url):
-            base_url = str(rule.get("request", {}).get("mainUrl") or url).strip() or url
-            detail_abs = urllib.parse.urljoin(base_url.rstrip("/") + "/", first_detail_url)
-            if detail_abs.startswith(("http://", "https://")):
+        # End-to-end sample check for two-step HTML rules (up to MAX_DETAIL_PROBE_SAMPLES items;
+        # passes as soon as any sampled detail page yields a valid magnet/InfoHash).
+        if detail_urls:
+            main_url = str(rule.get("request", {}).get("mainUrl") or "").strip()
+            last_detail_err = "详情页未解析到磁力链接"
+            saw_cf_challenge = False
+            probed_any = False
+
+            for raw_detail in detail_urls:
+                detail_abs = resolve_detail_url(main_url, url, raw_detail)
+                if not detail_abs.lower().startswith(("http://", "https://")):
+                    continue
+                probed_any = True
                 d_status, d_headers, d_body = http_get_text(
                     detail_abs,
                     headers=req_headers,
@@ -1197,13 +1233,21 @@ def _probe_single_request(
                 )
                 total_latency_ms = int((time.monotonic() - start) * 1000)
                 if is_cloudflare_challenge(d_status, d_headers, d_body):
-                    return False, False, total_latency_ms, f"详情页 HTTP {d_status} Cloudflare 盾"
+                    saw_cf_challenge = True
+                    last_detail_err = f"详情页 HTTP {d_status} Cloudflare 盾"
+                    break
                 if d_status < 200 or d_status >= 300:
-                    return False, False, total_latency_ms, f"详情页 HTTP {d_status}"
+                    last_detail_err = f"详情页 HTTP {d_status}"
+                    continue
                 d_ok, d_msg = is_valid_detail_magnet_response(d_body, expr_model)
-                if not d_ok:
-                    return False, False, total_latency_ms, d_msg
-                return True, False, total_latency_ms, f"{msg} · {d_msg}"
+                if d_ok:
+                    return True, False, total_latency_ms, f"{msg} · {d_msg}"
+                last_detail_err = d_msg
+
+            if probed_any:
+                total_latency_ms = int((time.monotonic() - start) * 1000)
+                # Allow fallback keyword retries unless blocked by Cloudflare
+                return False, (not saw_cf_challenge), total_latency_ms, last_detail_err
 
         return True, False, latency_ms, msg
     except Exception as exc:
@@ -1259,40 +1303,43 @@ def probe_rule(
     return ok, latency_ms, msg
 
 
+SITE_FAMILY_DOMAINS: dict[str, tuple[str, ...]] = {
+    "family:nyaa": ("nyaa.si", "nyaa.wiki", "nyaa.land", "nyaa.iss.one"),
+    "family:dmhy": ("dmhy.org", "dmhy.anoneko.com", "dmhy.b168.net"),
+    "family:tokyotosho": ("tokyotosho.info", "tokyotosho.se", "tokyo-tosho.net"),
+    "family:0magnet": ("wuji.me", "16mag.net", "0magnet.com", "0magnet.co"),
+    "family:thepiratebay": ("apibay.org", "thepiratebay.org", "thepiratebay0.org", "thepiratebay10.xyz"),
+}
+
+SITE_FAMILY_EXACT_ALIASES: dict[str, set[str]] = {
+    "family:nyaa": {"nyaa", "nyaa.si", "nyaa 动漫 rss"},
+    "family:dmhy": {"dmhy", "动漫花园", "动漫花园 rss"},
+    "family:tokyotosho": {"tokyotosho", "tokyotosho rss", "tokyo toshokan"},
+    "family:0magnet": {"0magnet", "ømagnet"},
+    "family:thepiratebay": {"the pirate bay", "thepiratebay", "海盗湾", "海盗湾 api"},
+}
+
+
+def _host_matches_domain(host: str, domain: str) -> bool:
+    return host == domain or host.endswith(f".{domain}")
+
+
 def canonical_site_family(rule: dict[str, Any]) -> str:
-    """Normalizes a rule's host and name into a canonical site family key for deduplication."""
+    """Normalizes a rule's registered domain or curated alias into a canonical site family key."""
     req = rule.get("request") if isinstance(rule.get("request"), dict) else {}
     raw_url = str(req.get("mainUrl") or req.get("searchUrl") or "").strip()
     parsed = urllib.parse.urlparse(raw_url)
     host = (parsed.hostname or "").lower().removeprefix("www.")
     name_low = str(rule.get("name") or "").strip().lower()
 
-    if "nyaa." in host or "nyaa" in name_low:
-        return "family:nyaa"
-    if "dmhy." in host or "dmhy" in name_low or "动漫花园" in name_low:
-        return "family:dmhy"
-    if (
-        "tokyotosho." in host
-        or "tokyo-tosho." in host
-        or "tokyotosho" in name_low
-        or "tokyo toshokan" in name_low
-    ):
-        return "family:tokyotosho"
-    if (
-        host == "wuji.me"
-        or host.endswith(".wuji.me")
-        or "0magnet" in host
-        or "0magnet" in name_low
-        or "ømagnet" in name_low
-    ):
-        return "family:0magnet"
-    if (
-        host == "apibay.org"
-        or "thepiratebay" in host
-        or "pirate bay" in name_low
-        or "海盗湾" in name_low
-    ):
-        return "family:thepiratebay"
+    if host:
+        for family, domains in SITE_FAMILY_DOMAINS.items():
+            if any(_host_matches_domain(host, dom) for dom in domains):
+                return family
+
+    for family, aliases in SITE_FAMILY_EXACT_ALIASES.items():
+        if name_low in aliases:
+            return family
 
     if host:
         return f"host:{host}"
