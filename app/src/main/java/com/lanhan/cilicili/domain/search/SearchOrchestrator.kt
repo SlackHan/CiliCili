@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 
 sealed interface SearchStreamEvent {
     data class SiteUpdated(val state: SiteExecutionState) : SearchStreamEvent
@@ -38,7 +38,12 @@ sealed interface DetailResolveResult {
 class SearchOrchestrator(
     private val fetcher: SiteHttpFetcher,
 ) {
-    private val detailMagnetCache = ConcurrentHashMap<String, String>()
+    private val detailMagnetCache: MutableMap<String, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                size > MAX_DETAIL_CACHE_SIZE
+        },
+    )
 
     fun searchStreaming(
         keyword: String,
@@ -225,6 +230,8 @@ class SearchOrchestrator(
     }
 
     companion object {
+        private const val MAX_DETAIL_CACHE_SIZE = 512
+
         /**
          * Aggregates raw results from multiple sites, merging entries that share an InfoHash.
          */

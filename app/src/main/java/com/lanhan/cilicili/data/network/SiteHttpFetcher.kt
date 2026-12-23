@@ -2,15 +2,22 @@ package com.lanhan.cilicili.data.network
 
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 sealed interface FetchResult {
     data class Success(
@@ -49,7 +56,11 @@ sealed interface FetchResult {
 class SiteHttpFetcher(
     private val clientProvider: () -> OkHttpClient,
     private val sessionStore: SiteSessionStore,
+    private val maxResponseBytes: Int = DEFAULT_MAX_RESPONSE_BYTES,
 ) {
+
+    private class ResponseTooLargeException(limitBytes: Int) :
+        IOException("响应体超过上限 (${formatLimit(limitBytes)})")
 
     suspend fun fetch(rule: SiteRule, targetUrl: String): FetchResult = withContext(Dispatchers.IO) {
         val startNanos = System.nanoTime()
@@ -60,13 +71,15 @@ class SiteHttpFetcher(
         var hasUserAgent = false
         var hasAccept = false
 
+        val cfSession = sessionStore.get(parsedUrl.host)
+
         for ((rawKey, rawVal) in rule.headers) {
             val key = rawKey.trim()
             if (key.isEmpty()) continue
             // Skip stale Host header if searchUrl host differs or let OkHttp set Host automatically
             if (key.equals("Host", ignoreCase = true)) continue
             // Skip stale hardcoded cf_clearance cookies from static JSON if we have a fresh session
-            if (key.equals("Cookie", ignoreCase = true) && sessionStore.get(parsedUrl.host) != null) {
+            if (key.equals("Cookie", ignoreCase = true) && cfSession != null) {
                 continue
             }
             if (key.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
@@ -75,7 +88,6 @@ class SiteHttpFetcher(
         }
 
         // Apply WebView-acquired CF session (both Cookie AND matching User-Agent!)
-        val cfSession = sessionStore.get(parsedUrl.host)
         if (cfSession != null) {
             requestBuilder.header("Cookie", cfSession.cookieHeader)
             if (cfSession.userAgent.isNotBlank()) {
@@ -112,7 +124,7 @@ class SiteHttpFetcher(
                 baseClient
             }
             val call = effectiveClient.newCall(requestBuilder.build())
-            call.execute().use { response ->
+            executeCancellable(call).use { response ->
                 val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
                 val location = response.header("Location")?.trim()
                 if (response.code in 300..399 && location?.startsWith("magnet:", ignoreCase = true) == true) {
@@ -123,6 +135,10 @@ class SiteHttpFetcher(
                 }
                 val body = decodeBody(response)
                 if (isCloudflareChallenge(response, body)) {
+                    // Evict stale/expired/IP-mismatched CF session so subsequent retries don't loop
+                    if (cfSession != null) {
+                        sessionStore.clear(parsedUrl.host)
+                    }
                     return@withContext FetchResult.ChallengeRequired(
                         url = response.request.url.toString(),
                         statusCode = response.code,
@@ -146,6 +162,8 @@ class SiteHttpFetcher(
                     latencyMs = latencyMs,
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
             FetchResult.NetworkFailure(
@@ -161,11 +179,37 @@ class SiteHttpFetcher(
         }
     }
 
+    private suspend fun executeCancellable(call: Call): Response =
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation {
+                call.cancel()
+            }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) {
+                            cont.resumeWithException(e)
+                        }
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        cont.resume(response) { _, resp, _ ->
+                            resp.close()
+                        }
+                    }
+                },
+            )
+        }
+
     private fun decodeBody(response: Response): String {
         val rawBody = response.body ?: return ""
-        val bytes = rawBody.bytes()
+        val declaredLen = rawBody.contentLength()
+        if (declaredLen > maxResponseBytes) {
+            throw ResponseTooLargeException(maxResponseBytes)
+        }
+        val bytes = readBoundedBytes(rawBody.source(), maxResponseBytes)
         if (bytes.isEmpty()) return ""
-        val headerCharset = response.body?.contentType()?.charset()
+        val headerCharset = rawBody.contentType()?.charset()
         if (headerCharset != null) {
             return String(bytes, headerCharset)
         }
@@ -174,6 +218,22 @@ class SiteHttpFetcher(
         val metaCharset = META_CHARSET_REGEX.find(preview)?.groupValues?.getOrNull(1)
             ?.let { name -> runCatching { Charset.forName(name) }.getOrNull() }
         return String(bytes, metaCharset ?: Charsets.UTF_8)
+    }
+
+    private fun readBoundedBytes(source: okio.BufferedSource, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = source.read(buf, 0, buf.size)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw ResponseTooLargeException(maxBytes)
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
     }
 
     internal fun isCloudflareChallenge(response: Response, body: String): Boolean {
@@ -188,6 +248,7 @@ class SiteHttpFetcher(
     }
 
     private fun simplifyNetworkError(e: IOException): String {
+        if (e is ResponseTooLargeException) return e.message ?: "响应体过大"
         val msg = e.message.orEmpty()
         return when {
             e is java.net.SocketTimeoutException || msg.contains("timeout", ignoreCase = true) -> "连接超时"
@@ -199,8 +260,12 @@ class SiteHttpFetcher(
     }
 
     companion object {
+        const val DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private val META_CHARSET_REGEX = Regex("(?i)charset=[\"']?([a-zA-Z0-9\\-_]+)")
         private const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+
+        private fun formatLimit(limitBytes: Int): String =
+            if (limitBytes >= 1024 * 1024) "${limitBytes / (1024 * 1024)} MB" else "$limitBytes B"
     }
 }

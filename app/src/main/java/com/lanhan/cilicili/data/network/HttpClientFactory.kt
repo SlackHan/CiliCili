@@ -54,7 +54,13 @@ object HttpClientFactory {
                 return if (isPrivateOrLiteral) {
                     Dns.SYSTEM.lookup(hostname)
                 } else {
-                    dohDns.lookup(hostname)
+                    try {
+                        dohDns.lookup(hostname)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        Dns.SYSTEM.lookup(hostname)
+                    }
                 }
             }
         }

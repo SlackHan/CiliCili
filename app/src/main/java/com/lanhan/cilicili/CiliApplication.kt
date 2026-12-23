@@ -86,7 +86,9 @@ class AppContainer(application: Application) {
                 .collect { (doh, timeout) ->
                     if (lastConfig != (doh to timeout)) {
                         lastConfig = doh to timeout
+                        val previousClient = currentClient
                         currentClient = HttpClientFactory.create(doh, timeout)
+                        previousClient.connectionPool.evictAll()
                     }
                 }
         }

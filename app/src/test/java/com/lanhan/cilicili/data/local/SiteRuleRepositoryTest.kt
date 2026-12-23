@@ -258,6 +258,45 @@ class SiteRuleRepositoryTest {
         )
     }
 
+    @Test
+    fun `exportToJson excludes self-hosted API secrets and strips sensitive headers and query keys`() = runTest {
+        val dao = FakeSiteRuleDao(
+            initial = listOf(
+                makeEntity(
+                    id = 10001L,
+                    name = "PublicHtml",
+                    enabled = true,
+                    sortOrder = 0,
+                    sourceType = SiteSourceType.HTML.name,
+                    searchUrl = "https://pub.example/s?key=[keyword]&apikey=leaked-key&token=leaked-tok",
+                    headersJson = """{"Referer":"https://pub.example/","Cookie":"cf_clearance=secret123","Authorization":"Bearer tok","X-Auth-Token":"auth-secret"}""",
+                ),
+                makeEntity(
+                    id = 20002L,
+                    name = "PrivateProwlarr",
+                    enabled = true,
+                    sortOrder = -1,
+                    sourceType = SiteSourceType.PROWLARR.name,
+                    searchUrl = "http://100.64.0.1:9696/api/v1/search?query=[keyword]",
+                    headersJson = """{"X-Api-Key":"super-secret-api-key"}""",
+                ),
+            ),
+        )
+        val repository = SiteRuleRepository(context = null, dao = dao)
+
+        val exported = repository.exportToJson()
+        assertTrue(exported.contains("PublicHtml"))
+        assertTrue(exported.contains("Referer"))
+        assertTrue(exported.contains("key=[keyword]"))
+        assertFalse(exported.contains("PrivateProwlarr"))
+        assertFalse(exported.contains("super-secret-api-key"))
+        assertFalse(exported.contains("cf_clearance=secret123"))
+        assertFalse(exported.contains("Bearer tok"))
+        assertFalse(exported.contains("auth-secret"))
+        assertFalse(exported.contains("leaked-key"))
+        assertFalse(exported.contains("leaked-tok"))
+    }
+
     private fun makeEntity(
         id: Long,
         name: String,
