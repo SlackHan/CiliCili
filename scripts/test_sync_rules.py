@@ -478,6 +478,176 @@ search:
         cleaned = sync_rules.strip_internal_fields(resolved)
         self.assertNotIn("_mirrorOrigins", cleaned)
 
+    def test_deduplicate_live_rules_prefers_structured_and_curated_sources(self) -> None:
+        live_rules = [
+            {
+                "id": 10007,
+                "name": "ØMagnet",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://wuji.me", "searchUrl": "https://wuji.me/s?q=[keyword]"},
+                "expressionModel": {"url": "./td[1]/a/@href", "magnet": "//input/@value"},
+            },
+            {
+                "id": 10102,
+                "name": "Nyaa 动漫 RSS",
+                "sourceType": "RSS",
+                "request": {"mainUrl": "https://nyaa.si", "searchUrl": "https://nyaa.si/?page=rss&q=[keyword]"},
+                "expressionModel": {},
+            },
+            {
+                "id": 10202,
+                "name": "Nyaa.si",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://nyaa.wiki", "searchUrl": "https://nyaa.wiki/?q=[keyword]"},
+                "expressionModel": {"url": "", "magnet": "css:a[href^='magnet:']@href"},
+            },
+            {
+                "id": 10103,
+                "name": "动漫花园 RSS",
+                "sourceType": "RSS",
+                "request": {"mainUrl": "https://dmhy.anoneko.com", "searchUrl": "https://dmhy.anoneko.com/rss?keyword=[keyword]"},
+                "expressionModel": {},
+            },
+            {
+                "id": 10204,
+                "name": "dmhy",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://share.dmhy.org", "searchUrl": "https://share.dmhy.org/s?keyword=[keyword]"},
+                "expressionModel": {"url": "", "magnet": "css:a.magnet@href"},
+            },
+            {
+                "id": 10210,
+                "name": "0Magnet",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://wuji.me", "searchUrl": "https://wuji.me/search?q=[keyword]"},
+                "expressionModel": {"url": "css:td a@href", "magnet": "css:#input-magnet@value"},
+            },
+            {
+                "id": 10203,
+                "name": "Tokyo Toshokan",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://www.tokyotosho.se", "searchUrl": "https://www.tokyotosho.se/search.php?terms=[keyword]"},
+                "expressionModel": {"url": "", "magnet": "css:a[href^='magnet:']@href"},
+            },
+        ]
+
+        kept, dropped, logs = sync_rules.deduplicate_live_rules(live_rules)
+        kept_ids = [r["id"] for r in kept]
+        # 10102 beats 10202, 10103 beats 10204, 10007 beats 10210;
+        # 10203 survives as failover because TokyoTosho RSS (10110) is absent.
+        self.assertEqual([10007, 10102, 10103, 10203], kept_ids)
+        self.assertEqual({10202, 10204, 10210}, set(dropped.keys()))
+        self.assertEqual(3, len(logs))
+
+    def test_is_valid_detail_magnet_response(self) -> None:
+        detail_with_magnet = (
+            '<html><body><input id="input-magnet" '
+            'value="magnet:?xt=urn:btih:1111111111111111111111111111111111111111&dn=Ubuntu"/></body></html>'
+        )
+        ok, msg = sync_rules.is_valid_detail_magnet_response(
+            detail_with_magnet, {"magnet": "//input[@id='input-magnet']/@value"}
+        )
+        self.assertTrue(ok)
+        self.assertIn("磁力可用", msg)
+
+        detail_broken = "<html><body><h1>404 Torrent Removed</h1></body></html>"
+        ok_broken, _ = sync_rules.is_valid_detail_magnet_response(detail_broken, {})
+        self.assertFalse(ok_broken)
+
+    def test_two_step_html_probe_verifies_detail_page_end_to_end(self) -> None:
+        two_step_rule = {
+            "id": 10099,
+            "name": "TwoStepSite",
+            "sourceType": "HTML",
+            "request": {
+                "mainUrl": "https://twostep.example.org",
+                "searchUrl": "https://twostep.example.org/search?q=[keyword]",
+                "header": {},
+            },
+            "expressionModel": {
+                "group": "//div[@class='item']",
+                "title": "./a",
+                "url": "./a/@href",
+                "magnet": "//a[@class='mag']/@href",
+            },
+        }
+        padding = "<!-- " + ("x" * 600) + " -->"
+        list_html = f"<html><body>{padding}<div class='item'><a href='/detail/42'>Ubuntu</a></div></body></html>"
+        good_detail = (
+            '<html><body><a class="mag" '
+            'href="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">DL</a></body></html>'
+        )
+        bad_detail = "<html><body><div>No magnet here</div></body></html>"
+
+        def fake_good_http(url: str, headers=None, timeout: int = 12):
+            if "/search?" in url:
+                return 200, {}, list_html
+            if url == "https://twostep.example.org/detail/42":
+                return 200, {}, good_detail
+            return 404, {}, "Not Found"
+
+        with (
+            mock.patch.object(sync_rules, "http_get_text", side_effect=fake_good_http),
+            mock.patch.object(
+                sync_rules,
+                "_parse_html_response",
+                return_value=(True, 3, "解析命中 3 条", "/detail/42"),
+            ),
+        ):
+            ok, _, _, msg = sync_rules._probe_single_request(two_step_rule, "ubuntu", 12)
+        self.assertTrue(ok)
+        self.assertIn("详情页磁力可用", msg)
+
+        def fake_bad_detail_http(url: str, headers=None, timeout: int = 12):
+            if "/search?" in url:
+                return 200, {}, list_html
+            if url == "https://twostep.example.org/detail/42":
+                return 200, {}, bad_detail
+            return 404, {}, "Not Found"
+
+        with (
+            mock.patch.object(sync_rules, "http_get_text", side_effect=fake_bad_detail_http),
+            mock.patch.object(
+                sync_rules,
+                "_parse_html_response",
+                return_value=(True, 3, "解析命中 3 条", "/detail/42"),
+            ),
+            mock.patch.object(
+                sync_rules,
+                "is_valid_detail_magnet_response",
+                return_value=(False, "详情页未解析到磁力链接"),
+            ),
+        ):
+            ok_bad, _, _, msg_bad = sync_rules._probe_single_request(two_step_rule, "ubuntu", 12)
+        self.assertFalse(ok_bad)
+        self.assertIn("详情页未解析到磁力链接", msg_bad)
+
+    def test_http_get_text_rejects_oversized_body(self) -> None:
+        class FakeResp:
+            status = 200
+
+            class _Headers:
+                def get_content_charset(self):
+                    return "utf-8"
+
+                def items(self):
+                    return []
+
+            headers = _Headers()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self, n: int = -1) -> bytes:
+                return b"a" * (n if n > 0 else 2048)
+
+        with mock.patch("urllib.request.urlopen", return_value=FakeResp()):
+            with self.assertRaises(ValueError):
+                sync_rules.http_get_text("https://example.org/huge.bin", max_bytes=1024)
+
 
 if __name__ == "__main__":
     unittest.main()
