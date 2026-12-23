@@ -533,11 +533,10 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                 for ((entity, res) in resolvedPairs) {
                     if (res is DetailResolveResult.Success) {
                         resolvedMagnets[entity.dedupKey] = res.magnetUri
-                        bookmarkDao.upsert(
-                            entity.copy(
-                                magnetUri = res.magnetUri,
-                                infoHash = res.infoHash ?: entity.infoHash,
-                            ),
+                        bookmarkDao.updateResolvedMagnet(
+                            dedupKey = entity.dedupKey,
+                            magnetUri = res.magnetUri,
+                            infoHash = res.infoHash,
                         )
                     }
                 }
@@ -550,12 +549,14 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                 _effects.send(SearchEffect.Message("未提取到可用磁力链接，部分站点可能需要过盾验证"))
                 return@launch
             }
-            val failedCount = (current.size - resolvedMagnets.size).coerceAtLeast(0)
-            val label = if (failedCount > 0) {
-                "已批量复制 ${magnets.size} 条磁力链（${failedCount} 条未能解析）"
-            } else {
-                "已批量复制 ${magnets.size} 条磁力链"
+            val failedCount = current.count { it.dedupKey !in resolvedMagnets }
+            val dedupedCount = (resolvedMagnets.size - magnets.size).coerceAtLeast(0)
+            val details = buildList {
+                if (dedupedCount > 0) add("已去重 $dedupedCount 条")
+                if (failedCount > 0) add("$failedCount 条未能解析")
             }
+            val suffix = if (details.isNotEmpty()) "（${details.joinToString("，")}）" else ""
+            val label = "已批量复制 ${magnets.size} 条磁力链$suffix"
             _effects.send(SearchEffect.CopyToClipboard(magnets.joinToString("\n"), label))
         }
     }
@@ -600,16 +601,12 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                             }
                         }
                     }
-                    // Sync resolved magnetUri back into bookmarks if this item is bookmarked
-                    val existingBookmark = bookmarksFlow.value.firstOrNull { it.dedupKey == item.dedupKey }
-                    if (existingBookmark != null) {
-                        bookmarkDao.upsert(
-                            existingBookmark.copy(
-                                magnetUri = result.magnetUri,
-                                infoHash = result.infoHash ?: existingBookmark.infoHash,
-                            ),
-                        )
-                    }
+                    // Update existing bookmark in place without resurrecting deleted entries
+                    bookmarkDao.updateResolvedMagnet(
+                        dedupKey = item.dedupKey,
+                        magnetUri = result.magnetUri,
+                        infoHash = result.infoHash,
+                    )
                     dispatchResolvedMagnet(result.magnetUri, action)
                 }
                 is DetailResolveResult.ChallengeRequired -> {

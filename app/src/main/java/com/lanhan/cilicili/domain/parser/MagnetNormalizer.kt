@@ -80,28 +80,55 @@ object MagnetNormalizer {
         if (!trimmed.startsWith("magnet:?", ignoreCase = true) || trackers.isEmpty()) {
             return magnetUri
         }
+        val hashIdx = trimmed.indexOf('#')
+        val basePart = if (hashIdx >= 0) trimmed.substring(0, hashIdx) else trimmed
+        val fragmentPart = if (hashIdx >= 0) trimmed.substring(hashIdx) else ""
+
         val existingTrackers = LinkedHashSet<String>()
-        val query = trimmed.substringAfter('?', "")
+        val query = basePart.substringAfter('?', "")
         for (part in query.split('&')) {
             if (part.startsWith("tr=", ignoreCase = true)) {
-                val rawVal = part.substring(3)
-                val decoded = runCatching {
-                    java.net.URLDecoder.decode(rawVal, StandardCharsets.UTF_8.name())
-                }.getOrDefault(rawVal).trim().lowercase()
-                if (decoded.isNotEmpty()) existingTrackers.add(decoded)
+                val normalized = normalizeTrackerForDedup(part.substring(3))
+                if (normalized.isNotEmpty()) existingTrackers.add(normalized)
             }
         }
-        val sb = StringBuilder(trimmed)
+        val sb = StringBuilder(basePart)
         for (tracker in trackers) {
             val clean = tracker.trim()
             if (clean.isEmpty()) continue
-            val normalized = clean.lowercase()
-            if (existingTrackers.add(normalized)) {
+            val normalized = normalizeTrackerForDedup(clean)
+            if (normalized.isNotEmpty() && existingTrackers.add(normalized)) {
                 sb.append("&tr=")
-                sb.append(URLEncoder.encode(clean, StandardCharsets.UTF_8.name()))
+                sb.append(URLEncoder.encode(clean, StandardCharsets.UTF_8.name()).replace("+", "%20"))
             }
         }
+        sb.append(fragmentPart)
         return sb.toString()
+    }
+
+    private fun normalizeTrackerForDedup(raw: String): String =
+        percentDecodeLiteralPlus(raw).trim().lowercase().trimEnd('/')
+
+    private fun percentDecodeLiteralPlus(input: String): String {
+        if (!input.contains('%')) return input
+        val out = java.io.ByteArrayOutputStream(input.length)
+        var i = 0
+        while (i < input.length) {
+            val ch = input[i]
+            if (ch == '%' && i + 2 < input.length) {
+                val hi = Character.digit(input[i + 1], 16)
+                val lo = Character.digit(input[i + 2], 16)
+                if (hi >= 0 && lo >= 0) {
+                    out.write((hi shl 4) or lo)
+                    i += 3
+                    continue
+                }
+            }
+            val utf8 = ch.toString().toByteArray(StandardCharsets.UTF_8)
+            out.write(utf8)
+            i += 1
+        }
+        return out.toString(StandardCharsets.UTF_8.name())
     }
 
     val DEFAULT_PUBLIC_TRACKERS: List<String> = listOf(
