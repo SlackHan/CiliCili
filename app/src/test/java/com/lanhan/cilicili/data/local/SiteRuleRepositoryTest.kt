@@ -258,6 +258,41 @@ class SiteRuleRepositoryTest {
         )
     }
 
+    @Test
+    fun `exportToJson excludes self-hosted API secrets and strips Cookie headers by default`() = runTest {
+        val dao = FakeSiteRuleDao(
+            initial = listOf(
+                makeEntity(
+                    id = 10001L,
+                    name = "PublicHtml",
+                    enabled = true,
+                    sortOrder = 0,
+                    sourceType = SiteSourceType.HTML.name,
+                    searchUrl = "https://pub.example/s?q=[keyword]",
+                    headersJson = """{"Referer":"https://pub.example/","Cookie":"cf_clearance=secret123","Authorization":"Bearer tok"}""",
+                ),
+                makeEntity(
+                    id = 20002L,
+                    name = "PrivateProwlarr",
+                    enabled = true,
+                    sortOrder = -1,
+                    sourceType = SiteSourceType.PROWLARR.name,
+                    searchUrl = "http://100.64.0.1:9696/api/v1/search?query=[keyword]",
+                    headersJson = """{"X-Api-Key":"super-secret-api-key"}""",
+                ),
+            ),
+        )
+        val repository = SiteRuleRepository(context = null, dao = dao)
+
+        val exported = repository.exportToJson()
+        assertTrue(exported.contains("PublicHtml"))
+        assertTrue(exported.contains("Referer"))
+        assertFalse(exported.contains("PrivateProwlarr"))
+        assertFalse(exported.contains("super-secret-api-key"))
+        assertFalse(exported.contains("cf_clearance=secret123"))
+        assertFalse(exported.contains("Bearer tok"))
+    }
+
     private fun makeEntity(
         id: Long,
         name: String,

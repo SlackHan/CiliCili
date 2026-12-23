@@ -154,8 +154,16 @@ class SiteRuleRepository(
         entities.size
     }
 
-    suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
-        val dtos = dao.getAll().map { it.toDomain(json).toDto() }
+    suspend fun exportToJson(includeSelfHostedApi: Boolean = false): String = withContext(Dispatchers.IO) {
+        val dtos = dao.getAll()
+            .map { it.toDomain(json) }
+            .filter { includeSelfHostedApi || !it.sourceType.isSelfHostedApi }
+            .map { rule ->
+                val sanitizedHeaders = rule.headers.filterKeys { key ->
+                    key.trim().lowercase() !in SENSITIVE_EXPORT_HEADERS
+                }
+                rule.copy(headers = sanitizedHeaders).toDto()
+            }
         json.encodeToString(dtos)
     }
 
@@ -203,6 +211,7 @@ class SiteRuleRepository(
     companion object {
         const val BUILTIN_PUBLIC_MIN_ID = 10100L
         const val CUSTOM_RULE_MIN_ID = 20000L
+        private val SENSITIVE_EXPORT_HEADERS = setOf("cookie", "authorization", "x-api-key")
 
         fun isManagedPublicRule(entity: SiteRuleEntity): Boolean {
             return entity.id < CUSTOM_RULE_MIN_ID &&

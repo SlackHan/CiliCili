@@ -54,7 +54,8 @@ object HttpClientFactory {
                 return if (isPrivateOrLiteral) {
                     Dns.SYSTEM.lookup(hostname)
                 } else {
-                    dohDns.lookup(hostname)
+                    runCatching { dohDns.lookup(hostname) }
+                        .getOrElse { Dns.SYSTEM.lookup(hostname) }
                 }
             }
         }
