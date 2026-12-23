@@ -299,7 +299,8 @@ fun SettingsDnsScreen(
     var proxyPortText by remember(settings.proxyConfig.port) { mutableStateOf(settings.proxyConfig.port.toString()) }
 
     val parsedPort = proxyPortText.trim().toIntOrNull()?.takeIf { it in 1..65535 }
-    val canApplyProxy = selectedProxyMode == ProxyMode.DIRECT || (proxyHost.trim().isNotEmpty() && parsedPort != null)
+    val isHostValid = ProxyConfig.isValidHost(proxyHost)
+    val canApplyProxy = selectedProxyMode == ProxyMode.DIRECT || (isHostValid && parsedPort != null)
 
     Column(
         modifier = modifier
@@ -351,6 +352,15 @@ fun SettingsDnsScreen(
                 }
             }
 
+            if (settings.dohProvider != DohProvider.SYSTEM) {
+                Text(
+                    text = "若 DoH 解析失败，将自动回退系统 DNS 以保证检索可用。",
+                    style = PrismTypography.caption1,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
+
             PrismGroupedSection(title = "应用内代理") {
                 Column(
                     modifier = Modifier
@@ -397,6 +407,14 @@ fun SettingsDnsScreen(
                             )
                         }
 
+                        if (proxyHost.isNotBlank() && !isHostValid) {
+                            Text(
+                                text = "主机格式无效，请填写纯 IP 或域名（不含 http:// 或端口）",
+                                style = PrismTypography.caption1,
+                                color = scheme.error,
+                            )
+                        }
+
                         val isCurrentSaved = settings.proxyConfig.isActive &&
                             settings.proxyConfig.mode == selectedProxyMode &&
                             settings.proxyConfig.host == proxyHost.trim() &&
@@ -415,6 +433,7 @@ fun SettingsDnsScreen(
                                 text = "应用",
                                 onClick = {
                                     val port = parsedPort ?: return@PrismFilledButton
+                                    if (!isHostValid) return@PrismFilledButton
                                     viewModel.setProxyConfig(
                                         ProxyConfig(
                                             mode = selectedProxyMode,
@@ -520,6 +539,7 @@ fun SettingsEngineScreen(
             PrismGroupedSection(title = "磁力增强") {
                 PrismListRow(
                     title = "自动附加公共 Tracker",
+                    subtitle = "仅适用于公开源，私有站 (PT) 请关闭",
                     leading = { PrismGlyphBadge(icon = CiliIcons.Bolt, tone = GlyphTone.Data) },
                     trailing = {
                         PrismSwitch(

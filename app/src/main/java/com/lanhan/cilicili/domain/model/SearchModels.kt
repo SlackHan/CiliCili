@@ -120,12 +120,30 @@ data class ProxyConfig(
     val port: Int = DEFAULT_PORT,
 ) {
     val isActive: Boolean
-        get() = mode != ProxyMode.DIRECT && host.isNotBlank() && port in 1..65535
+        get() = mode != ProxyMode.DIRECT && isValidHost(host) && port in 1..65535
 
     val summaryLabel: String
-        get() = if (isActive) "${mode.label} $host:$port" else mode.label
+        get() = if (isActive) "${mode.label} ${host.trim()}:$port" else mode.label
 
     companion object {
         const val DEFAULT_PORT = 7890
+        private val HOST_VALID_REGEX = Regex("^[a-zA-Z0-9.\\-]+$")
+        private val IPV6_LITERAL_REGEX = Regex("^\\[?[0-9a-fA-F:]+\\]?$")
+
+        fun isValidHost(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.length > 253) return false
+            if (trimmed.contains("://") || trimmed.contains('/') || trimmed.any { it.isWhitespace() }) {
+                return false
+            }
+            if (trimmed.startsWith("[") || trimmed.endsWith("]") || trimmed.contains(':')) {
+                val unbracketed = trimmed.removePrefix("[").removeSuffix("]")
+                // Reject host:port like 127.0.0.1:7890 (single colon with dots)
+                if (unbracketed.contains('.') && unbracketed.count { it == ':' } == 1) return false
+                return IPV6_LITERAL_REGEX.matches(trimmed) && unbracketed.count { it == ':' } >= 2
+            }
+            if (trimmed.startsWith('.') || trimmed.endsWith('.') || trimmed.contains("..")) return false
+            return HOST_VALID_REGEX.matches(trimmed)
+        }
     }
 }

@@ -145,6 +145,27 @@ class SiteHttpFetcherTest {
         assertEquals(magnet, (result as FetchResult.RedirectToMagnet).magnetUri)
     }
 
+    @Test
+    fun `awaits deferred clientProvider initialization before issuing HTTP request`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val ready = kotlinx.coroutines.CompletableDeferred<okhttp3.OkHttpClient>()
+        val fetcher = SiteHttpFetcher(
+            clientProvider = { ready.await() },
+            sessionStore = SiteSessionStore(),
+        )
+
+        val job = async { fetcher.fetch(dummyRule(baseUrl), "$baseUrl/gated") }
+        delay(80)
+        assertEquals("Request must not be sent before client is initialized", 0, server.requestCount)
+
+        ready.complete(HttpClientFactory.create())
+        val result = job.await()
+        assertTrue(result is FetchResult.Success)
+        assertEquals(1, server.requestCount)
+    }
+
     private fun dummyRule(baseUrl: String): SiteRule = SiteRule.fromDto(
         SiteRuleDto(
             id = 1L,

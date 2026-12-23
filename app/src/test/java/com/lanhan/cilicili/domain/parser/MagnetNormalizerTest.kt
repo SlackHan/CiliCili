@@ -45,15 +45,21 @@ class MagnetNormalizerTest {
     }
 
     @Test
-    fun `appendTrackers adds missing trackers without duplicating existing ones`() {
-        val existingTracker = "udp://tracker.opentrackr.org:1337/announce"
+    fun `appendTrackers adds missing trackers, normalizes trailing slashes and pluses, and preserves fragments`() {
+        val existingTracker = "udp://tracker.opentrackr.org:1337/announce/"
+        val plusTracker = "https://tracker.example.org/announce+v2"
         val extraTracker = "udp://open.stealth.si:80/announce"
-        val base = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        val base = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" +
+            "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce" +
+            "&tr=https%3A%2F%2Ftracker.example.org%2Fannounce+v2#section1"
 
-        val enhanced = MagnetNormalizer.appendTrackers(base, listOf(existingTracker, extraTracker))
-        val trCount = enhanced.split("&tr=").size - 1
-        assertEquals(2, trCount)
-        assertTrue(enhanced.contains("open.stealth.si"))
+        val enhanced = MagnetNormalizer.appendTrackers(base, listOf(existingTracker, plusTracker, extraTracker))
+        // Both existingTracker (trailing slash variant) and plusTracker (literal '+') must be deduplicated
+        val beforeFragment = enhanced.substringBefore('#')
+        val trCount = beforeFragment.split("&tr=").size - 1
+        assertEquals(3, trCount)
+        assertTrue(beforeFragment.contains("open.stealth.si"))
+        assertTrue(enhanced.endsWith("#section1"))
 
         // Non-magnet URI is returned unchanged
         assertEquals("https://example.org", MagnetNormalizer.appendTrackers("https://example.org"))

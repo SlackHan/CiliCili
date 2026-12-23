@@ -54,7 +54,7 @@ sealed interface FetchResult {
  * injecting rule headers and any verified Cloudflare session credentials from [SiteSessionStore].
  */
 class SiteHttpFetcher(
-    private val clientProvider: () -> OkHttpClient,
+    private val clientProvider: suspend () -> OkHttpClient,
     private val sessionStore: SiteSessionStore,
     private val maxResponseBytes: Int = DEFAULT_MAX_RESPONSE_BYTES,
 ) {
