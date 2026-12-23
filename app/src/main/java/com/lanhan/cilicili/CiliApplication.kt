@@ -10,6 +10,7 @@ import com.lanhan.cilicili.data.network.SiteSessionStore
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
 import com.lanhan.cilicili.domain.search.SiteHealthChecker
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,20 +29,44 @@ class AppContainer(application: Application) {
     val searchHistoryDao = database.searchHistoryDao()
     val sessionStore = SiteSessionStore(application)
 
+    private val clientInitialized = CompletableDeferred<Unit>()
+
     @Volatile
     private var currentClient: OkHttpClient = HttpClientFactory.create()
 
     @Volatile
-    private var lastConfig: Pair<DohProvider, Int> = DohProvider.SYSTEM to 12
+    private var lastConfig: Triple<DohProvider, Int, com.lanhan.cilicili.domain.model.ProxyConfig> =
+        Triple(DohProvider.SYSTEM, 12, com.lanhan.cilicili.domain.model.ProxyConfig())
 
     val fetcher = SiteHttpFetcher(
-        clientProvider = { currentClient },
+        clientProvider = {
+            clientInitialized.await()
+            currentClient
+        },
         sessionStore = sessionStore,
     )
     val searchOrchestrator = SearchOrchestrator(fetcher)
     val siteHealthChecker = SiteHealthChecker(fetcher, siteRuleRepository)
 
     init {
+        appScope.launch {
+            settingsRepository.settingsFlow
+                .map { Triple(it.dohProvider, it.timeoutSeconds, it.proxyConfig) }
+                .distinctUntilChanged()
+                .collect { config ->
+                    if (lastConfig != config) {
+                        lastConfig = config
+                        val previousClient = currentClient
+                        currentClient = HttpClientFactory.create(
+                            dohProvider = config.first,
+                            timeoutSeconds = config.second,
+                            proxyConfig = config.third,
+                        )
+                        previousClient.connectionPool.evictAll()
+                    }
+                    clientInitialized.complete(Unit)
+                }
+        }
         appScope.launch {
             siteRuleRepository.ensureSeeded()
             val settings = settingsRepository.settingsFlow.first()
@@ -78,19 +103,6 @@ class AppContainer(application: Application) {
                     }
                 }
             }
-        }
-        appScope.launch {
-            settingsRepository.settingsFlow
-                .map { it.dohProvider to it.timeoutSeconds }
-                .distinctUntilChanged()
-                .collect { (doh, timeout) ->
-                    if (lastConfig != (doh to timeout)) {
-                        lastConfig = doh to timeout
-                        val previousClient = currentClient
-                        currentClient = HttpClientFactory.create(doh, timeout)
-                        previousClient.connectionPool.evictAll()
-                    }
-                }
         }
     }
 }
