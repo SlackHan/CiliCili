@@ -7,8 +7,6 @@ on:
     paths-ignore:
       - 'rules/**'
   pull_request:
-    branches:
-      - main
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -31,13 +29,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Gradle 8.13
+      - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
 
       - name: Run Debug unit tests
-        run: gradle testDebugUnitTest --no-daemon
+        run: bash ./gradlew testDebugUnitTest --no-daemon
 
       - name: Upload test report on failure
         if: failure()
