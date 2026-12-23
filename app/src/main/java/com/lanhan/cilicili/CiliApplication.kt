@@ -32,7 +32,8 @@ class AppContainer(application: Application) {
     private var currentClient: OkHttpClient = HttpClientFactory.create()
 
     @Volatile
-    private var lastConfig: Pair<DohProvider, Int> = DohProvider.SYSTEM to 12
+    private var lastConfig: Triple<DohProvider, Int, com.lanhan.cilicili.domain.model.ProxyConfig> =
+        Triple(DohProvider.SYSTEM, 12, com.lanhan.cilicili.domain.model.ProxyConfig())
 
     val fetcher = SiteHttpFetcher(
         clientProvider = { currentClient },
@@ -81,13 +82,17 @@ class AppContainer(application: Application) {
         }
         appScope.launch {
             settingsRepository.settingsFlow
-                .map { it.dohProvider to it.timeoutSeconds }
+                .map { Triple(it.dohProvider, it.timeoutSeconds, it.proxyConfig) }
                 .distinctUntilChanged()
-                .collect { (doh, timeout) ->
-                    if (lastConfig != (doh to timeout)) {
-                        lastConfig = doh to timeout
+                .collect { config ->
+                    if (lastConfig != config) {
+                        lastConfig = config
                         val previousClient = currentClient
-                        currentClient = HttpClientFactory.create(doh, timeout)
+                        currentClient = HttpClientFactory.create(
+                            dohProvider = config.first,
+                            timeoutSeconds = config.second,
+                            proxyConfig = config.third,
+                        )
                         previousClient.connectionPool.evictAll()
                     }
                 }

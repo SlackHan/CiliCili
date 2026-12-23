@@ -17,13 +17,17 @@ import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
+import com.lanhan.cilicili.domain.parser.MagnetNormalizer
 import com.lanhan.cilicili.domain.search.DetailResolveResult
 import com.lanhan.cilicili.domain.search.ProcessedSearchResults
 import com.lanhan.cilicili.domain.search.SearchResultProcessor
 import com.lanhan.cilicili.domain.search.SearchStreamEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +37,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 data class CfChallengeTarget(
     val siteId: Long,
@@ -148,6 +154,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private var searchJob: Job? = null
+    private var batchResolveJob: Job? = null
 
     private val filterSortConfigFlow: StateFlow<FilterSortConfig> = combine<Any?, FilterSortConfig>(
         _activeKeyword,
@@ -483,23 +490,69 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun copyAllBookmarkedMagnets() {
-        viewModelScope.launch {
+        if (batchResolveJob?.isActive == true) return
+        batchResolveJob = viewModelScope.launch {
             val current = bookmarksFlow.value
             if (current.isEmpty()) {
                 _effects.send(SearchEffect.Message("收藏夹为空"))
                 return@launch
             }
-            val magnets = current.mapNotNull { entity ->
-                entity.magnetUri?.takeIf { it.isNotBlank() }
-                    ?: entity.infoHash?.takeIf { it.isNotBlank() }?.let { "magnet:?xt=urn:btih:$it" }
-            }.distinct()
+
+            val resolvedMagnets = LinkedHashMap<String, String>()
+            val pendingBookmarks = mutableListOf<BookmarkEntity>()
+
+            for (entity in current) {
+                val direct = entity.magnetUri?.takeIf { it.isNotBlank() }
+                    ?: entity.infoHash?.takeIf { it.isNotBlank() }?.let {
+                        MagnetNormalizer.buildMagnetUri(it, entity.title)
+                    }
+                if (direct != null) {
+                    resolvedMagnets[entity.dedupKey] = direct
+                } else if (!entity.detailUrl.isNullOrBlank()) {
+                    pendingBookmarks.add(entity)
+                }
+            }
+
+            if (pendingBookmarks.isNotEmpty()) {
+                _effects.send(SearchEffect.Message("正在批量解析 ${pendingBookmarks.size} 条待提取磁力…"))
+                val rulesById = allRulesFlow.value.associateBy { it.id }
+                val semaphore = Semaphore(4)
+                val resolvedPairs = coroutineScope {
+                    pendingBookmarks.map { entity ->
+                        async {
+                            semaphore.withPermit {
+                                val res = container.searchOrchestrator.resolveMagnet(
+                                    item = entity.toAggregatedMagnetItem(),
+                                    rulesById = rulesById,
+                                )
+                                entity to res
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for ((entity, res) in resolvedPairs) {
+                    if (res is DetailResolveResult.Success) {
+                        resolvedMagnets[entity.dedupKey] = res.magnetUri
+                        bookmarkDao.upsert(
+                            entity.copy(
+                                magnetUri = res.magnetUri,
+                                infoHash = res.infoHash ?: entity.infoHash,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            val magnets = resolvedMagnets.values
+                .map { formatOutputMagnet(it) }
+                .distinct()
             if (magnets.isEmpty()) {
-                _effects.send(SearchEffect.Message("收藏项需先点击单条「复制/下载」解析磁力链接"))
+                _effects.send(SearchEffect.Message("未提取到可用磁力链接，部分站点可能需要过盾验证"))
                 return@launch
             }
-            val unresolvedCount = current.size - magnets.size
-            val label = if (unresolvedCount > 0) {
-                "已批量复制 ${magnets.size} 条磁力链（${unresolvedCount} 条待解析）"
+            val failedCount = (current.size - resolvedMagnets.size).coerceAtLeast(0)
+            val label = if (failedCount > 0) {
+                "已批量复制 ${magnets.size} 条磁力链（${failedCount} 条未能解析）"
             } else {
                 "已批量复制 ${magnets.size} 条磁力链"
             }
@@ -613,14 +666,22 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private fun formatOutputMagnet(magnetUri: String): String =
+        if (settingsFlow.value.appendPublicTrackers) {
+            MagnetNormalizer.appendTrackers(magnetUri)
+        } else {
+            magnetUri
+        }
+
     private fun dispatchResolvedMagnet(magnetUri: String, action: MagnetIntentAction) {
+        val finalMagnet = formatOutputMagnet(magnetUri)
         viewModelScope.launch {
             when (action) {
                 MagnetIntentAction.COPY -> {
-                    _effects.send(SearchEffect.CopyToClipboard(magnetUri, "已复制磁力链接"))
+                    _effects.send(SearchEffect.CopyToClipboard(finalMagnet, "已复制磁力链接"))
                 }
                 MagnetIntentAction.OPEN_DOWNLOADER -> {
-                    _effects.send(SearchEffect.OpenMagnet(magnetUri))
+                    _effects.send(SearchEffect.OpenMagnet(finalMagnet))
                 }
                 MagnetIntentAction.SHOW_SHEET -> Unit
             }

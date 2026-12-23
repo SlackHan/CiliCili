@@ -68,6 +68,51 @@ object MagnetNormalizer {
         return "magnet:?xt=urn:btih:$cleanHash$encodedName"
     }
 
+    /**
+     * Appends public BitTorrent trackers (`&tr=...`) to a magnet URI when not already present,
+     * improving peer discovery for bare InfoHash magnets returned by public APIs.
+     */
+    fun appendTrackers(
+        magnetUri: String,
+        trackers: List<String> = DEFAULT_PUBLIC_TRACKERS,
+    ): String {
+        val trimmed = magnetUri.trim()
+        if (!trimmed.startsWith("magnet:?", ignoreCase = true) || trackers.isEmpty()) {
+            return magnetUri
+        }
+        val existingTrackers = LinkedHashSet<String>()
+        val query = trimmed.substringAfter('?', "")
+        for (part in query.split('&')) {
+            if (part.startsWith("tr=", ignoreCase = true)) {
+                val rawVal = part.substring(3)
+                val decoded = runCatching {
+                    java.net.URLDecoder.decode(rawVal, StandardCharsets.UTF_8.name())
+                }.getOrDefault(rawVal).trim().lowercase()
+                if (decoded.isNotEmpty()) existingTrackers.add(decoded)
+            }
+        }
+        val sb = StringBuilder(trimmed)
+        for (tracker in trackers) {
+            val clean = tracker.trim()
+            if (clean.isEmpty()) continue
+            val normalized = clean.lowercase()
+            if (existingTrackers.add(normalized)) {
+                sb.append("&tr=")
+                sb.append(URLEncoder.encode(clean, StandardCharsets.UTF_8.name()))
+            }
+        }
+        return sb.toString()
+    }
+
+    val DEFAULT_PUBLIC_TRACKERS: List<String> = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://open.demonii.com:1337/announce",
+        "https://tracker.tamersunion.org:443/announce",
+    )
+
     private fun decodeBase32ToHex(input: String): String? {
         val clean = input.trim().uppercase()
         if (clean.length != 32) return null
