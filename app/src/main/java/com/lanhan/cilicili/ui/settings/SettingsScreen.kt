@@ -541,6 +541,15 @@ fun SettingsDnsScreen(
                     )
                 }
             }
+
+            if (settings.dohProvider != DohProvider.SYSTEM) {
+                Text(
+                    text = "若 DoH 解析失败，将自动回退系统 DNS 以保证检索可用。",
+                    style = PrismTypography.caption1,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                )
+            }
         }
     }
 }

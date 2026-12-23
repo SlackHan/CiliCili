@@ -193,10 +193,8 @@ class SiteHttpFetcher(
                     }
 
                     override fun onResponse(call: Call, response: Response) {
-                        if (cont.isActive) {
-                            cont.resume(response)
-                        } else {
-                            response.close()
+                        cont.resume(response) { _, resp, _ ->
+                            resp.close()
                         }
                     }
                 },

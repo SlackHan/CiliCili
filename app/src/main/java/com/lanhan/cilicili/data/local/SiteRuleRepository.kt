@@ -162,7 +162,11 @@ class SiteRuleRepository(
                 val sanitizedHeaders = rule.headers.filterKeys { key ->
                     key.trim().lowercase() !in SENSITIVE_EXPORT_HEADERS
                 }
-                rule.copy(headers = sanitizedHeaders).toDto()
+                rule.copy(
+                    mainUrl = sanitizeUrlSecrets(rule.mainUrl),
+                    searchUrl = sanitizeUrlSecrets(rule.searchUrl),
+                    headers = sanitizedHeaders,
+                ).toDto()
             }
         json.encodeToString(dtos)
     }
@@ -211,7 +215,36 @@ class SiteRuleRepository(
     companion object {
         const val BUILTIN_PUBLIC_MIN_ID = 10100L
         const val CUSTOM_RULE_MIN_ID = 20000L
-        private val SENSITIVE_EXPORT_HEADERS = setOf("cookie", "authorization", "x-api-key")
+        private val SENSITIVE_EXPORT_HEADERS = setOf(
+            "cookie",
+            "set-cookie",
+            "authorization",
+            "proxy-authorization",
+            "x-api-key",
+            "api-key",
+            "apikey",
+            "x-auth-token",
+            "x-access-token",
+            "token",
+        )
+        private val SENSITIVE_QUERY_PARAM_REGEX = Regex(
+            "(?i)([?&])(apikey|api_key|passkey|token|access_token|auth|secret|key)=([^&#]*)",
+        )
+
+        internal fun sanitizeUrlSecrets(url: String): String {
+            if (url.isBlank() || !url.contains('?')) return url
+            return SENSITIVE_QUERY_PARAM_REGEX.replace(url) { match ->
+                val prefix = match.groupValues[1]
+                val paramName = match.groupValues[2]
+                val value = match.groupValues[3]
+                // Preserve template placeholders like [keyword] / [page]
+                if (value.startsWith("[") && value.endsWith("]")) {
+                    match.value
+                } else {
+                    "$prefix$paramName="
+                }
+            }
+        }
 
         fun isManagedPublicRule(entity: SiteRuleEntity): Boolean {
             return entity.id < CUSTOM_RULE_MIN_ID &&

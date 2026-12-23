@@ -24,23 +24,33 @@ class SearchResultProcessorTest {
         val slash = SearchResultProcessor.parseDateSortKey("2026/12/21 08:30", nowMs)
         val twoHoursAgoCn = SearchResultProcessor.parseDateSortKey("2小时前", nowMs)
         val threeDaysAgoEn = SearchResultProcessor.parseDateSortKey("3 days ago", nowMs)
+        val twoMonthsAgoEn = SearchResultProcessor.parseDateSortKey("2 months ago", nowMs)
+        val oneYearAgoEn = SearchResultProcessor.parseDateSortKey("1 year ago", nowMs)
+        val justNowEn = SearchResultProcessor.parseDateSortKey("just now", nowMs)
         val yesterdayCn = SearchResultProcessor.parseDateSortKey("昨天", nowMs)
 
         assertNotNull(iso)
         assertNotNull(slash)
         assertNotNull(twoHoursAgoCn)
         assertNotNull(threeDaysAgoEn)
+        assertNotNull(twoMonthsAgoEn)
+        assertNotNull(oneYearAgoEn)
+        assertNotNull(justNowEn)
         assertNotNull(yesterdayCn)
         assertNull(SearchResultProcessor.parseDateSortKey("", nowMs))
+        assertNull(SearchResultProcessor.parseDateSortKey("unknown-date", nowMs))
 
-        assertTrue(twoHoursAgoCn!! > slash!!)
+        assertTrue(justNowEn!! > twoHoursAgoCn!!)
+        assertTrue(twoHoursAgoCn > slash!!)
         assertTrue(slash > iso!!)
         assertTrue(iso > threeDaysAgoEn!!)
+        assertTrue(threeDaysAgoEn > twoMonthsAgoEn!!)
+        assertTrue(twoMonthsAgoEn > oneYearAgoEn!!)
         assertTrue(yesterdayCn!! < twoHoursAgoCn)
     }
 
     @Test
-    fun `DATE_DESC sorts mixed relative and ISO dates chronologically while keeping blanks last`() {
+    fun `DATE_DESC sorts mixed relative and ISO dates chronologically and places unparseable before blank`() {
         val nowMs = LocalDateTime.of(2026, 12, 22, 12, 0, 0)
             .toInstant(ZoneOffset.UTC)
             .toEpochMilli()
@@ -48,8 +58,10 @@ class SearchResultProcessorTest {
         val items = listOf(
             item("older_iso", "2026-12-10"),
             item("blank_date", ""),
+            item("unparseable_non_empty", "TBA"),
             item("two_hours_ago", "2小时前"),
             item("five_days_ago_en", "5 days ago"),
+            item("two_months_ago_en", "2 months ago"),
             item("newer_iso", "2026-12-20"),
         )
 
@@ -60,7 +72,15 @@ class SearchResultProcessorTest {
             nowMs = nowMs,
         )
         assertEquals(
-            listOf("two_hours_ago", "newer_iso", "five_days_ago_en", "older_iso", "blank_date"),
+            listOf(
+                "two_hours_ago",
+                "newer_iso",
+                "five_days_ago_en",
+                "older_iso",
+                "two_months_ago_en",
+                "unparseable_non_empty",
+                "blank_date",
+            ),
             desc.map { it.dedupKey },
         )
 
@@ -71,7 +91,15 @@ class SearchResultProcessorTest {
             nowMs = nowMs,
         )
         assertEquals(
-            listOf("older_iso", "five_days_ago_en", "newer_iso", "two_hours_ago", "blank_date"),
+            listOf(
+                "two_months_ago_en",
+                "older_iso",
+                "five_days_ago_en",
+                "newer_iso",
+                "two_hours_ago",
+                "unparseable_non_empty",
+                "blank_date",
+            ),
             asc.map { it.dedupKey },
         )
     }

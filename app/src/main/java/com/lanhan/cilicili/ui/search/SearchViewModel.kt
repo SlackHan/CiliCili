@@ -106,6 +106,11 @@ private data class FilterSortConfig(
     val selectedSiteName: String? = null,
 )
 
+private data class ProcessedSearchSnapshot(
+    val sessionId: Long = 0L,
+    val results: ProcessedSearchResults = ProcessedSearchResults(),
+)
+
 class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     private val bookmarkDao = container.database.bookmarkDao()
@@ -164,24 +169,28 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Heavy deduplication, relevance scoring, and sorting run off the main thread
-     * and only re-trigger when raw results or filter/sort criteria actually change.
+     * and only re-trigger when raw results, session ID, or filter/sort criteria change.
      */
-    private val processedResultsFlow: StateFlow<ProcessedSearchResults> = combine(
+    private val processedResultsFlow: StateFlow<ProcessedSearchSnapshot> = combine(
         _rawResults,
         filterSortConfigFlow,
-    ) { rawResults, cfg ->
-        SearchResultProcessor.process(
-            rawResults = rawResults,
-            activeKeyword = cfg.activeKeyword,
-            minSizeFilter = cfg.minSizeFilter,
-            sortOption = cfg.sortOption,
-            secondaryQuery = cfg.secondaryFilterQuery,
-            selectedSiteName = cfg.selectedSiteName,
-            sortAscending = cfg.sortAscending,
+        _searchSessionId,
+    ) { rawResults, cfg, sessionId ->
+        ProcessedSearchSnapshot(
+            sessionId = sessionId,
+            results = SearchResultProcessor.process(
+                rawResults = rawResults,
+                activeKeyword = cfg.activeKeyword,
+                minSizeFilter = cfg.minSizeFilter,
+                sortOption = cfg.sortOption,
+                secondaryQuery = cfg.secondaryFilterQuery,
+                selectedSiteName = cfg.selectedSiteName,
+                sortAscending = cfg.sortAscending,
+            ),
         )
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProcessedSearchResults())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProcessedSearchSnapshot())
 
     private val siteOverviewFlow: StateFlow<SiteOverviewSummary> = combine(allRulesFlow) { (allRules) ->
         val signalSample = allRules
@@ -234,7 +243,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         val isSearching = values[2] as Boolean
         val isLoadingMore = values[3] as Boolean
         val resolvingKey = values[4] as String?
-        val processed = values[5] as ProcessedSearchResults
+        val snapshot = values[5] as ProcessedSearchSnapshot
         @Suppress("UNCHECKED_CAST")
         val siteStates = values[6] as List<SiteExecutionState>
         val cfg = values[7] as FilterSortConfig
@@ -249,6 +258,11 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         val cfTarget = values[14] as CfChallengeTarget?
         val overview = values[15] as SiteOverviewSummary
 
+        val processed = if (snapshot.sessionId == searchSessionId) {
+            snapshot.results
+        } else {
+            ProcessedSearchResults()
+        }
         val bookmarkedKeySet = bookmarks.mapTo(LinkedHashSet(bookmarks.size)) { it.dedupKey }
 
         SearchUiState(
@@ -410,6 +424,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearSearch() {
         searchJob?.cancel()
+        _searchSessionId.update { it + 1L }
         _query.value = ""
         _activeKeyword.value = ""
         _currentPage.value = 1
