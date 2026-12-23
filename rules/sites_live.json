@@ -5,7 +5,7 @@
     "info": "中文综合磁力与 BT 种子搜索引擎",
     "state": true,
     "time": "2022-01-15 22:43:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "request": {
       "method": "GET",
       "mainUrl": "http://eclso.fun",
@@ -31,7 +31,7 @@
     "info": "轻快无盾的综合 BT/磁力搜索索引",
     "state": true,
     "time": "2022-01-16 22:19:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "request": {
       "method": "GET",
       "mainUrl": "https://wuji.me/",
@@ -56,7 +56,7 @@
     "info": "中文综合磁力搜索引擎，列表页直出 InfoHash",
     "state": true,
     "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "request": {
       "method": "GET",
       "mainUrl": "https://doc2.htmcdn.com:39988/",
@@ -83,7 +83,7 @@
     "info": "中文 BT 种子与磁力搜索，列表页直出 InfoHash",
     "state": true,
     "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "request": {
       "method": "GET",
       "mainUrl": "https://so.ttbt.top",
@@ -108,7 +108,7 @@
     "info": "中文综合磁力搜索引擎",
     "state": true,
     "time": "2026-10-29 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "request": {
       "method": "GET",
       "mainUrl": "https://so.btapp.top",
@@ -133,7 +133,7 @@
     "info": "Nyaa.si 官方 RSS 订阅源，结构稳定、自带做种数与 InfoHash",
     "state": true,
     "time": "2026-11-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "RSS",
     "request": {
       "method": "GET",
@@ -149,7 +149,7 @@
     "info": "動漫花園官方 RSS 订阅源，自带磁力链接与发布时间",
     "state": true,
     "time": "2026-11-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "RSS",
     "request": {
       "method": "GET",
@@ -165,7 +165,7 @@
     "info": "开源 DHT 公共索引 JSON 接口，免过盾、响应快、含做种数",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "JSON_API",
     "request": {
       "method": "GET",
@@ -188,7 +188,7 @@
     "info": "SolidTorrents 公开 JSON 接口，支持翻页、免 HTML 解析",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "JSON_API",
     "request": {
       "method": "GET",
@@ -211,7 +211,7 @@
     "info": "BT4G 公共 DHT 磁力 RSS 源，自带多 Tracker 磁力链接与体积",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "RSS",
     "request": {
       "method": "GET",
@@ -227,7 +227,7 @@
     "info": "YTS 官方公开电影 JSON 接口，高清影视直出 InfoHash 与做种数",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "JSON_API",
     "request": {
       "method": "GET",
@@ -250,7 +250,7 @@
     "info": "蜜柑计划 Mikan 动漫字幕组官方 RSS 源，自带精确体积与 InfoHash",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "RSS",
     "request": {
       "method": "GET",
@@ -266,7 +266,7 @@
     "info": "Tokyo Toshokan 官方 RSS 订阅源，动漫与东亚影音资源，直出磁力",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "RSS",
     "request": {
       "method": "GET",
@@ -282,7 +282,7 @@
     "info": "Knaben 公共多站聚合索引（整合 TPB/1337x/RuTracker/Nyaa 等），直出磁力免二次抓详情",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-23 00:06:48",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "HTML",
     "request": {
       "method": "GET",
@@ -303,107 +303,29 @@
     }
   },
   {
-    "id": 10202,
-    "name": "Nyaa.si",
-    "info": "Nyaa is a Public torrent site focused on Eastern ASIAN media including anime, manga, literature and music",
+    "id": 10201,
+    "name": "Uindex",
+    "info": "Uindex is a Public Torrent Tracker for MOVIES / TV / MUSIC / GENERAL",
     "state": true,
-    "time": "2026-12-23 00:06:42",
-    "updateTime": "2026-12-23 00:06:48",
+    "time": "2026-12-23 23:55:28",
+    "updateTime": "2026-12-23 23:55:35",
     "sourceType": "HTML",
     "request": {
       "method": "GET",
-      "mainUrl": "https://nyaa.wiki",
-      "searchUrl": "https://nyaa.wiki/?q=[keyword]&f=0&c=0&s=id&o=desc",
+      "mainUrl": "https://uindex.org",
+      "searchUrl": "https://uindex.org/search.php?search=[keyword]&c=0",
       "header": {
-        "Referer": "https://nyaa.wiki/",
+        "Referer": "https://uindex.org/",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
       }
     },
     "expressionModel": {
-      "group": "css:tr.default,tr.danger,tr.success",
-      "title": "css:td:nth-child(2) a:last-of-type",
-      "date": "css:td:nth-child(5)",
-      "size": "css:td:nth-child(4)",
-      "url": "",
-      "magnet": "css:td:nth-child(3) a[href^=\"magnet:?\"]@href"
-    }
-  },
-  {
-    "id": 10203,
-    "name": "Tokyo Toshokan",
-    "info": "Tokyo Toshokan is a Public BitTorrent Library for JAPANESE Media",
-    "state": true,
-    "time": "2026-12-23 00:06:42",
-    "updateTime": "2026-12-23 00:06:48",
-    "sourceType": "HTML",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://www.tokyotosho.se",
-      "searchUrl": "https://www.tokyotosho.se/search.php?terms=[keyword]&cat=0",
-      "header": {
-        "Referer": "https://www.tokyotosho.se/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "css:table.listing tr.category_0",
-      "title": "css:td.desc-top a[type=\"application/x-bittorrent\"]",
-      "date": "css:td.desc-bot",
-      "size": "css:td.desc-bot",
+      "group": "css:table.uk-table > tbody > tr:has(a[href^=\"magnet:?xt=\"])",
+      "title": "css:a[href^=\"/details.php?id=\"]",
+      "date": "css:td.c-age > time@title",
+      "size": "css:td.c-size",
       "url": "",
       "magnet": "css:a[href^=\"magnet:?xt=\"]@href"
-    }
-  },
-  {
-    "id": 10204,
-    "name": "dmhy",
-    "info": "dmhy is a TAIWANESE Public magnet tracker for ANIME",
-    "state": true,
-    "time": "2026-12-23 00:06:43",
-    "updateTime": "2026-12-23 00:06:48",
-    "sourceType": "HTML",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://share.dmhy.org",
-      "searchUrl": "https://share.dmhy.org/topics/list?keyword=[keyword]&sort_id=0&order=date-desc&team_id=0",
-      "header": {
-        "Referer": "https://share.dmhy.org/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "css:table tbody tr:has(a[href^=\"magnet:?\"])",
-      "title": "css:a[href^=\"/topics/view/\"]",
-      "date": "css:td:nth-child(1) span",
-      "size": "css:td:nth-child(5)",
-      "url": "",
-      "magnet": "css:a[href^=\"magnet:?\"]@href"
-    }
-  },
-  {
-    "id": 10210,
-    "name": "0Magnet",
-    "info": "ØMagnet is a CHINESE Public tracker for Asian 3X (JAV)",
-    "state": true,
-    "time": "2026-12-23 00:06:43",
-    "updateTime": "2026-12-23 00:06:48",
-    "sourceType": "HTML",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://16mag.net",
-      "searchUrl": "https://16mag.net/search?q=[keyword]",
-      "header": {
-        "Referer": "https://16mag.net/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "css:table > tbody > tr:has(td):not(:contains(\"We couldn't find anything for\"))",
-      "title": "css:a",
-      "date": "css:div.result-date",
-      "size": "css:td.result-meta > div",
-      "url": "css:a@href",
-      "magnet": "css:a@href"
     }
   }
 ]
