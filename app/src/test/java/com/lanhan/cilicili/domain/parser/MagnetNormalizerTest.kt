@@ -43,4 +43,19 @@ class MagnetNormalizerTest {
         assertNull(MagnetNormalizer.normalize("   "))
         assertNull(MagnetNormalizer.normalize(null))
     }
+
+    @Test
+    fun `appendTrackers adds missing trackers without duplicating existing ones`() {
+        val existingTracker = "udp://tracker.opentrackr.org:1337/announce"
+        val extraTracker = "udp://open.stealth.si:80/announce"
+        val base = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+
+        val enhanced = MagnetNormalizer.appendTrackers(base, listOf(existingTracker, extraTracker))
+        val trCount = enhanced.split("&tr=").size - 1
+        assertEquals(2, trCount)
+        assertTrue(enhanced.contains("open.stealth.si"))
+
+        // Non-magnet URI is returned unchanged
+        assertEquals("https://example.org", MagnetNormalizer.appendTrackers("https://example.org"))
+    }
 }

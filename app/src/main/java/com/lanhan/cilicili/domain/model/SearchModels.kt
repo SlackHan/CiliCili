@@ -107,3 +107,25 @@ enum class ColorStyle(val label: String, val description: String) {
     SOFT("柔和", "更克制温和的低饱和主色"),
     MONOCHROME("单色", "去除色相，仅保留纯粹明暗层次"),
 }
+
+enum class ProxyMode(val label: String) {
+    DIRECT("直连"),
+    HTTP("HTTP"),
+    SOCKS5("SOCKS5"),
+}
+
+data class ProxyConfig(
+    val mode: ProxyMode = ProxyMode.DIRECT,
+    val host: String = "",
+    val port: Int = DEFAULT_PORT,
+) {
+    val isActive: Boolean
+        get() = mode != ProxyMode.DIRECT && host.isNotBlank() && port in 1..65535
+
+    val summaryLabel: String
+        get() = if (isActive) "${mode.label} $host:$port" else mode.label
+
+    companion object {
+        const val DEFAULT_PORT = 7890
+    }
+}

@@ -60,6 +60,14 @@ class SettingsViewModel(
         viewModelScope.launch { container.settingsRepository.setDohProvider(provider) }
     }
 
+    fun setProxyConfig(config: com.lanhan.cilicili.domain.model.ProxyConfig) {
+        viewModelScope.launch {
+            container.settingsRepository.setProxyConfig(config)
+            val msg = if (config.isActive) "已启用代理 ${config.summaryLabel}" else "已切换为直连模式"
+            _messages.send(msg)
+        }
+    }
+
     fun setMaxConcurrency(value: Int) {
         viewModelScope.launch { container.settingsRepository.setMaxConcurrency(value) }
     }
@@ -70,6 +78,10 @@ class SettingsViewModel(
 
     fun setIncognitoMode(enabled: Boolean) {
         viewModelScope.launch { container.settingsRepository.setIncognitoMode(enabled) }
+    }
+
+    fun setAppendPublicTrackers(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setAppendPublicTrackers(enabled) }
     }
 
     fun setDefaultAction(action: DefaultResultAction) {
