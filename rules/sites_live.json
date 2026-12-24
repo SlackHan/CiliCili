@@ -5,7 +5,7 @@
     "info": "中文综合磁力与 BT 种子搜索引擎",
     "state": true,
     "time": "2022-01-15 22:43:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "request": {
       "method": "GET",
       "mainUrl": "http://eclso.fun",
@@ -26,12 +26,37 @@
     }
   },
   {
+    "id": 10007,
+    "name": "ØMagnet",
+    "info": "轻快无盾的综合 BT/磁力搜索索引",
+    "state": true,
+    "time": "2022-01-16 22:19:00",
+    "updateTime": "2026-12-24 13:10:13",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://wuji.me/",
+      "searchUrl": "https://wuji.me/search?q=[keyword]&page=[page]",
+      "header": {
+        "Referer": "https://wuji.me/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+      }
+    },
+    "expressionModel": {
+      "group": "css:table.file-list > tbody > tr:has(a[href])",
+      "title": "css:td:nth-child(1) a",
+      "date": "",
+      "size": "css:td.td-size",
+      "url": "css:td:nth-child(1) a@href",
+      "magnet": "css:input#input-magnet@value"
+    }
+  },
+  {
     "id": 10027,
     "name": "磁力多",
     "info": "中文综合磁力搜索引擎，列表页直出 InfoHash",
     "state": true,
     "time": "2023-08-31 18:01:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "request": {
       "method": "GET",
       "mainUrl": "https://doc2.htmcdn.com:39988/",
@@ -53,12 +78,37 @@
     }
   },
   {
+    "id": 10032,
+    "name": "天天磁力",
+    "info": "中文 BT 种子与磁力搜索，列表页直出 InfoHash",
+    "state": true,
+    "time": "2023-08-31 18:01:00",
+    "updateTime": "2026-12-24 13:10:13",
+    "request": {
+      "method": "GET",
+      "mainUrl": "https://so.ttbt.top",
+      "searchUrl": "https://so.ttbt.top/list.php?key=[keyword]&page=[page]&ap=4",
+      "header": {
+        "Referer": "https://so.ttbt.top/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+      }
+    },
+    "expressionModel": {
+      "group": "css:div.card:has(a[href^=\"/detail/\"])",
+      "title": "css:h5 a[href^=\"/detail/\"]",
+      "date": "css:div.card-body > p:nth-of-type(2)",
+      "size": "css:div.card-body > p:nth-of-type(1) span:nth-of-type(1)",
+      "url": "",
+      "magnet": "css:h5 a[href^=\"/detail/\"]@href"
+    }
+  },
+  {
     "id": 10041,
     "name": "磁力片",
     "info": "中文综合磁力搜索引擎，列表页直出 InfoHash",
     "state": true,
     "time": "2026-10-29 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "request": {
       "method": "GET",
       "mainUrl": "https://so.btapp.top",
@@ -83,7 +133,7 @@
     "info": "Nyaa.si 官方 RSS 订阅源，结构稳定、自带做种数与 InfoHash",
     "state": true,
     "time": "2026-11-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "RSS",
     "probeKeyword": "frieren",
     "request": {
@@ -100,7 +150,7 @@
     "info": "動漫花園官方 RSS 订阅源，自带磁力链接与发布时间",
     "state": true,
     "time": "2026-11-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "RSS",
     "probeKeyword": "frieren",
     "request": {
@@ -117,7 +167,7 @@
     "info": "开源 DHT 公共索引 JSON 接口，免过盾、响应快、含做种数",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "JSON_API",
     "request": {
       "method": "GET",
@@ -140,7 +190,7 @@
     "info": "SolidTorrents 公开 JSON 接口，支持翻页、免 HTML 解析",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "JSON_API",
     "request": {
       "method": "GET",
@@ -163,7 +213,7 @@
     "info": "BT4G 公共 DHT 磁力 RSS 源，自带多 Tracker 磁力链接与体积",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "RSS",
     "request": {
       "method": "GET",
@@ -179,7 +229,7 @@
     "info": "YTS 官方公开电影 JSON 接口，高清影视直出 InfoHash 与做种数",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "JSON_API",
     "probeKeyword": "inception",
     "probeUrl": "https://yts.lt/api/v2/list_movies.json?limit=1",
@@ -204,7 +254,7 @@
     "info": "蜜柑计划 Mikan 动漫字幕组官方 RSS 源，自带精确体积与 InfoHash",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "RSS",
     "probeKeyword": "frieren",
     "request": {
@@ -221,7 +271,7 @@
     "info": "Tokyo Toshokan 官方 RSS 订阅源，动漫与东亚影音资源，直出磁力",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "RSS",
     "probeKeyword": "frieren",
     "request": {
@@ -238,7 +288,7 @@
     "info": "Knaben 公共多站聚合索引（整合 TPB/1337x/RuTracker/Nyaa 等），直出磁力免二次抓详情",
     "state": true,
     "time": "2026-12-21 00:00:00",
-    "updateTime": "2026-12-24 13:08:23",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "HTML",
     "request": {
       "method": "GET",
@@ -263,8 +313,8 @@
     "name": "Uindex",
     "info": "Uindex is a Public Torrent Tracker for MOVIES / TV / MUSIC / GENERAL",
     "state": true,
-    "time": "2026-12-24 13:08:16",
-    "updateTime": "2026-12-24 13:08:23",
+    "time": "2026-12-24 13:10:05",
+    "updateTime": "2026-12-24 13:10:13",
     "sourceType": "HTML",
     "request": {
       "method": "GET",
@@ -282,32 +332,6 @@
       "size": "css:td.c-size",
       "url": "",
       "magnet": "css:a[href^=\"magnet:?xt=\"]@href"
-    }
-  },
-  {
-    "id": 10210,
-    "name": "0Magnet",
-    "info": "ØMagnet is a CHINESE Public tracker for Asian 3X (JAV)",
-    "state": true,
-    "time": "2026-12-24 13:08:17",
-    "updateTime": "2026-12-24 13:08:23",
-    "sourceType": "HTML",
-    "request": {
-      "method": "GET",
-      "mainUrl": "https://16mag.net",
-      "searchUrl": "https://16mag.net/search?q=[keyword]",
-      "header": {
-        "Referer": "https://16mag.net/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
-      }
-    },
-    "expressionModel": {
-      "group": "css:table > tbody > tr:has(td):not(:contains(\"We couldn't find anything for\"))",
-      "title": "css:a",
-      "date": "css:div.result-date",
-      "size": "css:td.result-meta > div",
-      "url": "css:a@href",
-      "magnet": "css:a@href"
     }
   }
 ]
