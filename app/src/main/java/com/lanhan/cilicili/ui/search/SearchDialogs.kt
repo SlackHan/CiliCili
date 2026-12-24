@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +44,7 @@ import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTypography
 import com.lanhan.cilicili.ui.theme.PrismTheme
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ResultActionBottomSheet(
     item: AggregatedMagnetItem,
@@ -62,7 +61,7 @@ internal fun ResultActionBottomSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -79,10 +78,10 @@ internal fun ResultActionBottomSheet(
                 )
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isBookmarked) scheme.primary.copy(alpha = 0.16f)
+                            if (isBookmarked) scheme.primary.copy(alpha = if (scheme.isDark) 0.22f else 0.14f)
                             else LocalSurfaceLevel.current.next.colorOf(scheme),
                         )
                         .clickable(onClick = onToggleBookmark),
@@ -97,32 +96,66 @@ internal fun ResultActionBottomSheet(
                 }
             }
 
-            val meta = buildList {
-                if (item.sizeText.isNotBlank()) add(item.sizeText)
-                item.seeders?.let { add("↑ $it") }
-                if (item.dateText.isNotBlank()) add(item.dateText)
-                add(item.sources.joinToString(", ") { it.siteName })
-            }.joinToString(" · ")
-            Text(
-                text = meta,
-                style = PrismTypography.tabularFootnote,
-                color = scheme.onSurfaceVariant,
-            )
-
-            if (!item.infoHash.isNullOrBlank()) {
-                PrismCard(shape = PrismShape.md) {
-                    Text(
-                        text = item.infoHash,
-                        style = PrismTypography.codeFootnote,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (item.sizeText.isNotBlank()) {
+                    MetaPill(text = item.sizeText, textColor = scheme.onSurface)
+                }
+                item.seeders?.let { seeders ->
+                    MetaPill(
+                        text = "↑ $seeders",
+                        textColor = if (seeders > 0) scheme.success else scheme.onSurfaceVariant,
+                    )
+                }
+                if (item.dateText.isNotBlank()) {
+                    MetaPill(text = item.dateText, textColor = scheme.onSurfaceVariant)
+                }
+                item.sources.forEach { src ->
+                    MetaPill(
+                        text = src.siteName,
+                        textColor = if (item.sources.size > 1) scheme.primary else scheme.onSurfaceVariant,
+                        backgroundColor = if (item.sources.size > 1) {
+                            scheme.primary.copy(alpha = if (scheme.isDark) 0.18f else 0.11f)
+                        } else {
+                            null
+                        },
                     )
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
+            if (!item.infoHash.isNullOrBlank()) {
+                PrismCard(
+                    shape = PrismShape.md,
+                    onClick = onCopyMagnet,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = item.infoHash,
+                            style = PrismTypography.codeFootnote,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = CiliIcons.Copy,
+                            contentDescription = "复制",
+                            tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -131,18 +164,40 @@ internal fun ResultActionBottomSheet(
                     text = "复制磁力",
                     onClick = onCopyMagnet,
                     modifier = Modifier.weight(1f),
-                    height = 48.dp,
+                    height = 50.dp,
                     leadingIcon = CiliIcons.Copy,
                 )
                 PrismFilledButton(
                     text = "唤起下载器",
                     onClick = onOpenDownloader,
                     modifier = Modifier.weight(1f),
-                    height = 48.dp,
+                    height = 50.dp,
                     leadingIcon = CiliIcons.ExternalLink,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun MetaPill(
+    text: String,
+    textColor: androidx.compose.ui.graphics.Color,
+    backgroundColor: androidx.compose.ui.graphics.Color? = null,
+) {
+    val scheme = PrismTheme.colors
+    Box(
+        modifier = Modifier
+            .clip(PrismShape.full)
+            .background(backgroundColor ?: LocalSurfaceLevel.current.next.colorOf(scheme))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = text,
+            style = PrismTypography.tabularFootnote.copy(fontWeight = FontWeight.Medium),
+            color = textColor,
+            maxLines = 1,
+        )
     }
 }
 
@@ -188,7 +243,7 @@ internal fun SiteStatusBottomSheet(
                 ) {
                     itemsIndexed(siteStates, key = { _, st -> st.site.id }) { idx, siteState ->
                         if (idx > 0) {
-                            PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                            PrismDivider(insetStart = 36.dp, insetEnd = 16.dp)
                         }
                         SiteExecutionRow(
                             siteState = siteState,
@@ -211,6 +266,14 @@ internal fun SiteExecutionRow(
     onVerifyCf: (String) -> Unit,
 ) {
     val scheme = PrismTheme.colors
+    val statusDotColor = when (siteState.status) {
+        SiteSearchStatus.Pending -> scheme.onSurfaceVariant.copy(alpha = 0.35f)
+        SiteSearchStatus.Running -> scheme.primary
+        is SiteSearchStatus.Success -> scheme.delayColor(siteState.status.latencyMs)
+        is SiteSearchStatus.ChallengeRequired -> scheme.warning
+        is SiteSearchStatus.Failed -> scheme.error
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -219,33 +282,45 @@ internal fun SiteExecutionRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = siteState.site.name,
-                style = PrismTypography.bodyMedium,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(statusDotColor),
             )
-            val (statusText, statusColor) = when (val st = siteState.status) {
-                SiteSearchStatus.Pending -> "排队中…" to scheme.onSurfaceVariant
-                SiteSearchStatus.Running -> "请求中…" to scheme.onSurfaceVariant
-                is SiteSearchStatus.Success -> "${st.count} · ${st.latencyMs}ms" to scheme.delayColor(st.latencyMs)
-                is SiteSearchStatus.ChallengeRequired -> "过盾 · ${st.latencyMs}ms" to scheme.warning
-                is SiteSearchStatus.Failed -> "${st.reason} · ${st.latencyMs}ms" to scheme.error
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = siteState.site.name,
+                    style = PrismTypography.bodyMedium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val (statusText, statusColor) = when (val st = siteState.status) {
+                    SiteSearchStatus.Pending -> "排队中…" to scheme.onSurfaceVariant
+                    SiteSearchStatus.Running -> "请求中…" to scheme.primary
+                    is SiteSearchStatus.Success -> "${st.count} 条 · ${st.latencyMs}ms" to scheme.delayColor(st.latencyMs)
+                    is SiteSearchStatus.ChallengeRequired -> "过盾 · ${st.latencyMs}ms" to scheme.warning
+                    is SiteSearchStatus.Failed -> "${st.reason} · ${st.latencyMs}ms" to scheme.error
+                }
+                Text(
+                    text = statusText,
+                    style = PrismTypography.tabularFootnote,
+                    color = statusColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = statusText,
-                style = PrismTypography.tabularFootnote,
-                color = statusColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
 
         Row(
@@ -327,21 +402,27 @@ internal fun BookmarksBottomSheet(
                     title = "暂无收藏",
                 )
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp),
+                PrismCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = PrismShape.listGroup,
                 ) {
-                    items(bookmarks, key = { it.dedupKey }) { bookmark ->
-                        BookmarkItemCard(
-                            bookmark = bookmark,
-                            isResolving = resolvingDedupKey == bookmark.dedupKey,
-                            onCopyClick = { onCopyBookmark(bookmark) },
-                            onDownloadClick = { onDownloadBookmark(bookmark) },
-                            onRemoveClick = { onRemoveBookmark(bookmark.dedupKey) },
-                        )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp),
+                    ) {
+                        itemsIndexed(bookmarks, key = { _, bm -> bm.dedupKey }) { idx, bookmark ->
+                            if (idx > 0) {
+                                PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                            }
+                            BookmarkGroupedRow(
+                                bookmark = bookmark,
+                                isResolving = resolvingDedupKey == bookmark.dedupKey,
+                                onCopyClick = { onCopyBookmark(bookmark) },
+                                onDownloadClick = { onDownloadBookmark(bookmark) },
+                                onRemoveClick = { onRemoveBookmark(bookmark.dedupKey) },
+                            )
+                        }
                     }
                 }
             }
@@ -351,7 +432,7 @@ internal fun BookmarksBottomSheet(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BookmarkItemCard(
+private fun BookmarkGroupedRow(
     bookmark: BookmarkEntity,
     isResolving: Boolean,
     onCopyClick: () -> Unit,
@@ -359,13 +440,12 @@ private fun BookmarkItemCard(
     onRemoveClick: () -> Unit,
 ) {
     val scheme = PrismTheme.colors
-    PrismCard(shape = PrismShape.lg) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
             Text(
                 text = bookmark.title,
                 style = PrismTypography.calloutMedium,
@@ -445,27 +525,25 @@ private fun BookmarkItemCard(
                         color = scheme.primary,
                     )
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .background(LocalSurfaceLevel.current.next.colorOf(scheme))
                                 .clickable(onClick = onCopyClick),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = CiliIcons.Copy,
                                 contentDescription = "复制",
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(15.dp),
+                                tint = scheme.onSurface.copy(alpha = 0.80f),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .background(LocalSurfaceLevel.current.next.colorOf(scheme))
                                 .clickable(onClick = onDownloadClick),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -473,14 +551,13 @@ private fun BookmarkItemCard(
                                 imageVector = CiliIcons.ExternalLink,
                                 contentDescription = "下载",
                                 tint = scheme.primary,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .background(LocalSurfaceLevel.current.next.colorOf(scheme))
                                 .clickable(onClick = onRemoveClick),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -488,12 +565,11 @@ private fun BookmarkItemCard(
                                 imageVector = CiliIcons.Trash,
                                 contentDescription = "移除",
                                 tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(15.5.dp),
                             )
                         }
                     }
                 }
             }
-        }
     }
 }

@@ -1,10 +1,13 @@
 package com.lanhan.cilicili.ui.sites
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,9 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,16 +38,18 @@ import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismCard
+import com.lanhan.cilicili.ui.prism.PrismDivider
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismPillChip
 import com.lanhan.cilicili.ui.prism.PrismSearchField
 import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismSwitch
 import com.lanhan.cilicili.ui.prism.PrismTypography
+import com.lanhan.cilicili.ui.prism.SurfaceScope
 import com.lanhan.cilicili.ui.theme.PrismTheme
 
 /**
- * Dashboard-style health summary card + capsule search bar + 5-state filter pills.
+ * Apple Battery / Health-inspired node summary card + capsule search bar + 5-state filter pills.
  */
 @Composable
 internal fun SitesOverviewHeader(
@@ -55,24 +63,25 @@ internal fun SitesOverviewHeader(
     onFilterSelect: (SiteFilterTab) -> Unit,
 ) {
     val scheme = PrismTheme.colors
+    val healthPct = if (totalCount > 0) ((healthyCount * 100f) / totalCount).toInt() else 0
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 10.dp),
+            .padding(top = 6.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PrismCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            shape = PrismShape.xl,
-            shadowElevation = 6.dp,
+            shape = PrismShape.xxl,
+            shadowElevation = 10.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
@@ -86,42 +95,71 @@ internal fun SitesOverviewHeader(
                     ) {
                         Text(
                             text = healthyCount.toString(),
-                            style = PrismTypography.largeTitle.copy(fontFeatureSettings = "tnum"),
+                            style = PrismTypography.tabularHero,
                             color = scheme.onSurface,
                         )
-                        Text(
-                            text = "/ $totalCount · 启用 $enabledCount",
-                            style = PrismTypography.tabularSubheadline,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        )
+                        Column(modifier = Modifier.padding(bottom = 5.dp)) {
+                            Text(
+                                text = "/ $totalCount · 启用 $enabledCount",
+                                style = PrismTypography.tabularSubheadline,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 5.dp),
-                    ) {
-                        LegendDot(color = scheme.success, count = healthyCount)
-                        LegendDot(color = scheme.warning, count = cfCount)
-                        LegendDot(color = scheme.onSurfaceVariant.copy(alpha = 0.35f), count = otherCount)
+                    if (healthyCount > 0 || cfCount > 0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        ) {
+                            if (healthyCount > 0) {
+                                Text(
+                                    text = "$healthPct%",
+                                    style = PrismTypography.tabularCaption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.success,
+                                )
+                                LegendDot(color = scheme.success, count = healthyCount)
+                            }
+                            if (cfCount > 0) {
+                                LegendDot(color = scheme.warning, count = cfCount)
+                            }
+                            if (otherCount > 0) {
+                                LegendDot(color = scheme.onSurfaceVariant.copy(alpha = 0.32f), count = otherCount)
+                            }
+                        }
                     }
                 }
 
-                // Rounded proportional capsule health bar
+                // Rounded proportional segmented capsule health bar with smooth weight animation
+                val okWeight by animateFloatAsState(
+                    targetValue = healthyCount.toFloat().coerceAtLeast(0.001f),
+                    animationSpec = spring(stiffness = 320f),
+                    label = "healthOkW",
+                )
+                val cfWeight by animateFloatAsState(
+                    targetValue = cfCount.toFloat().coerceAtLeast(0.001f),
+                    animationSpec = spring(stiffness = 320f),
+                    label = "healthCfW",
+                )
+                val otherWeight by animateFloatAsState(
+                    targetValue = otherCount.coerceAtLeast(if (totalCount == 0) 1 else 0).toFloat().coerceAtLeast(0.001f),
+                    animationSpec = spring(stiffness = 320f),
+                    label = "healthOtherW",
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(8.dp)
+                        .height(10.dp)
                         .clip(PrismShape.full)
                         .background(scheme.surfaceContainerHighest),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                 ) {
                     if (healthyCount > 0) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .weight(healthyCount.toFloat())
+                                .weight(okWeight)
                                 .clip(PrismShape.full)
                                 .background(scheme.success),
                         )
@@ -130,7 +168,7 @@ internal fun SitesOverviewHeader(
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .weight(cfCount.toFloat())
+                                .weight(cfWeight)
                                 .clip(PrismShape.full)
                                 .background(scheme.warning),
                         )
@@ -139,9 +177,9 @@ internal fun SitesOverviewHeader(
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .weight(otherCount.coerceAtLeast(1).toFloat())
+                                .weight(otherWeight)
                                 .clip(PrismShape.full)
-                                .background(scheme.onSurfaceVariant.copy(alpha = 0.25f)),
+                                .background(scheme.onSurfaceVariant.copy(alpha = 0.22f)),
                         )
                     }
                 }
@@ -228,7 +266,7 @@ internal fun SitesOverviewHeader(
 
 @Composable
 private fun LegendDot(
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
     count: Int,
 ) {
     Row(
@@ -237,7 +275,7 @@ private fun LegendDot(
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.5.dp)
                 .clip(CircleShape)
                 .background(color),
         )
@@ -250,20 +288,25 @@ private fun LegendDot(
 }
 
 /**
- * Standalone borderless node card (no shadow inside scrolling list for smooth 120 Hz scrolling).
+ * Inset-grouped node row inside the continuous `26.dp` superellipse list (zero shadow for 120 Hz).
  */
 @Composable
 internal fun NodeStatusCard(
     rule: SiteRule,
+    positionShape: Shape,
+    showTopDivider: Boolean,
     onToggle: (Boolean) -> Unit,
     onClick: () -> Unit,
     onVerifyCf: () -> Unit,
 ) {
     val scheme = PrismTheme.colors
+    val cardLevel = LocalSurfaceLevel.current.next
+    val cardBg = cardLevel.colorOf(scheme)
+    val showHalo = rule.healthStatus == SiteHealthStatus.OK || rule.healthStatus == SiteHealthStatus.CF_CHALLENGE
     val statusColor = when (rule.healthStatus) {
         SiteHealthStatus.OK -> scheme.delayColor(rule.lastLatencyMs)
         SiteHealthStatus.CF_CHALLENGE -> scheme.warning
-        SiteHealthStatus.UNKNOWN -> scheme.onSurfaceVariant.copy(alpha = 0.45f)
+        SiteHealthStatus.UNKNOWN -> scheme.onSurfaceVariant.copy(alpha = 0.36f)
         else -> scheme.error
     }
     val statusTextColor = when (rule.healthStatus) {
@@ -273,112 +316,125 @@ internal fun NodeStatusCard(
         else -> scheme.error
     }
 
-    PrismCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = PrismShape.lg,
-        onClick = onClick,
+            .padding(horizontal = 16.dp)
+            .clip(positionShape)
+            .background(cardBg),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 13.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        SurfaceScope(level = cardLevel) {
+            if (showTopDivider) {
+                PrismDivider(insetStart = 44.dp, insetEnd = 16.dp)
+            }
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .fillMaxWidth()
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(statusColor),
-                )
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    // Luminous soft-halo status beacon
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(if (showHalo) statusColor.copy(alpha = 0.18f) else Color.Transparent),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = rule.name,
-                            style = PrismTypography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (rule.enabled) scheme.onSurface else scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(statusColor),
                         )
-                        if (rule.sourceType != SiteSourceType.HTML) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(PrismShape.xs)
-                                    .background(LocalSurfaceLevel.current.next.colorOf(scheme))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                            ) {
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = rule.name,
+                                style = PrismTypography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (rule.enabled) scheme.onSurface else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val typeSuffix = when (rule.sourceType) {
+                                SiteSourceType.HTML -> null
+                                SiteSourceType.JSON_API -> if (rule.name.contains("API", ignoreCase = true)) null else "JSON"
+                                SiteSourceType.RSS -> if (rule.name.contains("RSS", ignoreCase = true)) null else "RSS"
+                                SiteSourceType.PROWLARR -> if (rule.name.contains("Prowlarr", ignoreCase = true)) null else "Prowlarr"
+                                SiteSourceType.TORZNAB -> if (rule.name.contains("Torznab", ignoreCase = true)) null else "Torznab"
+                            }
+                            if (typeSuffix != null) {
                                 Text(
-                                    text = rule.sourceType.name,
+                                    text = "· $typeSuffix",
                                     style = PrismTypography.caption2,
-                                    color = scheme.onSurfaceVariant,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
-                    }
 
-                    Text(
-                        text = rule.host.ifBlank { rule.searchUrl },
-                        style = PrismTypography.footnote,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                        Text(
+                            text = rule.host.ifBlank { rule.searchUrl },
+                            style = PrismTypography.footnote,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
 
-                    val statusLine = buildString {
-                        append(rule.healthStatus.label)
-                        if (rule.lastLatencyMs != null && rule.healthStatus != SiteHealthStatus.UNKNOWN) {
-                            append(" · ${rule.lastLatencyMs}ms")
+                        val statusLine = buildString {
+                            append(rule.healthStatus.label)
+                            if (rule.lastLatencyMs != null && rule.healthStatus != SiteHealthStatus.UNKNOWN) {
+                                append(" · ${rule.lastLatencyMs}ms")
+                            }
                         }
+                        Text(
+                            text = statusLine,
+                            style = PrismTypography.tabularFootnote.copy(
+                                fontWeight = if (showHalo) FontWeight.Medium else FontWeight.Normal,
+                            ),
+                            color = statusTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        text = statusLine,
-                        style = PrismTypography.tabularFootnote.copy(
-                            fontWeight = if (rule.healthStatus == SiteHealthStatus.OK || rule.healthStatus == SiteHealthStatus.CF_CHALLENGE) {
-                                FontWeight.Medium
-                            } else {
-                                FontWeight.Normal
-                            },
-                        ),
-                        color = statusTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (rule.healthStatus == SiteHealthStatus.CF_CHALLENGE) {
-                    PrismFilledButton(
-                        text = "过盾",
-                        onClick = onVerifyCf,
-                        containerColor = scheme.statusFills.warning,
-                        contentColor = scheme.statusFills.onWarning,
-                        height = 32.dp,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (rule.healthStatus == SiteHealthStatus.CF_CHALLENGE) {
+                        PrismFilledButton(
+                            text = "过盾",
+                            onClick = onVerifyCf,
+                            containerColor = scheme.statusFills.warning,
+                            contentColor = scheme.statusFills.onWarning,
+                            height = 32.dp,
+                        )
+                    }
+                    PrismSwitch(
+                        checked = rule.enabled,
+                        onCheckedChange = onToggle,
                     )
                 }
-                PrismSwitch(
-                    checked = rule.enabled,
-                    onCheckedChange = onToggle,
-                )
             }
         }
     }

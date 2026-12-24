@@ -50,28 +50,6 @@ data class StatusFills(
     val onError: Color,
 )
 
-enum class GlyphTone {
-    Connection,
-    Data,
-    Settings,
-    System,
-}
-
-@Immutable
-data class GlyphFills(
-    val connection: Pair<Color, Color>,
-    val data: Pair<Color, Color>,
-    val settings: Pair<Color, Color>,
-    val system: Pair<Color, Color>,
-) {
-    fun of(tone: GlyphTone): Pair<Color, Color> = when (tone) {
-        GlyphTone.Connection -> connection
-        GlyphTone.Data -> data
-        GlyphTone.Settings -> settings
-        GlyphTone.System -> system
-    }
-}
-
 /**
  * FlClash / `prism_ui` inspired color scheme.
  * Draws structure with neutral lightness steps and reserves chroma for state and intent.
@@ -106,7 +84,6 @@ data class PrismColorScheme(
     val errorContainer: Color,
     val onErrorContainer: Color,
     val statusFills: StatusFills,
-    val glyphFills: GlyphFills,
     val stealthInk: Color,
     val stealthWash: Color,
     val stealthChipBg: Color,
@@ -341,15 +318,32 @@ private fun okLToTone(l: Double): Double {
 
 internal fun toneOf(color: Color): Double = okLToTone(colorToOkLab(color).l)
 
-private fun withTone(color: Color, targetTone: Double): Color {
+internal fun withTone(color: Color, targetTone: Double): Color {
     val lch = colorToOkLch(color)
     return oklchToColor(toneToOkL(targetTone), lch.c, lch.hDeg)
 }
 
-private fun shiftTone(color: Color, deltaTone: Double): Color {
+internal fun shiftTone(color: Color, deltaTone: Double): Color {
     val lch = colorToOkLch(color)
     val nextTone = (okLToTone(lch.l) + deltaTone).coerceIn(0.0, 100.0)
     return oklchToColor(toneToOkL(nextTone), lch.c, lch.hDeg)
+}
+
+/**
+ * Matches FlClash `prism_ui/lib/liquid_glass.dart` `_darkGlassTint`:
+ * shifts `surfaceContainer` up by 7 tones so smoked dark glass floats cleanly over `#000000`.
+ */
+internal fun darkGlassTint(scheme: PrismColorScheme): Color =
+    shiftTone(scheme.surfaceContainer, 7.0)
+
+/**
+ * Matches FlClash `prism_ui/lib/navigation_dock.dart` `_Lens` resting platter:
+ * takes the accent hue/chroma at tone `4.0` in dark (sinks below the glass bar like iOS 27)
+ * and tone `90.0` in light, at 85% opacity.
+ */
+internal fun dockPlatterColor(scheme: PrismColorScheme): Color {
+    val targetTone = if (scheme.isDark) 4.0 else 90.0
+    return withTone(scheme.primary, targetTone).copy(alpha = 0.85f)
 }
 
 private fun buildVividAccent(seedColor: Color, seedLch: OkLch, isDark: Boolean): Pair<Color, Color> {
@@ -370,71 +364,6 @@ private fun buildVividAccent(seedColor: Color, seedLch: OkLch, isDark: Boolean):
         oklchToColor(toneToOkL(10.0), min(seedLch.c, 0.14), seedLch.hDeg)
     }
     return primary to onPrimary
-}
-
-private fun buildGlyphFills(
-    seedLch: OkLch,
-    style: ColorStyle,
-    isDark: Boolean,
-    primary: Color,
-    onPrimary: Color,
-): GlyphFills {
-    if (style == ColorStyle.MONOCHROME) {
-        val shift = ((okLToTone(seedLch.l) - 50.0) / 10.0).coerceIn(-2.0, 2.0)
-        fun shade(lightTone: Double, darkTone: Double): Pair<Color, Color> {
-            val plate = oklchToColor(
-                l = toneToOkL((if (isDark) darkTone else lightTone) + shift),
-                c = 0.008,
-                hDeg = seedLch.hDeg,
-            )
-            return plate to (if (isDark) Color.Black else Color.White)
-        }
-        return GlyphFills(
-            connection = shade(12.0, 95.0),
-            data = shade(29.0, 82.0),
-            settings = shade(45.0, 69.0),
-            system = shade(58.0, 56.0),
-        )
-    }
-
-    val primaryLch = colorToOkLch(primary)
-    val chroma = if (style == ColorStyle.SOFT) {
-        primaryLch.c.coerceIn(0.08, 0.15)
-    } else {
-        primaryLch.c.coerceIn(0.11, 0.22)
-    }
-    val inkTone = if (style == ColorStyle.SOFT) 20.0 else 10.0
-    val errorHue = 28.0 // OKLCH hue near systemRed
-
-    fun fill(hue: Double, c: Double, l: Double): Pair<Color, Color> {
-        val plate = oklchToColor(l, c, hue)
-        val ink = if (onPrimary == Color.White) Color.White else oklchToColor(toneToOkL(inkTone), c * 0.6, hue)
-        return plate to ink
-    }
-
-    fun rotated(offsetDeg: Double): Pair<Color, Color> {
-        val hue = (seedLch.hDeg + offsetDeg + 360.0) % 360.0
-        val distance = ((hue - errorHue + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
-        val safeHue = if (abs(distance) < 35.0) {
-            (errorHue + (if (offsetDeg >= 0) 45.0 else -45.0) + 360.0) % 360.0
-        } else {
-            hue
-        }
-        return fill(safeHue, chroma, primaryLch.l)
-    }
-
-    val neutralL = if (primaryLch.c < 0.05) {
-        toneToOkL(okLToTone(primaryLch.l) + if (onPrimary == Color.White) -14.0 else 14.0)
-    } else {
-        primaryLch.l
-    }
-
-    return GlyphFills(
-        connection = primary to onPrimary,
-        data = rotated(108.0),
-        settings = rotated(-60.0),
-        system = fill(seedLch.hDeg, min(chroma * 0.25, 0.028), neutralL),
-    )
 }
 
 /**
@@ -559,7 +488,6 @@ fun seededPrismColorScheme(
         errorContainer = errorContainer,
         onErrorContainer = onErrorContainer,
         statusFills = statusFills,
-        glyphFills = buildGlyphFills(seedLch, style, isDark, primary, onPrimary),
         stealthInk = stealthInk,
         stealthWash = stealthWash,
         stealthChipBg = stealthChipBg,

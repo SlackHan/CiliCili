@@ -32,17 +32,39 @@ Adopted from FlClash (`prism_ui`, `.agents/surfaces.md`, `.agents/ios-measuremen
 | `SOFT` | Muted lower-chroma seed | Near-gray |
 | `MONOCHROME` | Ink black / bright white | Pure neutral gray |
 
-## Liquid Glass (`PrismLiquidGlass.kt`)
+## Liquid Glass (`PrismLiquidGlass.kt` + `PrismOverlayHost.kt`)
 
-- Uses a **sibling backdrop capture layer** (`NavHost` wrapped in `liquidGlassBackdropSource`, consumed by sibling `PrismNavigationDock` and floating `SnackbarHost`) to guarantee zero recursive drawing.
-- **API 33+ (Android 13+)**: `RenderEffect.createBlurEffect` + saturation/brightness `ColorMatrix` + AGSL `RuntimeShader` edge refraction & dispersion + optical specular rim.
-- **API 31-32 (Android 12)**: `RenderEffect.createBlurEffect` + `ColorMatrix` + specular rim.
-- **API 26-30 (Android 8-11)**: High-translucency frosted tint + vertical sheen + specular rim.
-- Toggled via Settings → 外观与主题 → 液态玻璃; falls back cleanly to solid `SurfaceLevel.floatingOf` when disabled.
+- **Dual sibling backdrop capture** (zero recursive drawing):
+  - Inner source (`NavHost` via `LocalLiquidGlassBackdrop`) feeds `PrismNavigationDock` and floating `SnackbarHost`.
+  - Outer source (`NavHost + Dock` via `LocalOverlayGlassBackdrop`) records **only while an overlay is mounted** and feeds same-window `PrismOverlayHost` (`Sheet -> Alert -> Menu`).
+  - `CloudflareVerifyDialog` stays in an isolated `Dialog` window because it embeds a sandboxed `WebView`.
+- **Two-part Dock haze & lifted lens droplet:**
+  - Compact centered `274.dp × 62.dp` capsule (`3 × 86.dp + 16.dp`, `21.dp` edge margin) with `normal.y^4` soft blurred top/bottom-only highlight (zero dark-mode outer ring).
+  - Resting platter uses tone `4.0` (dark) / `90.0` (light) at `85%`, crossfading into `PrismLensGlass` drawn directly in `lensRect` coordinates (no `offset`/`size` clamping) with `1.8.dp` base blur + `16.dp` haze (`86%` dark / `82%` light) to prevent jagged Chinese glyph bending along curved edges.
+- **API tiering:**
+  - **API 33+ (Android 13-15)**: `RenderEffect.createBlurEffect` + saturation `ColorMatrix` + AGSL `RuntimeShader` (`uRefractionAmount`, `uDispersion`, `uContrast` softening for dark menus/alerts at `-0.32`).
+  - **API 31-32 (Android 12)**: `RenderEffect.createBlurEffect` + `ColorMatrix` + FlClash rim optics (no sharp unblurred text re-drawn inside the lifted lens).
+  - **API 26-30 (Android 8-11)**: High-opacity frosted tint fallback + directional optical rim.
+- Toggled via Settings -> 外观 -> 液态玻璃; falls back cleanly to solid `SurfaceLevel.floatingOf` when disabled.
+
+## Motion Physics & Overlays (`PrismMotion.kt` + `PrismComponents.kt`)
+
+- **`ContinuousSpring`:** Closed-form analytical damped harmonic oscillator (underdamped / critically damped / overdamped) stepped from a single `withFrameNanos` lockstep loop so velocity survives continuous pointer retargeting without clock resets.
+- **Dock (`DockSprings`):** `Track`, `Press` (`k=311, ζ=0.593`), `Follow` (`k=1024, ζ=0.90`), `Lift` (`250ms`), `Travel` (`400ms, bounce=0.15`), `Jelly` (`k=100, ζ=0.40`, speed stretch / brake squash), `GlowIn`/`GlowOut`, plus `0.1s` fling slot projection.
+- **Switch (`PrismSwitch`):** `51×31.dp` capsule with mid-crossing pill stretch (`sin(π * progress)`), press swell, tap lift hold (`180ms`), and horizontal drag scrubbing.
+- **Anchored Dropdown (`PrismDropdownMenu`):** Same-window `OverlayHost` rendered by `PrismGoo.pairOutline` (direct port of FlClash `goo.dart` polynomial `smoothMin` + adaptive ray-casting) and `PrismGooGlassCanvas` (1:1 root-pixel AGSL blur, `menuShadows` `29.dp` blur / `8.dp` Y-offset / `0.118f`, `LiquidGlassRim.menu` horizontal `side/corner/flat` outer hairline + top/bottom `Plus` highlight). Opens `8.dp` overlapping the anchor via `PopupOpen` (`k=400, ζ=0.754`, `450ms`), `70ms`-delayed `PopupCorners` (`k=324, ζ=0.75`), halved `riseAndFall` dip, API 31+ `RenderEffect` content blur (`4.dp -> 0` + `1.9.dp` impulse), and `anchorIcon` droplet handoff; returns via `PopupDroplet` (`k=165, ζ=0.80`, `500ms`, `8.dp` content blur-out and glyph re-form).
+- **Alert (`PrismAlertDialog`):** Same-window `34.dp` frosted glass card, `AlertEntry` (`235ms` critically damped `1.18 -> 1.0`), fade-only dismiss (`185ms`), elastic press/edge-pull (`4.dp` / `3.dp`), and press fade-to-40% (`50%` dark default) action buttons.
+- **Floating Sheet (`PrismBottomSheet`):** Same-window `8.dp`-inset, `38.dp`-rounded floating card inside `ElevatedSurfaceScope` with `NestedScrollConnection` rubber-band overdrag (`100.dp`, `0.55`) and `0.099s` velocity-projected release.
+- **Top-level tab transitions:** Symmetric `220ms` `easeInOut` crossfade (`PrismMotion.FadeTabDurationMs`).
+
+## Iconography (`CiliIcons.kt` + `PrismGlyphBadge`)
+
+- Cohesive `24×24` SF-Symbols-inspired vector set (`tanh`-lobe rounded gear, chamfered-seam isometric cube, fedora + sunglasses `Incognito`, dual-arrow `Sort`, tapered 3-bar `Filter`, concave 4-point `Sparkle`).
+- **Two-tier settings icons:** `PrismGlyphBadge` renders a bare `21.dp` `onSurface` (`0.90f`) glyph inside a `24.dp` slot directly on the card background — zero extra colored or translucent backing plates (`insetStart = 52.dp` dividers).
 
 ## Corner Scale (`PrismShape.kt`)
 
-`None(0)`, `Xs(4)`, `Sm(8)`, `Md(16)`, `Lg(20)`, `Xl(24)`, `ListGroup(26)`, `Xxl(28)`, `Alert(34)`, `Full(1000)`.
+`None(0)`, `Xs(4)`, `Sm(8)`, `Md(16)`, `Lg(20)`, `Xl(24)`, `ListGroup(26)`, `Xxl(28)`, `Alert(34)`, `Full(1000)` (floating sheet uses `SquircleShape(38.dp, 0.65f)`).
 Dynamic containers use `PrismCorner.fit(shortestSide)` (≤ shortestSide / 3).
 
 ## Typography (`PrismTypography.kt`)
@@ -51,10 +73,10 @@ Clean sans-serif Dynamic Type scale; tabular numerals (`tnum`) for latency, coun
 
 ## Layout Safety & Copy Discipline
 
-- **Less is More:** Omit self-explanatory subtitles, tutorials, and redundant labels. Use clean icon-only controls where icons communicate intent clearly (e.g., stealth toggle, card actions, bookmarks).
-- **High-density search results:** Results render inside a continuous inset-grouped list (`26.dp` outer corners, `14%` inset dividers) with a compact 2-row layout (title + inline metadata + 3 compact action icons); full InfoHash lives in the tap-to-open sheet. Only the top search bar is pinned while the filter strip scrolls away; secondary filter input collapses into a filter icon button by default.
+- **Less is More:** Omit self-explanatory subtitles, redundant capsules/plates, and duplicated labels. Use clean icon-only controls where icons communicate intent clearly (e.g., stealth toggle, card actions, bookmarks).
+- **High-density search results:** Results render inside a continuous inset-grouped list (`26.dp` outer corners, `14%` inset dividers) with a compact 2-row layout (title + `site · size · ↑seeders` inline metadata with date fallback only when seeders are absent + 3 bare action icons with tinted fill reserved for bookmarked state); full InfoHash and date live in the tap-to-open sheet. Only the top search bar is pinned while the filter strip scrolls away; secondary filter input collapses into a filter icon button by default.
 - **Two-level settings:** Keep the root Settings screen to one compact viewport (`外观` / `DNS` / `检索` disclosure rows + `隐私` + `关于`). Sub-pages use horizontal slide transitions and automatically hide the floating bottom dock.
 - **Floating dock clearance:** Every top-level scrollable screen adds `104.dp + navigationBars` bottom padding so the final item scrolls cleanly above the dock.
 - **No layout shift on stealth toggle:** Only surface wash, placeholder/icon `Crossfade`, and compact pill badges transition.
 - **Search scroll anchoring:** Never render `load_more_footer` while results are empty during loading. Pin to index 0 during streaming arrivals until the user manually scrolls down.
-- **Automated guardrail:** `DesignSystemLintTest` enforces zero references to legacy `Instrument*` components.
+- **Automated guardrails:** `DesignSystemLintTest` enforces zero references to legacy `Instrument*` components; `ContinuousSpringTest` verifies oscillator convergence and velocity continuity.

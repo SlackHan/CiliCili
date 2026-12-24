@@ -11,10 +11,10 @@ This file is automatically loaded by coding agents (both local and Remote Agents
 - `app/src/main/java/com/lanhan/cilicili/`
   - `data/` — Room database (`SiteRuleEntity`, `BookmarkEntity`, `SearchHistoryEntity`), DataStore settings, OkHttp & WebView `cf_clearance` session persistence.
   - `domain/` — Multi-protocol parsers (`HTML` XPath/CSS, `JSON_API`, `RSS`/Atom, `PROWLARR`, `TORZNAB`), `SearchOrchestrator`, relevance filtering, `SiteHealthChecker`, `AppUpdateChecker`.
-  - `ui/prism/` — Prism / FlClash design system (`PrismColor`, `PrismSurface`, `PrismShape`, `PrismLiquidGlass`, `PrismTypography`, `PrismComponents`).
+  - `ui/prism/` — Prism / FlClash design system (`PrismColor`, `PrismSurface`, `PrismShape`, `PrismLiquidGlass`, `PrismTypography`, `PrismMotion`, `PrismGoo`, `PrismOverlayHost`, `PrismComponents`).
   - `ui/{search,sites,settings,components}/` — Compose screens, ViewModels, dialogs, Cloudflare verification dialog.
 - `app/src/main/assets/sites_default.json` — Bundled default site rules seeded into Room on first launch.
-- `app/src/test/` — Kotlin JUnit tests (parsers, relevance filter, color engine, repository logic, `DesignSystemLintTest`).
+- `app/src/test/` — Kotlin JUnit tests (parsers, relevance filter, color engine, `ContinuousSpringTest`, repository logic, `DesignSystemLintTest`).
 - `scripts/` — `sync_rules.py` (domain discovery, Prowlarr public Cardigann YAML conversion, live probing), `domain_sources.json`, `test_sync_rules.py`.
 - `rules/` — CI-generated subscription output (`sites_live.json`) and daily probe report (`sync_report.md`).
 - `.agents/design-system.md` — Authoritative UI/UX design specification.
@@ -42,20 +42,22 @@ Notes:
 - `gradlew` may not have the executable bit set on Linux checkouts; invoke via `bash ./gradlew` or ensure `+x`.
 - Target bytecode is JVM 17 (`sourceCompatibility` / `targetCompatibility` / `jvmTarget = 17`).
 
-### Local Emulator Deployment (MuMu `#0`)
+### Local Emulator Deployment (MuMu `#0` & `#2`)
 
-When asked to build, install, or verify on the local MuMu `#0` Android emulator:
+When asked to build, install, or verify on a local MuMu Android emulator:
 
-- Use `adb` from `PATH` (aligned with `sdk.dir` in `local.properties`) and target serial `127.0.0.1:16384`. If `adb devices` does not list it, run `adb connect 127.0.0.1:16384` first.
-- Always pass `-s 127.0.0.1:16384` explicitly to avoid installing to another connected emulator or physical device.
+- Use `adb` from `PATH` (aligned with `sdk.dir` in `local.properties`) and always pass `-s <serial>` explicitly to avoid installing to the wrong emulator or physical device.
+  - **MuMu `#0`** (`127.0.0.1:16384`, Android 12 / API 32): fallback tier verification (`RenderEffect` blur + `ColorMatrix`, no AGSL `RuntimeShader`).
+  - **MuMu `#2`** (`127.0.0.1:16448`, Android 15 / API 35): primary Liquid Glass verification (`RuntimeShader` SDF refraction, dispersion, and `uContrast` softening).
+- If `adb devices` does not list the target serial, run `adb connect <serial>` first.
 - Standard deploy & launch steps (run the Windows build command above first whenever source code changed; skip straight to install/launch if verifying an already-built APK):
   1. **Install Debug APK:**
      ```powershell
-     adb -s 127.0.0.1:16384 install -r app\build\outputs\apk\debug\app-debug.apk
+     adb -s 127.0.0.1:16448 install -r app\build\outputs\apk\debug\app-debug.apk
      ```
   2. **Cold-restart & launch main activity (`com.lanhan.cilicili/.MainActivity`):**
      ```powershell
-     adb -s 127.0.0.1:16384 shell am start -S -n com.lanhan.cilicili/.MainActivity
+     adb -s 127.0.0.1:16448 shell am start -S -n com.lanhan.cilicili/.MainActivity
      ```
 
 ### Debug vs. Release Signing
@@ -70,11 +72,12 @@ When asked to build, install, or verify on the local MuMu `#0` Android emulator:
   - Four-tier borderless surface ladder (`Page → Card → Block → Inset` via `SurfaceScope`); no structural `1.dp` borders.
   - Four seed color styles (`VIVID`, `TINTED`, `SOFT`, `MONOCHROME`) plus optional OLED pure black, and slate-indigo `stealth*` semantic tokens for stealth mode.
   - Use `PrismShape` / `SquircleShape` and spring motion.
-  - Liquid Glass uses sibling backdrop capture (`liquidGlassBackdropSource`) with API 33+ / API 31–32 / API 26–30 graceful degradation.
+  - Liquid Glass uses dual sibling backdrop capture (`NavHost` -> `PrismNavigationDock` / `SnackbarHost`; outer `NavHost + Dock` -> same-window `PrismOverlayHost` active strictly when a `Sheet` / `Alert` / `Menu` is mounted) with API 33+ AGSL refraction/dispersion/`uContrast`, API 31-32 `RenderEffect` blur, and API 26-30 frosted fallback.
+  - Lockstep analytical spring motion (`PrismMotion.kt`, `ContinuousSpring`, `DockSprings`, `OverlaySprings`): preserve velocity across pointer retargeting; `PrismDropdownMenu` morphs bidirectionally out of/back into `prismPopupAnchor`, `PrismAlertDialog` enters `1.18 -> 1.0` and dismisses fade-only with press fade-to-40% buttons, and `PrismBottomSheet` floats (`8.dp` inset, `38.dp` corners) with rubber-band drag release.
   - Top-level scrollable screens must include `104.dp + navigationBars` bottom clearance for the floating dock.
   - **Motion discipline:** Interactive state switches (such as stealth mode toggle) must never cause vertical layout shift; prefer color transitions, `Crossfade`, and compact in-place pill badges.
 - **Icons & launcher icon:**
-  - Use `CiliIcons` lightweight stroked vector icons across business UI, and `PrismGlyphBadge` colorful rounded badges as settings item prefixes.
+  - Use `CiliIcons` cohesive SF-style `24×24` vector icons across business UI, and `PrismGlyphBadge` pure **two-tier inverted** icons (`24.dp` slot, `21.dp` `onSurface` glyph directly on the card surface with zero extra background plate) as settings item prefixes.
   - The launcher icon follows a minimal black / white / orange geometric design; when modifying it, keep `app/src/main/res/values/colors.xml`, `app/src/main/res/values-night/colors.xml`, and `app/src/main/res/drawable/ic_launcher_monochrome.xml` in sync.
 - **Automated guardrail:** Never introduce or reference legacy `Instrument*` symbols; `DesignSystemLintTest` enforces zero occurrences across all `.kt` files.
 

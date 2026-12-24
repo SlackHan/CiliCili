@@ -13,10 +13,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,17 +23,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.ui.components.CiliIcons
 import com.lanhan.cilicili.ui.components.CloudflareVerifyDialog
+import com.lanhan.cilicili.ui.prism.PrismCorner
+import com.lanhan.cilicili.ui.prism.PrismDivider
+import com.lanhan.cilicili.ui.prism.PrismDropdownItem
+import com.lanhan.cilicili.ui.prism.PrismDropdownMenu
 import com.lanhan.cilicili.ui.prism.PrismEmptyState
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismIconButton
+import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTopBar
 import com.lanhan.cilicili.ui.prism.PrismTypography
+import com.lanhan.cilicili.ui.prism.prismPopupAnchor
+import com.lanhan.cilicili.ui.prism.rememberPrismPopupAnchor
 import com.lanhan.cilicili.ui.theme.PrismTheme
 
 @Composable
@@ -98,69 +102,76 @@ fun SitesScreen(
                 )
 
                 Box {
+                    val moreAnchor = rememberPrismPopupAnchor()
                     PrismIconButton(
                         icon = CiliIcons.MoreVert,
                         contentDescription = "更多操作",
                         onClick = { showMoreMenu = true },
                         size = 38.dp,
+                        modifier = Modifier.prismPopupAnchor(moreAnchor),
                     )
-                    DropdownMenu(
+                    PrismDropdownMenu(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false },
+                        anchor = moreAnchor,
+                        alignEnd = true,
+                        anchorIcon = CiliIcons.MoreVert,
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("添加 Prowlarr / Torznab 源", style = PrismTypography.calloutMedium) },
+                        PrismDropdownItem(
+                            text = "添加 Prowlarr / Torznab 源",
+                            leadingIcon = CiliIcons.Plus,
                             onClick = {
                                 showMoreMenu = false
                                 showAddApiDialog = true
                             },
                         )
-                        HorizontalDivider(color = scheme.divider)
-                        DropdownMenuItem(
-                            text = { Text("仅启用可用站点", style = PrismTypography.calloutMedium) },
+                        PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                        PrismDropdownItem(
+                            text = "仅启用可用站点",
+                            leadingIcon = CiliIcons.Check,
                             onClick = {
                                 showMoreMenu = false
                                 viewModel.enableOnlyHealthy()
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text("全部启用", style = PrismTypography.calloutMedium) },
+                        PrismDropdownItem(
+                            text = "全部启用",
+                            leadingIcon = CiliIcons.Nodes,
                             onClick = {
                                 showMoreMenu = false
                                 viewModel.enableAll()
                             },
                         )
-                        HorizontalDivider(color = scheme.divider)
-                        DropdownMenuItem(
-                            text = { Text("导入 JSON 规则", style = PrismTypography.calloutMedium) },
+                        PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                        PrismDropdownItem(
+                            text = "导入 JSON 规则",
+                            leadingIcon = CiliIcons.Download,
                             onClick = {
                                 showMoreMenu = false
                                 showImportJsonDialog = true
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text("远程订阅更新", style = PrismTypography.calloutMedium) },
+                        PrismDropdownItem(
+                            text = "远程订阅更新",
+                            leadingIcon = CiliIcons.Refresh,
                             onClick = {
                                 showMoreMenu = false
                                 showSubscriptionDialog = true
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text("导出 JSON 到剪贴板", style = PrismTypography.calloutMedium) },
+                        PrismDropdownItem(
+                            text = "导出 JSON 到剪贴板",
+                            leadingIcon = CiliIcons.Copy,
                             onClick = {
                                 showMoreMenu = false
                                 viewModel.exportJson()
                             },
                         )
-                        HorizontalDivider(color = scheme.divider)
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "重置为内置规则",
-                                    style = PrismTypography.calloutMedium,
-                                    color = scheme.destructive,
-                                )
-                            },
+                        PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                        PrismDropdownItem(
+                            text = "重置为内置规则",
+                            textColor = scheme.destructive,
+                            leadingIcon = CiliIcons.Trash,
                             onClick = {
                                 showMoreMenu = false
                                 viewModel.resetDefaults()
@@ -183,7 +194,6 @@ fun SitesScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = dockClearance),
         ) {
             item(key = "sites_overview_header") {
@@ -207,9 +217,20 @@ fun SitesScreen(
                     )
                 }
             } else {
-                items(state.filteredRules, key = { it.id }) { rule ->
+                // Continuous 26.dp inset-grouped node list matching Search Results & Settings
+                itemsIndexed(state.filteredRules, key = { _, rule -> rule.id }) { idx, rule ->
+                    val isFirst = idx == 0
+                    val isLast = idx == state.filteredRules.lastIndex
+                    val shape = when {
+                        isFirst && isLast -> PrismShape.listGroup
+                        isFirst -> PrismShape.top(PrismCorner.ListGroup)
+                        isLast -> PrismShape.vertical(top = PrismCorner.None, bottom = PrismCorner.ListGroup)
+                        else -> PrismShape.none
+                    }
                     NodeStatusCard(
                         rule = rule,
+                        positionShape = shape,
+                        showTopDivider = !isFirst,
                         onToggle = { enabled -> viewModel.toggleSite(rule.id, enabled) },
                         onClick = { viewModel.openInspect(rule) },
                         onVerifyCf = { viewModel.openCfVerifyForSite(rule) },

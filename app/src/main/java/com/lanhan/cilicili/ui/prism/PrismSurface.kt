@@ -83,6 +83,26 @@ fun ElevatedSurfaceScope(
 }
 
 /**
+ * Subtle Apple-inspired diffuse shadow modifier (light mode only so dark mode relies purely
+ * on the four-tier surface ladder and stays crisp on OLED).
+ */
+fun Modifier.prismSoftShadow(
+    elevation: Dp,
+    shape: Shape,
+    isDark: Boolean,
+    ambientAlpha: Float = 0.07f,
+    spotAlpha: Float = 0.09f,
+): Modifier {
+    if (elevation <= 0.dp || isDark) return this
+    return this.shadow(
+        elevation = elevation,
+        shape = shape,
+        ambientColor = Color.Black.copy(alpha = ambientAlpha),
+        spotColor = Color.Black.copy(alpha = spotAlpha),
+    )
+}
+
+/**
  * Automatic depth-aware surface card with zero structural borders.
  * Reads [LocalSurfaceLevel], steps to [SurfaceLevel.next], and scopes children to that level.
  */
@@ -101,35 +121,30 @@ fun PrismCard(
     val scheme = PrismTheme.colors
     val nextLevel = LocalSurfaceLevel.current.next
     val bgColor = colorOverride ?: nextLevel.colorOf(scheme)
-    val shadowColor = Color.Black.copy(alpha = if (scheme.isDark) 0.28f else 0.10f)
+    val rippleColor = scheme.onSurface.copy(alpha = if (scheme.isDark) 0.10f else 0.07f)
 
     val clickMod = when {
         onClick != null && onLongClick != null -> Modifier.combinedClickable(
             enabled = enabled,
             interactionSource = remember { MutableInteractionSource() },
-            indication = ripple(color = scheme.onSurface.copy(alpha = 0.14f)),
+            indication = ripple(color = rippleColor),
             onClick = onClick,
             onLongClick = onLongClick,
         )
         onClick != null -> Modifier.clickable(
             enabled = enabled,
             interactionSource = remember { MutableInteractionSource() },
-            indication = ripple(color = scheme.onSurface.copy(alpha = 0.14f)),
+            indication = ripple(color = rippleColor),
             onClick = onClick,
         )
         else -> Modifier
     }
 
-    val shadowMod = if (shadowElevation > 0.dp && !scheme.isDark) {
-        Modifier.shadow(
-            elevation = shadowElevation,
-            shape = shape,
-            ambientColor = shadowColor,
-            spotColor = shadowColor,
-        )
-    } else {
-        Modifier
-    }
+    val shadowMod = Modifier.prismSoftShadow(
+        elevation = shadowElevation,
+        shape = shape,
+        isDark = scheme.isDark,
+    )
 
     Box(
         modifier = modifier

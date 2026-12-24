@@ -4,8 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,10 +19,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,7 +55,6 @@ import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.domain.update.ReleaseInfo
 import com.lanhan.cilicili.ui.components.CiliIcons
-import com.lanhan.cilicili.ui.prism.GlyphTone
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PresetSeedColors
 import com.lanhan.cilicili.ui.prism.PrismAlertDialog
@@ -57,6 +62,8 @@ import com.lanhan.cilicili.ui.prism.PrismCard
 import com.lanhan.cilicili.ui.prism.PrismDivider
 import com.lanhan.cilicili.ui.prism.PrismFilledTextField
 import com.lanhan.cilicili.ui.prism.PrismGlyphBadge
+import com.lanhan.cilicili.ui.prism.darkGlassTint
+import com.lanhan.cilicili.ui.prism.dockPlatterColor
 import com.lanhan.cilicili.ui.prism.PrismGroupedSection
 import com.lanhan.cilicili.ui.prism.PrismIconButton
 import com.lanhan.cilicili.ui.prism.PrismListRow
@@ -69,6 +76,7 @@ import com.lanhan.cilicili.ui.prism.PrismSwitch
 import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTopBar
 import com.lanhan.cilicili.ui.prism.PrismTypography
+import com.lanhan.cilicili.ui.prism.SurfaceLevel
 import com.lanhan.cilicili.ui.prism.parseHexColor
 import com.lanhan.cilicili.ui.prism.toHexRgbString
 import com.lanhan.cilicili.ui.theme.PrismTheme
@@ -128,38 +136,47 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = 6.dp, bottom = dockClearance),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+                .padding(top = 4.dp, bottom = dockClearance),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Section 1: Two-level sub-page entries
             PrismGroupedSection {
                 PrismListRow(
                     title = "外观",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Palette, tone = GlyphTone.Settings) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Palette) },
                     trailing = {
-                        DisclosureValue("${settings.colorStyle.label} · ${settings.themeMode.label}")
+                        DisclosureValue(
+                            value = "${settings.colorStyle.label} · ${settings.themeMode.label}",
+                            accentDotColor = scheme.primary,
+                        )
                     },
                     onClick = onOpenAppearance,
+                    minHeight = 46.dp,
+                    verticalPadding = 9.dp,
                 )
 
-                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
 
                 PrismListRow(
                     title = "DNS",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Globe, tone = GlyphTone.Connection) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Globe) },
                     trailing = { DisclosureValue(dnsShortLabel) },
                     onClick = onOpenDns,
+                    minHeight = 46.dp,
+                    verticalPadding = 9.dp,
                 )
 
-                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
 
                 PrismListRow(
                     title = "检索",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Bolt, tone = GlyphTone.Data) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Bolt) },
                     trailing = {
                         DisclosureValue("${settings.maxConcurrency}并发 · ${settings.timeoutSeconds}s")
                     },
                     onClick = onOpenEngine,
+                    minHeight = 46.dp,
+                    verticalPadding = 9.dp,
                 )
             }
 
@@ -167,7 +184,7 @@ fun SettingsScreen(
             PrismGroupedSection(title = "隐私") {
                 PrismListRow(
                     title = "无痕模式",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Incognito, tone = GlyphTone.Settings) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Incognito) },
                     trailing = {
                         PrismSwitch(
                             checked = settings.incognitoMode,
@@ -175,39 +192,63 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { viewModel.setIncognitoMode(!settings.incognitoMode) },
+                    minHeight = 46.dp,
+                    verticalPadding = 8.dp,
                 )
 
-                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
 
                 PrismListRow(
                     title = "过盾缓存",
-                    subtitle = "${uiState.verifiedCfHostCount} 个",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Key, tone = GlyphTone.Connection) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Key) },
                     trailing = {
-                        PrismTonalButton(
-                            text = "清除",
-                            onClick = viewModel::clearCfSessions,
-                            enabled = uiState.verifiedCfHostCount > 0,
-                            height = 34.dp,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "${uiState.verifiedCfHostCount} 个",
+                                style = PrismTypography.tabularSubheadline,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            PrismTonalButton(
+                                text = "清除",
+                                onClick = viewModel::clearCfSessions,
+                                enabled = uiState.verifiedCfHostCount > 0,
+                                height = 30.dp,
+                            )
+                        }
                     },
+                    minHeight = 46.dp,
+                    verticalPadding = 8.dp,
                 )
 
-                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
 
                 PrismListRow(
                     title = "搜索历史",
-                    subtitle = "${uiState.historyCount} 条",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Trash, tone = GlyphTone.System) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Trash) },
                     trailing = {
-                        PrismTonalButton(
-                            text = "清空",
-                            onClick = viewModel::clearSearchHistory,
-                            enabled = uiState.historyCount > 0,
-                            height = 34.dp,
-                            contentColor = if (uiState.historyCount > 0) scheme.destructive else scheme.onSurfaceVariant,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "${uiState.historyCount} 条",
+                                style = PrismTypography.tabularSubheadline,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            PrismTonalButton(
+                                text = "清空",
+                                onClick = viewModel::clearSearchHistory,
+                                enabled = uiState.historyCount > 0,
+                                height = 30.dp,
+                                contentColor = if (uiState.historyCount > 0) scheme.destructive else scheme.onSurfaceVariant,
+                            )
+                        }
                     },
+                    minHeight = 46.dp,
+                    verticalPadding = 8.dp,
                 )
             }
 
@@ -216,7 +257,7 @@ fun SettingsScreen(
                 PrismListRow(
                     title = "CiliCili v${BuildConfig.VERSION_NAME}",
                     subtitle = "Build ${BuildConfig.VERSION_CODE}",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Info, tone = GlyphTone.Data) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Info) },
                     trailing = {
                         Crossfade(
                             targetState = uiState.isCheckingUpdate,
@@ -233,12 +274,14 @@ fun SettingsScreen(
                                 PrismTonalButton(
                                     text = "检查更新",
                                     onClick = viewModel::checkForUpdate,
-                                    height = 34.dp,
+                                    height = 32.dp,
                                 )
                             }
                         }
                     },
                     onClick = { if (!uiState.isCheckingUpdate) viewModel.checkForUpdate() },
+                    minHeight = 48.dp,
+                    verticalPadding = 9.dp,
                 )
             }
         }
@@ -303,6 +346,11 @@ fun SettingsAppearanceScreen(
                 .padding(top = 8.dp, bottom = 28.dp + bottomInset),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
+            AppearanceLivePreviewCard(
+                liquidGlass = settings.liquidGlass,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
             PrismGroupedSection {
                 Column(
                     modifier = Modifier
@@ -341,7 +389,7 @@ fun SettingsAppearanceScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            PrismGlyphBadge(icon = CiliIcons.Palette, tone = GlyphTone.Connection)
+                            PrismGlyphBadge(icon = CiliIcons.Palette)
                             Text(
                                 text = "主题主色",
                                 style = PrismTypography.bodyMedium,
@@ -364,16 +412,30 @@ fun SettingsAppearanceScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 18.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val isCustom = PresetSeedColors.none { it.argb == settings.seedColorArgb } && !settings.dynamicColor
                         PresetSeedColors.forEach { preset ->
                             val selected = !settings.dynamicColor && settings.seedColorArgb == preset.argb
+                            val swatchScale by animateFloatAsState(
+                                targetValue = if (selected) 1.05f else 1f,
+                                animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
+                                label = "swatchScale",
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
+                                    .scale(swatchScale)
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(2.dp, preset.color.copy(alpha = 0.55f), CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(2.5.dp)
                                     .clip(CircleShape)
                                     .background(preset.color)
                                     .clickable {
@@ -386,8 +448,8 @@ fun SettingsAppearanceScreen(
                             ) {
                                 PrismSelectionBadge(
                                     selected = selected,
-                                    size = 20.dp,
-                                    badgeColor = Color.White.copy(alpha = 0.92f),
+                                    size = 18.dp,
+                                    badgeColor = Color.White.copy(alpha = 0.94f),
                                     checkColor = preset.color,
                                 )
                             }
@@ -395,7 +457,15 @@ fun SettingsAppearanceScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
+                                .then(
+                                    if (isCustom) {
+                                        Modifier.border(2.dp, Color(settings.seedColorArgb).copy(alpha = 0.55f), CircleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(2.5.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (isCustom) Color(settings.seedColorArgb)
@@ -407,8 +477,8 @@ fun SettingsAppearanceScreen(
                             if (isCustom) {
                                 PrismSelectionBadge(
                                     selected = true,
-                                    size = 20.dp,
-                                    badgeColor = Color.White.copy(alpha = 0.92f),
+                                    size = 18.dp,
+                                    badgeColor = Color.White.copy(alpha = 0.94f),
                                     checkColor = Color(settings.seedColorArgb),
                                 )
                             } else {
@@ -416,7 +486,7 @@ fun SettingsAppearanceScreen(
                                     imageVector = CiliIcons.Plus,
                                     contentDescription = "自定义主题色",
                                     tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(17.dp),
                                 )
                             }
                         }
@@ -427,7 +497,7 @@ fun SettingsAppearanceScreen(
             PrismGroupedSection {
                 PrismListRow(
                     title = "液态玻璃",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Sparkle, tone = GlyphTone.Settings) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Sparkle) },
                     trailing = {
                         PrismSwitch(
                             checked = settings.liquidGlass,
@@ -437,11 +507,11 @@ fun SettingsAppearanceScreen(
                     onClick = { viewModel.setLiquidGlass(!settings.liquidGlass) },
                 )
 
-                PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
 
                 PrismListRow(
                     title = "纯黑模式",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Moon, tone = GlyphTone.System) },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Moon) },
                     trailing = {
                         PrismSwitch(
                             checked = settings.pureBlack,
@@ -452,10 +522,10 @@ fun SettingsAppearanceScreen(
                 )
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PrismDivider(insetStart = 58.dp, insetEnd = 16.dp)
+                    PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
                     PrismListRow(
                         title = "壁纸取色",
-                        leading = { PrismGlyphBadge(icon = CiliIcons.Globe, tone = GlyphTone.Data) },
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Globe) },
                         trailing = {
                             PrismSwitch(
                                 checked = settings.dynamicColor,
@@ -591,7 +661,7 @@ fun SettingsEngineScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     PrismSlider(
                         label = "并发数",
@@ -600,6 +670,7 @@ fun SettingsEngineScreen(
                         valueRange = 2..12,
                         onValueChange = viewModel::setMaxConcurrency,
                     )
+                    PrismDivider()
                     PrismSlider(
                         label = "超时",
                         valueText = "${settings.timeoutSeconds}s",
@@ -610,21 +681,196 @@ fun SettingsEngineScreen(
                 }
             }
 
-            PrismGroupedSection(title = "点击行为") {
-                Box(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "点击行为",
+                    style = PrismTypography.sectionHeader,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                PrismSegmentedControl(
+                    options = listOf(
+                        DefaultResultAction.ASK to "询问",
+                        DefaultResultAction.COPY to "复制",
+                        DefaultResultAction.OPEN_DOWNLOADER to "下载",
+                    ),
+                    selected = settings.defaultAction,
+                    onSelect = viewModel::setDefaultAction,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceLivePreviewCard(
+    liquidGlass: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = PrismTheme.colors
+    // Clear contrast against Page background in both light mode and OLED pure black dark mode.
+    val stageColor = if (scheme.isDark) {
+        SurfaceLevel.Card.colorOf(scheme)
+    } else {
+        SurfaceLevel.Inset.colorOf(scheme).copy(alpha = 0.65f)
+    }
+    val miniCardColor = if (scheme.isDark) {
+        SurfaceLevel.Block.colorOf(scheme)
+    } else {
+        SurfaceLevel.Card.colorOf(scheme)
+    }
+    val insetColor = SurfaceLevel.Inset.colorOf(scheme)
+    val miniDockBg = if (liquidGlass) {
+        if (scheme.isDark) darkGlassTint(scheme).copy(alpha = 0.48f) else Color(0x93F4F4F4)
+    } else {
+        SurfaceLevel.floatingOf(scheme).colorOf(scheme)
+    }
+    val miniPlatterBg = if (liquidGlass) {
+        dockPlatterColor(scheme)
+    } else {
+        SurfaceLevel.floatingOf(scheme).next.colorOf(scheme)
+    }
+
+    PrismCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = PrismShape.xxl,
+        colorOverride = stageColor,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 15.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PrismCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = PrismShape.xl,
+                colorOverride = miniCardColor,
+                shadowElevation = 4.dp,
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    PrismSegmentedControl(
-                        options = listOf(
-                            DefaultResultAction.ASK to "询问",
-                            DefaultResultAction.COPY to "复制",
-                            DefaultResultAction.OPEN_DOWNLOADER to "下载",
-                        ),
-                        selected = settings.defaultAction,
-                        onSelect = viewModel::setDefaultAction,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.success),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(92.dp)
+                                    .height(9.dp)
+                                    .clip(PrismShape.full)
+                                    .background(scheme.onSurface.copy(alpha = 0.80f)),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(20.dp)
+                                .width(44.dp)
+                                .clip(PrismShape.full)
+                                .background(scheme.primary),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .width(46.dp)
+                                .height(11.dp)
+                                .clip(PrismShape.full)
+                                .background(scheme.primary.copy(alpha = if (scheme.isDark) 0.22f else 0.14f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(58.dp)
+                                .height(11.dp)
+                                .clip(PrismShape.full)
+                                .background(insetColor),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(11.dp)
+                                .clip(PrismShape.full)
+                                .background(insetColor),
+                        )
+                    }
+                }
+            }
+
+            Box(contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .width(146.dp)
+                        .height(34.dp)
+                        .clip(PrismShape.full)
+                        .background(miniDockBg)
+                        .then(
+                            if (liquidGlass) {
+                                Modifier.border(
+                                    0.65.dp,
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        0.0f to Color.White.copy(alpha = if (scheme.isDark) 0.16f else 0.54f),
+                                        0.24f to Color.Transparent,
+                                        0.76f to Color.Transparent,
+                                        1.0f to Color.White.copy(alpha = if (scheme.isDark) 0.14f else 0.42f),
+                                    ),
+                                    PrismShape.full,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp)
+                            .clip(PrismShape.full)
+                            .background(miniPlatterBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 16.dp, height = 5.dp)
+                                .clip(PrismShape.full)
+                                .background(scheme.primary),
+                        )
+                    }
+                    repeat(2) {
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 12.dp, height = 5.dp)
+                                    .clip(PrismShape.full)
+                                    .background(scheme.onSurfaceVariant.copy(alpha = 0.50f)),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -632,12 +878,23 @@ fun SettingsEngineScreen(
 }
 
 @Composable
-private fun DisclosureValue(value: String) {
+private fun DisclosureValue(
+    value: String,
+    accentDotColor: Color? = null,
+) {
     val scheme = PrismTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (accentDotColor != null) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(accentDotColor),
+            )
+        }
         Text(
             text = value,
             style = PrismTypography.tabularSubheadline,

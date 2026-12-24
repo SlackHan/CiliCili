@@ -9,13 +9,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,9 +43,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SnackbarHostState
@@ -55,6 +57,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +79,8 @@ import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismCard
 import com.lanhan.cilicili.ui.prism.PrismCorner
 import com.lanhan.cilicili.ui.prism.PrismDivider
+import com.lanhan.cilicili.ui.prism.PrismDropdownItem
+import com.lanhan.cilicili.ui.prism.PrismDropdownMenu
 import com.lanhan.cilicili.ui.prism.PrismEmptyState
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismGroupedSection
@@ -87,13 +93,15 @@ import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTopBar
 import com.lanhan.cilicili.ui.prism.PrismTypography
-import com.lanhan.cilicili.ui.prism.SurfaceLevel
+import com.lanhan.cilicili.ui.prism.prismPopupAnchor
+import com.lanhan.cilicili.ui.prism.rememberPrismPopupAnchor
 import com.lanhan.cilicili.ui.theme.PrismTheme
 
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
     snackbarHostState: SnackbarHostState,
+    onOpenSites: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -134,6 +142,7 @@ fun SearchScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = 104.dp + bottomInset
 
+    // Pure calm canvas — zero fake neon/purple nebula orbs (Apple HIG restraint).
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -146,6 +155,7 @@ fun SearchScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        CiliBrandMark(stealth = state.incognitoMode, size = 24.dp)
                         Text(
                             text = "CiliCili",
                             style = PrismTypography.title1,
@@ -160,11 +170,25 @@ fun SearchScreen(
                     } else {
                         "${state.enabledSiteCount}/${state.totalSiteCount}"
                     }
+                    val pillInteraction = remember { MutableInteractionSource() }
+                    val pillPressed by pillInteraction.collectIsPressedAsState()
+                    val pillScale by animateFloatAsState(
+                        targetValue = if (pillPressed) 0.92f else 1f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 560f),
+                        label = "nodePillScale",
+                    )
                     Row(
                         modifier = Modifier
+                            .height(36.dp)
+                            .scale(pillScale)
                             .clip(PrismShape.full)
                             .background(LocalSurfaceLevel.current.next.colorOf(scheme))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .clickable(
+                                interactionSource = pillInteraction,
+                                indication = null,
+                                onClick = onOpenSites,
+                            )
+                            .padding(horizontal = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -174,12 +198,12 @@ fun SearchScreen(
                                 .clip(CircleShape)
                                 .background(
                                     if (state.healthySiteCount > 0) scheme.success
-                                    else scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                    else scheme.onSurfaceVariant.copy(alpha = 0.42f),
                                 ),
                         )
                         Text(
                             text = nodeSummary,
-                            style = PrismTypography.tabularCaption,
+                            style = PrismTypography.tabularCaption.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
                         )
@@ -321,174 +345,211 @@ private fun SearchHomeBody(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = dockClearance),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = dockClearance),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        // Minimal Hero Search Card
+        // Minimal Hero Search Command Stage (zero layout shift on stealth toggle)
         item(key = "home_hero_card") {
-            Column(
+            // Strict iOS 26 separation: content cards remain pure matte borderless surfaces.
+            PrismCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                shape = PrismShape.xxl,
+                colorOverride = cardColor,
+                shadowElevation = 8.dp,
             ) {
-                if (state.signalBars.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val hasQuery = state.query.isNotEmpty()
+                    val submitInteraction = remember { MutableInteractionSource() }
+                    val submitPressed by submitInteraction.collectIsPressedAsState()
+                    val submitScale by animateFloatAsState(
+                        targetValue = if (submitPressed) 0.89f else 1f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 560f),
+                        label = "heroSubmitScale",
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp),
-                        horizontalArrangement = Arrangement.End,
+                            .height(52.dp)
+                            .clip(PrismShape.full)
+                            .background(LocalSurfaceLevel.current.next.colorOf(scheme))
+                            .padding(start = 18.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        NodeSignalBars(bars = state.signalBars)
-                    }
-                }
+                        SearchLeadingGlyph(incognitoMode = stealth)
 
-                // Borderless elevated search command card (zero layout shift on stealth toggle)
-                PrismCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = PrismShape.xl,
-                    colorOverride = cardColor,
-                    shadowElevation = 6.dp,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clip(PrismShape.full)
-                                .background(LocalSurfaceLevel.current.next.colorOf(scheme))
-                                .padding(start = 16.dp, end = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SearchLeadingGlyph(incognitoMode = stealth)
-
-                            BasicTextField(
-                                value = state.query,
-                                onValueChange = onQueryChange,
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                textStyle = PrismTypography.bodyMedium.copy(color = scheme.onSurface),
-                                cursorBrush = SolidColor(scheme.primary),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
-                                decorationBox = { inner ->
-                                    Box(contentAlignment = Alignment.CenterStart) {
-                                        if (state.query.isEmpty()) {
-                                            Crossfade(
-                                                targetState = stealth,
-                                                animationSpec = tween(200),
-                                                label = "homePlaceholder",
-                                            ) { isStealth ->
-                                                Text(
-                                                    text = if (isStealth) "无痕搜索…" else "搜索…",
-                                                    style = PrismTypography.body,
-                                                    color = if (isStealth) {
-                                                        scheme.stealthInk.copy(alpha = 0.78f)
-                                                    } else {
-                                                        scheme.onSurfaceVariant
-                                                    },
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
+                        BasicTextField(
+                            value = state.query,
+                            onValueChange = onQueryChange,
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            textStyle = PrismTypography.bodyMedium.copy(color = scheme.onSurface),
+                            cursorBrush = SolidColor(if (stealth) scheme.stealthInk else scheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (state.query.isEmpty()) {
+                                        Crossfade(
+                                            targetState = stealth,
+                                            animationSpec = tween(200),
+                                            label = "homePlaceholder",
+                                        ) { isStealth ->
+                                            Text(
+                                                text = if (isStealth) "无痕搜索…" else "搜索…",
+                                                style = PrismTypography.body,
+                                                color = if (isStealth) {
+                                                    scheme.stealthInk.copy(alpha = 0.78f)
+                                                } else {
+                                                    scheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
-                                        inner()
                                     }
-                                },
-                            )
-
-                            if (state.query.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(scheme.onSurfaceVariant.copy(alpha = 0.24f))
-                                        .clickable { onQueryChange("") },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = CiliIcons.Close,
-                                        contentDescription = "清除",
-                                        tint = scheme.onSurface,
-                                        modifier = Modifier.size(12.dp),
-                                    )
+                                    inner()
                                 }
-                            }
+                            },
+                        )
 
+                        AnimatedVisibility(
+                            visible = hasQuery,
+                            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.65f, animationSpec = spring(dampingRatio = 0.7f)),
+                            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.65f),
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(22.dp)
                                     .clip(CircleShape)
-                                    .background(scheme.primary)
-                                    .clickable(onClick = onSubmitSearch),
+                                    .background(scheme.onSurfaceVariant.copy(alpha = 0.22f))
+                                    .clickable { onQueryChange("") },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = CiliIcons.Search,
-                                    contentDescription = "搜索",
-                                    tint = scheme.onPrimary,
-                                    modifier = Modifier.size(18.dp),
+                                    imageVector = CiliIcons.Close,
+                                    contentDescription = "清除",
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(11.dp),
                                 )
                             }
                         }
 
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .size(40.dp)
+                                .scale(submitScale)
+                                .clip(CircleShape)
+                                .background(
+                                    if (stealth) scheme.stealthInk else scheme.primary,
+                                )
+                                .clickable(
+                                    interactionSource = submitInteraction,
+                                    indication = null,
+                                    onClick = onSubmitSearch,
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            // Icon-only stealth toggle
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (stealth) scheme.stealthInk
-                                        else LocalSurfaceLevel.current.next.colorOf(scheme),
-                                    )
-                                    .clickable {
+                            Icon(
+                                imageVector = CiliIcons.Search,
+                                contentDescription = "搜索",
+                                tint = if (stealth) {
+                                    if (scheme.isDark) Color(0xFF101322) else Color.White
+                                } else {
+                                    scheme.onPrimary
+                                },
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val stealthInteraction = remember { MutableInteractionSource() }
+                        val stealthPressed by stealthInteraction.collectIsPressedAsState()
+                        val stealthScale by animateFloatAsState(
+                            targetValue = if (stealthPressed) 0.90f else 1f,
+                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 560f),
+                            label = "stealthToggleScale",
+                        )
+                        val stealthBg by animateColorAsState(
+                            targetValue = if (stealth) {
+                                scheme.stealthInk
+                            } else {
+                                LocalSurfaceLevel.current.next.colorOf(scheme)
+                            },
+                            animationSpec = spring(stiffness = 440f),
+                            label = "stealthToggleBg",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .scale(stealthScale)
+                                .clip(CircleShape)
+                                .background(stealthBg)
+                                .clickable(
+                                    interactionSource = stealthInteraction,
+                                    indication = null,
+                                    onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleIncognito()
                                     },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = CiliIcons.Incognito,
-                                    contentDescription = "无痕模式",
-                                    tint = if (stealth) {
-                                        if (scheme.isDark) androidx.compose.ui.graphics.Color(0xFF101322)
-                                        else androidx.compose.ui.graphics.Color.White
-                                    } else {
-                                        scheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = CiliIcons.Incognito,
+                                contentDescription = "无痕模式",
+                                tint = if (stealth) {
+                                    if (scheme.isDark) Color(0xFF101322) else Color.White
+                                } else {
+                                    scheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
 
-                            Box {
-                                PrismPillChip(
-                                    text = state.sortOption.displayLabel(state.sortAscending),
-                                    selected = false,
-                                    onClick = { onToggleSortMenu(true) },
-                                    leadingIcon = CiliIcons.Sort,
-                                    height = 36.dp,
-                                )
-                                SortDropdownMenu(
-                                    expanded = showSortMenu,
-                                    selected = state.sortOption,
-                                    ascending = state.sortAscending,
-                                    onDismiss = { onToggleSortMenu(false) },
-                                    onSelectOrToggle = onSelectOrToggleSort,
-                                )
-                            }
+                        Box {
+                            val sortAnchor = rememberPrismPopupAnchor()
+                            PrismPillChip(
+                                text = state.sortOption.displayLabel(state.sortAscending),
+                                selected = false,
+                                onClick = { onToggleSortMenu(true) },
+                                leadingIcon = CiliIcons.Sort,
+                                height = 36.dp,
+                                modifier = Modifier.prismPopupAnchor(sortAnchor),
+                            )
+                            SortDropdownMenu(
+                                expanded = showSortMenu,
+                                selected = state.sortOption,
+                                ascending = state.sortAscending,
+                                onDismiss = { onToggleSortMenu(false) },
+                                onSelectOrToggle = onSelectOrToggleSort,
+                                anchor = sortAnchor,
+                                alignEnd = false,
+                            )
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        if (state.signalBars.isNotEmpty()) {
+                            NodeSignalBars(
+                                bars = state.signalBars,
+                                modifier = Modifier.padding(end = 4.dp),
+                            )
                         }
                     }
                 }
@@ -508,7 +569,7 @@ private fun SearchHomeBody(
                             StealthModeBadge(visible = stealth)
                             Text(
                                 text = "清空",
-                                style = PrismTypography.footnoteMedium,
+                                style = PrismTypography.footnoteMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.primary,
                                 modifier = Modifier
                                     .clip(PrismShape.full)
@@ -520,17 +581,22 @@ private fun SearchHomeBody(
                 ) {
                     state.history.forEachIndexed { idx, kw ->
                         if (idx > 0) {
-                            PrismDivider(insetStart = 50.dp, insetEnd = 16.dp)
+                            PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
                         }
                         PrismListRow(
                             title = kw,
                             leading = {
-                                Icon(
-                                    imageVector = CiliIcons.History,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                Box(
+                                    modifier = Modifier.size(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = CiliIcons.History,
+                                        contentDescription = null,
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             },
                             trailing = {
                                 Box(
@@ -543,8 +609,8 @@ private fun SearchHomeBody(
                                     Icon(
                                         imageVector = CiliIcons.Close,
                                         contentDescription = "删除",
-                                        tint = scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp),
+                                        tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(14.dp),
                                     )
                                 }
                             },
@@ -628,7 +694,7 @@ private fun SearchResultsBody(
                     icon = CiliIcons.ArrowBack,
                     contentDescription = "返回首页",
                     onClick = onBackHome,
-                    size = 38.dp,
+                    size = 40.dp,
                 )
             },
             title = {
@@ -647,7 +713,7 @@ private fun SearchResultsBody(
                 PrismFilledButton(
                     text = if (state.isSearching) "停止" else "搜索",
                     onClick = { if (state.isSearching) onCancelSearch() else onSubmitSearch() },
-                    height = 38.dp,
+                    height = 40.dp,
                     containerColor = if (state.isSearching) scheme.onSurface else scheme.primary,
                     contentColor = if (state.isSearching) scheme.pageBackground else scheme.onPrimary,
                 )
@@ -662,11 +728,11 @@ private fun SearchResultsBody(
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 2.dp)
-                    .height(3.dp)
+                    .padding(horizontal = 20.dp)
+                    .height(2.dp)
                     .clip(PrismShape.full),
                 color = scheme.primary,
-                trackColor = scheme.surfaceContainerHighest,
+                trackColor = scheme.surfaceContainerHighest.copy(alpha = 0.65f),
             )
         }
 
@@ -699,17 +765,20 @@ private fun SearchResultsBody(
                             selected = false,
                             onClick = onOpenSiteStates,
                             leadingDotColor = if (cfCount > 0) scheme.warning else scheme.success,
-                            height = 32.dp,
+                            pulseDot = state.isSearching,
+                            height = 33.dp,
                         )
 
                         Box {
+                            val resultsSortAnchor = rememberPrismPopupAnchor()
                             val active = state.sortOption != SortOption.RELEVANCE
                             PrismPillChip(
                                 text = state.sortOption.displayLabel(state.sortAscending),
                                 selected = active,
                                 onClick = { onToggleSortMenu(true) },
                                 leadingIcon = CiliIcons.Sort,
-                                height = 32.dp,
+                                height = 33.dp,
+                                modifier = Modifier.prismPopupAnchor(resultsSortAnchor),
                             )
                             SortDropdownMenu(
                                 expanded = showSortMenu,
@@ -717,34 +786,32 @@ private fun SearchResultsBody(
                                 ascending = state.sortAscending,
                                 onDismiss = { onToggleSortMenu(false) },
                                 onSelectOrToggle = onSelectOrToggleSort,
+                                anchor = resultsSortAnchor,
+                                alignEnd = false,
                             )
                         }
 
                         Box {
+                            val sizeAnchor = rememberPrismPopupAnchor()
                             val active = state.minSizeFilter != MinSizeFilter.ALL
                             PrismPillChip(
                                 text = state.minSizeFilter.label,
                                 selected = active,
                                 onClick = { onToggleSizeMenu(true) },
-                                height = 32.dp,
+                                height = 33.dp,
+                                modifier = Modifier.prismPopupAnchor(sizeAnchor),
                             )
-                            DropdownMenu(
+                            PrismDropdownMenu(
                                 expanded = showSizeMenu,
                                 onDismissRequest = { onToggleSizeMenu(false) },
-                                shape = PrismShape.lg,
-                                containerColor = SurfaceLevel.floatingOf(scheme).colorOf(scheme),
-                                shadowElevation = if (scheme.isDark) 8.dp else 6.dp,
+                                anchor = sizeAnchor,
+                                alignEnd = false,
                             ) {
                                 MinSizeFilter.entries.forEach { filter ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = filter.label,
-                                                style = PrismTypography.calloutMedium,
-                                                color = if (filter == state.minSizeFilter) scheme.primary else scheme.onSurface,
-                                            )
-                                        },
-                                        trailingIcon = { PrismSelectionCheck(selected = filter == state.minSizeFilter) },
+                                    PrismDropdownItem(
+                                        text = filter.label,
+                                        selected = filter == state.minSizeFilter,
+                                        trailing = { PrismSelectionCheck(selected = filter == state.minSizeFilter) },
                                         onClick = {
                                             onSelectMinSize(filter)
                                             onToggleSizeMenu(false)
@@ -758,7 +825,7 @@ private fun SearchResultsBody(
                         val filterActive = filterInputExpanded || hasSecondaryFilter
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(33.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (filterActive) scheme.primary
@@ -800,20 +867,9 @@ private fun SearchResultsBody(
             }
 
             if (results.isEmpty() && state.isSearching) {
-                // Avoid rendering load_more_footer while empty so LazyListState never anchors to bottom.
+                // Match final row geometry with silky shimmer skeleton (no load_more_footer while empty).
                 item(key = "results_loading_placeholder") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(220.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            strokeWidth = 2.5.dp,
-                            color = scheme.primary,
-                        )
-                    }
+                    SearchResultsSkeletonGroup(rowCount = 5)
                 }
             } else if (results.isEmpty()) {
                 item(key = "results_empty_state") {
@@ -874,6 +930,10 @@ private fun SearchResultsBody(
                         onCopyClick = { onCopyClick(item) },
                         onDownloadClick = { onDownloadClick(item) },
                         onSiteClick = { siteName -> onToggleSiteFilter(siteName) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = null,
+                        ),
                     )
                 }
 

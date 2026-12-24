@@ -6,7 +6,11 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,19 +24,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismIconButton
+import com.lanhan.cilicili.ui.prism.PrismMotion
+import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTopBar
 import com.lanhan.cilicili.ui.prism.PrismTypography
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Sandboxed on-demand WebView modal for solving Cloudflare / anti-bot JS challenges.
@@ -88,13 +99,38 @@ fun CloudflareVerifyDialog(
         }
     }
 
+    val scope = rememberCoroutineScope()
+    val entryProgress = remember { Animatable(0f) }
+    var closing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        entryProgress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 420f))
+    }
+
+    fun dismissSmoothly() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            entryProgress.animateTo(0f, tween(200, easing = PrismMotion.FadeTabEasing))
+            onDismiss()
+        }
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        onDismissRequest = ::dismissSmoothly,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    val p = entryProgress.value
+                    translationY = (1f - p) * size.height * 0.08f
+                    alpha = p.coerceIn(0f, 1f)
+                }
                 .background(scheme.pageBackground),
         ) {
             PrismTopBar(
@@ -102,8 +138,8 @@ fun CloudflareVerifyDialog(
                     PrismIconButton(
                         icon = CiliIcons.Close,
                         contentDescription = "取消",
-                        onClick = onDismiss,
-                        size = 36.dp,
+                        onClick = ::dismissSmoothly,
+                        size = 38.dp,
                     )
                 },
                 title = {
@@ -128,7 +164,7 @@ fun CloudflareVerifyDialog(
                     PrismFilledButton(
                         text = "完成并重试",
                         onClick = { tryCaptureSession(manual = true) },
-                        height = 36.dp,
+                        height = 38.dp,
                     )
                 },
             )
@@ -137,20 +173,26 @@ fun CloudflareVerifyDialog(
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp),
+                        .height(2.dp),
                     color = scheme.primary,
                     trackColor = scheme.surfaceContainerHighest,
                 )
             }
 
-            Text(
-                text = statusTip,
-                style = PrismTypography.footnote,
-                color = scheme.onSurfaceVariant,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-            )
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(PrismShape.md)
+                    .background(LocalSurfaceLevel.current.next.colorOf(scheme))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = statusTip,
+                    style = PrismTypography.footnote,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
 
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
