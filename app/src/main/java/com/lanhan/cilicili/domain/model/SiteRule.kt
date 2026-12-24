@@ -32,6 +32,8 @@ data class SiteRuleDto(
     val time: String = "",
     val updateTime: String = "",
     @SerialName("sourceType") val sourceType: String = "HTML",
+    val probeKeyword: String = "",
+    val probeUrl: String = "",
     val request: SiteRequestDto,
     val expressionModel: ExpressionModelDto = ExpressionModelDto(),
 )
@@ -90,6 +92,8 @@ data class SiteRule(
     val lastLatencyMs: Long? = null,
     val lastCheckedAt: Long? = null,
     val lastErrorMessage: String? = null,
+    val probeKeyword: String = "",
+    val probeUrl: String = "",
 ) {
     val host: String by lazy(LazyThreadSafetyMode.NONE) {
         runCatching {
@@ -108,6 +112,8 @@ data class SiteRule(
         time = time,
         updateTime = updateTime,
         sourceType = sourceType.name,
+        probeKeyword = probeKeyword,
+        probeUrl = probeUrl,
         request = SiteRequestDto(
             method = method,
             mainUrl = mainUrl,
@@ -147,6 +153,8 @@ data class SiteRule(
             sizeExpr = dto.expressionModel.size.trim(),
             urlExpr = dto.expressionModel.url.trim(),
             magnetExpr = dto.expressionModel.magnet.trim(),
+            probeKeyword = dto.probeKeyword.trim(),
+            probeUrl = dto.probeUrl.trim(),
         )
     }
 }

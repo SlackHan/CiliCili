@@ -111,6 +111,17 @@ class FakeSiteRuleStore(initial: List<SiteRule> = emptyList()) : SiteRuleStore {
         _rules.update { list -> list.map { it.copy(enabled = it.healthStatus == SiteHealthStatus.OK) } }
     }
 
+    override suspend fun disableUnavailable() {
+        val unavailable = setOf(
+            SiteHealthStatus.HTTP_ERROR,
+            SiteHealthStatus.NETWORK_ERROR,
+            SiteHealthStatus.PARSE_ERROR,
+        )
+        _rules.update { list ->
+            list.map { if (it.healthStatus in unavailable) it.copy(enabled = false) else it }
+        }
+    }
+
     override suspend fun enableAll() {
         _rules.update { list -> list.map { it.copy(enabled = true) } }
     }
@@ -134,6 +145,7 @@ class FakeSettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
     override suspend fun setPureBlack(enabled: Boolean) = _settings.update { it.copy(pureBlack = enabled) }
     override suspend fun setLiquidGlass(enabled: Boolean) = _settings.update { it.copy(liquidGlass = enabled) }
     override suspend fun setDynamicColor(enabled: Boolean) = _settings.update { it.copy(dynamicColor = enabled) }
+    override suspend fun setProNodeMode(enabled: Boolean) = _settings.update { it.copy(proNodeMode = enabled) }
     override suspend fun setSubscriptionUrl(url: String) = _settings.update { it.copy(subscriptionUrl = url.trim()) }
     override suspend fun setAutoSyncSubscription(enabled: Boolean) = _settings.update { it.copy(autoSyncSubscription = enabled) }
     override suspend fun recordSubscriptionSync(timestampMs: Long, summary: String) = _settings.update {

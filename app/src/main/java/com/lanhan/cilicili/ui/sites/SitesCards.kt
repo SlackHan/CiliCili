@@ -58,11 +58,13 @@ internal fun SitesOverviewHeader(
     enabledCount: Int,
     healthyCount: Int,
     cfCount: Int,
-    otherCount: Int,
+    failedCount: Int,
+    unknownCount: Int,
     onSearchQueryChange: (String) -> Unit,
     onFilterSelect: (SiteFilterTab) -> Unit,
 ) {
     val scheme = PrismTheme.colors
+    val proMode = state.proNodeMode
     val healthPct = if (totalCount > 0) ((healthyCount * 100f) / totalCount).toInt() else 0
 
     Column(
@@ -107,7 +109,7 @@ internal fun SitesOverviewHeader(
                         }
                     }
 
-                    if (healthyCount > 0 || cfCount > 0) {
+                    if (totalCount > 0) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -124,14 +126,17 @@ internal fun SitesOverviewHeader(
                             if (cfCount > 0) {
                                 LegendDot(color = scheme.warning, count = cfCount)
                             }
-                            if (otherCount > 0) {
-                                LegendDot(color = scheme.onSurfaceVariant.copy(alpha = 0.32f), count = otherCount)
+                            if (failedCount > 0) {
+                                LegendDot(color = scheme.error, count = failedCount)
+                            }
+                            if (unknownCount > 0) {
+                                LegendDot(color = scheme.onSurfaceVariant.copy(alpha = 0.32f), count = unknownCount)
                             }
                         }
                     }
                 }
 
-                // Rounded proportional segmented capsule health bar with smooth weight animation
+                // Rounded proportional segmented capsule health bar aligned with 4-state filters
                 val okWeight by animateFloatAsState(
                     targetValue = healthyCount.toFloat().coerceAtLeast(0.001f),
                     animationSpec = spring(stiffness = 320f),
@@ -142,10 +147,15 @@ internal fun SitesOverviewHeader(
                     animationSpec = spring(stiffness = 320f),
                     label = "healthCfW",
                 )
-                val otherWeight by animateFloatAsState(
-                    targetValue = otherCount.coerceAtLeast(if (totalCount == 0) 1 else 0).toFloat().coerceAtLeast(0.001f),
+                val failedWeight by animateFloatAsState(
+                    targetValue = failedCount.toFloat().coerceAtLeast(0.001f),
                     animationSpec = spring(stiffness = 320f),
-                    label = "healthOtherW",
+                    label = "healthFailedW",
+                )
+                val unknownWeight by animateFloatAsState(
+                    targetValue = unknownCount.coerceAtLeast(if (totalCount == 0) 1 else 0).toFloat().coerceAtLeast(0.001f),
+                    animationSpec = spring(stiffness = 320f),
+                    label = "healthUnknownW",
                 )
                 Row(
                     modifier = Modifier
@@ -173,11 +183,20 @@ internal fun SitesOverviewHeader(
                                 .background(scheme.warning),
                         )
                     }
-                    if (otherCount > 0 || totalCount == 0) {
+                    if (failedCount > 0) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .weight(otherWeight)
+                                .weight(failedWeight)
+                                .clip(PrismShape.full)
+                                .background(scheme.error),
+                        )
+                    }
+                    if (unknownCount > 0 || totalCount == 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .weight(unknownWeight)
                                 .clip(PrismShape.full)
                                 .background(scheme.onSurfaceVariant.copy(alpha = 0.22f)),
                         )
@@ -245,17 +264,26 @@ internal fun SitesOverviewHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SiteFilterTab.entries.forEach { tab ->
-                val label = when (tab) {
-                    SiteFilterTab.ALL -> "全部"
-                    SiteFilterTab.ENABLED -> "启用"
-                    SiteFilterTab.HEALTHY -> "可用"
-                    SiteFilterTab.CF_CHALLENGE -> "过盾"
-                    SiteFilterTab.FAILED -> "失效"
-                }
+            val tabs = if (proMode) {
+                listOf(
+                    SiteFilterTab.ALL to "全部",
+                    SiteFilterTab.ENABLED to "启用",
+                    SiteFilterTab.HEALTHY to "可用",
+                    SiteFilterTab.CF_CHALLENGE to "过盾",
+                    SiteFilterTab.FAILED to "失效",
+                )
+            } else {
+                listOf(
+                    SiteFilterTab.ALL to "全部",
+                    SiteFilterTab.HEALTHY to "可用",
+                    SiteFilterTab.CF_CHALLENGE to "需验证",
+                    SiteFilterTab.FAILED to "不可用",
+                )
+            }
+            tabs.forEach { (tab, label) ->
                 PrismPillChip(
                     text = label,
-                    selected = state.activeFilter == tab,
+                    selected = state.effectiveFilter == tab,
                     onClick = { onFilterSelect(tab) },
                     height = 34.dp,
                 )
@@ -293,6 +321,7 @@ private fun LegendDot(
 @Composable
 internal fun NodeStatusCard(
     rule: SiteRule,
+    proMode: Boolean,
     positionShape: Shape,
     showTopDivider: Boolean,
     onToggle: (Boolean) -> Unit,
@@ -303,16 +332,17 @@ internal fun NodeStatusCard(
     val cardLevel = LocalSurfaceLevel.current.next
     val cardBg = cardLevel.colorOf(scheme)
     val showHalo = rule.healthStatus == SiteHealthStatus.OK || rule.healthStatus == SiteHealthStatus.CF_CHALLENGE
+    // Healthy sites always render pure green in both modes; amber is strictly reserved for challenges.
     val statusColor = when (rule.healthStatus) {
-        SiteHealthStatus.OK -> scheme.delayColor(rule.lastLatencyMs)
+        SiteHealthStatus.OK -> scheme.success
         SiteHealthStatus.CF_CHALLENGE -> scheme.warning
-        SiteHealthStatus.UNKNOWN -> scheme.onSurfaceVariant.copy(alpha = 0.36f)
+        SiteHealthStatus.UNKNOWN, SiteHealthStatus.NO_RESULTS -> scheme.onSurfaceVariant.copy(alpha = 0.36f)
         else -> scheme.error
     }
     val statusTextColor = when (rule.healthStatus) {
-        SiteHealthStatus.OK -> scheme.delayColor(rule.lastLatencyMs)
+        SiteHealthStatus.OK -> scheme.success
         SiteHealthStatus.CF_CHALLENGE -> scheme.warning
-        SiteHealthStatus.UNKNOWN -> scheme.onSurfaceVariant
+        SiteHealthStatus.UNKNOWN, SiteHealthStatus.NO_RESULTS -> scheme.onSurfaceVariant
         else -> scheme.error
     }
 
@@ -380,7 +410,7 @@ internal fun NodeStatusCard(
                                 SiteSourceType.PROWLARR -> if (rule.name.contains("Prowlarr", ignoreCase = true)) null else "Prowlarr"
                                 SiteSourceType.TORZNAB -> if (rule.name.contains("Torznab", ignoreCase = true)) null else "Torznab"
                             }
-                            if (typeSuffix != null) {
+                            if (proMode && typeSuffix != null) {
                                 Text(
                                     text = "· $typeSuffix",
                                     style = PrismTypography.caption2,
@@ -391,19 +421,30 @@ internal fun NodeStatusCard(
                             }
                         }
 
-                        Text(
-                            text = rule.host.ifBlank { rule.searchUrl },
-                            style = PrismTypography.footnote,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (proMode) {
+                            Text(
+                                text = rule.host.ifBlank { rule.searchUrl },
+                                style = PrismTypography.footnote,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
 
-                        val statusLine = buildString {
-                            append(rule.healthStatus.label)
-                            if (rule.lastLatencyMs != null && rule.healthStatus != SiteHealthStatus.UNKNOWN) {
-                                append(" · ${rule.lastLatencyMs}ms")
+                        val statusLine = if (proMode) {
+                            buildString {
+                                val err = rule.lastErrorMessage?.trim().orEmpty()
+                                if (rule.healthStatus.isFailed && err.isNotEmpty()) {
+                                    append(err)
+                                } else {
+                                    append(rule.healthStatus.label)
+                                }
+                                if (rule.lastLatencyMs != null && rule.healthStatus != SiteHealthStatus.UNKNOWN) {
+                                    append(" · ${rule.lastLatencyMs}ms")
+                                }
                             }
+                        } else {
+                            rule.healthStatus.displayLabel(proMode = false)
                         }
                         Text(
                             text = statusLine,
@@ -423,7 +464,7 @@ internal fun NodeStatusCard(
                 ) {
                     if (rule.healthStatus == SiteHealthStatus.CF_CHALLENGE) {
                         PrismFilledButton(
-                            text = "过盾",
+                            text = if (proMode) "过盾" else "验证",
                             onClick = onVerifyCf,
                             containerColor = scheme.statusFills.warning,
                             contentColor = scheme.statusFills.onWarning,

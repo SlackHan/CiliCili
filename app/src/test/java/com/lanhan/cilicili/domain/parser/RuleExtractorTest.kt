@@ -266,4 +266,74 @@ class RuleExtractorTest {
         assertEquals("dafc8c076ca2f3ed376eeae7c76a0d6be2415c45", item.infoHash)
         assertTrue(item.magnetUri!!.startsWith("magnet:?xt=urn:btih:DAFC8C076CA2F3ED376EEAE7C76A0D6BE2415C45"))
     }
+
+    @Test
+    fun `parses bundled tiantian and cilipian rules cleanly via css selectors`() {
+        val candidates = listOf(
+            File("src/main/assets/sites_default.json"),
+            File("app/src/main/assets/sites_default.json"),
+        )
+        val dtos = json.decodeFromString<List<SiteRuleDto>>(candidates.first { it.exists() }.readText())
+        val byId = dtos.associateBy { it.id }
+
+        // Every bundled HTML rule's group expression must compile cleanly on Android's parser engine.
+        dtos.filter { SiteSourceType.fromRaw(it.sourceType) == SiteSourceType.HTML }.forEach { dto ->
+            val rule = SiteRule.fromDto(dto, sortOrder = 0)
+            RuleExtractor.parseSearchPage(rule, "<html><body></body></html>", rule.mainUrl)
+        }
+
+        val ttRule = SiteRule.fromDto(byId.getValue(10032L), sortOrder = 0)
+        val ttHtml = """
+            <html><body>
+              <div class="card border-dashed border-2 mb-2">
+                <div class="card-body">
+                  <h5 class="card-title"><a href="/detail/388fe35c9992ecf77282efa5809627f2732814d6">ubuntu-unity-21.10.iso</a></h5>
+                  <p class="card-text mb-1">文件：<span class="text-success"> 2.95 GB </span> | 类型：<span class="text-success">视频</span></p>
+                  <p class="card-text">更新时间：2021-10-14 ｜ 收录时间：2024-04-15</p>
+                </div>
+              </div>
+            </body></html>
+        """.trimIndent()
+        val ttItems = RuleExtractor.parseSearchPage(ttRule, ttHtml, "https://so.ttbt.top/list.php?key=ubuntu&page=1")
+        assertEquals(1, ttItems.size)
+        assertEquals("388fe35c9992ecf77282efa5809627f2732814d6", ttItems.first().infoHash)
+        assertEquals("2.95 GB", ttItems.first().sizeText)
+        assertTrue(ttItems.first().dateText.contains("2021-10-14"))
+
+        val btappRule = SiteRule.fromDto(byId.getValue(10041L), sortOrder = 0)
+        val btappHtml = """
+            <html><body>
+              <table class="table table-bordered torrent-list">
+                <tbody>
+                  <tr class="default">
+                    <td class="text-center"><i></i></td>
+                    <td colspan="2"><a href="/view.php?id=6f1dbbbda4aa9a32258b4ae13f73fcf628d9f98c">Beginning <em>Ubuntu</em>.pdf</a></td>
+                    <td class="text-center"><a href="/view.php?id=6f1dbbbda4aa9a32258b4ae13f73fcf628d9f98c"></a></td>
+                    <td class="text-center">11.79 MB</td>
+                    <td class="text-center">2021-03-30</td>
+                  </tr>
+                </tbody>
+              </table>
+            </body></html>
+        """.trimIndent()
+        val btappItems = RuleExtractor.parseSearchPage(btappRule, btappHtml, "https://so.btapp.top/so.php?page=1&word=ubuntu")
+        assertEquals(1, btappItems.size)
+        assertEquals("6f1dbbbda4aa9a32258b4ae13f73fcf628d9f98c", btappItems.first().infoHash)
+        assertEquals("11.79 MB", btappItems.first().sizeText)
+        assertEquals("2021-03-30", btappItems.first().dateText)
+        assertTrue(btappItems.first().magnetUri!!.startsWith("magnet:?xt=urn:btih:6f1dbbbda4aa9a32258b4ae13f73fcf628d9f98c"))
+
+        // Malformed group expressions must throw instead of silently returning empty results.
+        val badXpathRule = ttRule.copy(groupExpr = "//div[contains(concat(' ', ")
+        val xpathFailed = runCatching {
+            RuleExtractor.parseSearchPage(badXpathRule, ttHtml, ttRule.mainUrl)
+        }.isFailure
+        assertTrue("Invalid group XPath should surface an error", xpathFailed)
+
+        val badCssRule = ttRule.copy(groupExpr = "css:div.card:has([unclosed")
+        val cssFailed = runCatching {
+            RuleExtractor.parseSearchPage(badCssRule, ttHtml, ttRule.mainUrl)
+        }.isFailure
+        assertTrue("Invalid group CSS selector should surface an error", cssFailed)
+    }
 }

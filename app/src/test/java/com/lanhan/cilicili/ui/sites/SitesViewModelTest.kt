@@ -1,6 +1,7 @@
 package com.lanhan.cilicili.ui.sites
 
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
+import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SiteSourceType
 import com.lanhan.cilicili.domain.port.FetchResult
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
@@ -95,6 +96,108 @@ class SitesViewModelTest {
         assertEquals(SiteSourceType.PROWLARR, added.sourceType)
         assertEquals("http://100.64.0.1:9696", added.mainUrl)
         assertEquals("demo-key", added.headers["X-Api-Key"])
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `simple mode maps statuses, falls back enabled filter, and simplifies test summaries`() = runTest(testDispatcher) {
+        assertEquals("可用", SiteHealthStatus.OK.displayLabel(proMode = false))
+        assertEquals("需验证", SiteHealthStatus.CF_CHALLENGE.displayLabel(proMode = false))
+        assertEquals("未检测", SiteHealthStatus.UNKNOWN.displayLabel(proMode = false))
+        assertEquals("待确认", SiteHealthStatus.NO_RESULTS.displayLabel(proMode = false))
+        assertEquals("不可用", SiteHealthStatus.HTTP_ERROR.displayLabel(proMode = false))
+        assertEquals("不可用", SiteHealthStatus.NETWORK_ERROR.displayLabel(proMode = false))
+        assertEquals("不可用", SiteHealthStatus.PARSE_ERROR.displayLabel(proMode = false))
+
+        assertTrue(SiteHealthStatus.HTTP_ERROR.isFailed)
+        assertTrue(SiteHealthStatus.PARSE_ERROR.isFailed)
+        assertFalse(SiteHealthStatus.NO_RESULTS.isFailed)
+        assertTrue(SiteHealthStatus.NO_RESULTS.isPendingOrUnknown)
+        assertTrue(SiteHealthStatus.UNKNOWN.isPendingOrUnknown)
+        assertFalse(SiteHealthStatus.CF_CHALLENGE.isFailed)
+        assertFalse(SiteHealthStatus.OK.isFailed)
+
+        assertTrue(testSiteRule(id = 20001L, sourceType = SiteSourceType.HTML).isUserCustomOrApiSource())
+        assertTrue(testSiteRule(id = 10050L, sourceType = SiteSourceType.PROWLARR).isUserCustomOrApiSource())
+        assertFalse(testSiteRule(id = 10105L, sourceType = SiteSourceType.JSON_API).isUserCustomOrApiSource())
+
+        assertTrue(testSiteRule(healthStatus = SiteHealthStatus.PARSE_ERROR).canTryManualVerify())
+        assertTrue(
+            testSiteRule(healthStatus = SiteHealthStatus.HTTP_ERROR)
+                .copy(lastErrorMessage = "HTTP 403")
+                .canTryManualVerify(),
+        )
+        assertFalse(
+            testSiteRule(healthStatus = SiteHealthStatus.HTTP_ERROR)
+                .copy(lastErrorMessage = "HTTP 502")
+                .canTryManualVerify(),
+        )
+        assertFalse(testSiteRule(healthStatus = SiteHealthStatus.OK).canTryManualVerify())
+        assertFalse(testSiteRule(healthStatus = SiteHealthStatus.CF_CHALLENGE).canTryManualVerify())
+
+        assertEquals(SiteFilterTab.ALL, effectiveSiteFilter(SiteFilterTab.ENABLED, proMode = false))
+        assertEquals(SiteFilterTab.ENABLED, effectiveSiteFilter(SiteFilterTab.ENABLED, proMode = true))
+
+        val okSimple = formatSingleSiteTestSummary(SiteSearchStatus.Success(3, 1200L), 3, proMode = false)
+        assertEquals("可用 · 找到 3 条", okSimple)
+        val failSimple = formatSingleSiteTestSummary(SiteSearchStatus.Failed("HTTP 502", 800L), 0, proMode = false)
+        assertEquals("暂时不可用", failSimple)
+        val failPro = formatSingleSiteTestSummary(SiteSearchStatus.Failed("HTTP 502", 800L), 0, proMode = true)
+        assertEquals("失败: HTTP 502 (800ms)", failPro)
+
+        val ruleStore = FakeSiteRuleStore(
+            listOf(
+                testSiteRule(id = 1L, name = "Enabled", enabled = true, healthStatus = SiteHealthStatus.OK),
+                testSiteRule(id = 2L, name = "Disabled", enabled = false, healthStatus = SiteHealthStatus.UNKNOWN),
+                testSiteRule(id = 3L, name = "VerticalEmpty", enabled = true, healthStatus = SiteHealthStatus.NO_RESULTS),
+                testSiteRule(id = 4L, name = "Broken", enabled = true, healthStatus = SiteHealthStatus.HTTP_ERROR),
+            ),
+        )
+        val settingsStore = FakeSettingsStore()
+        val siteFetcher = FakeSiteFetcher { _, _ -> FetchResult.HttpFailure(502, "HTTP 502", 850L) }
+        val remoteFetcher = FakeRemoteTextFetcher()
+        val vm = SitesViewModel(
+            siteRuleStore = ruleStore,
+            settingsStore = settingsStore,
+            sessionStore = FakeSessionStore(),
+            searchOrchestrator = SearchOrchestrator(siteFetcher),
+            siteHealthChecker = SiteHealthChecker(siteFetcher, ruleStore),
+            subscriptionSyncUseCase = SubscriptionSyncUseCase(ruleStore, settingsStore, remoteFetcher),
+            computeDispatcher = testDispatcher,
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+
+        settingsStore.setProNodeMode(true)
+        vm.setFilter(SiteFilterTab.ENABLED)
+        advanceUntilIdle()
+        assertEquals(SiteFilterTab.ENABLED, vm.uiState.value.effectiveFilter)
+        assertEquals(listOf("Enabled", "VerticalEmpty", "Broken"), vm.uiState.value.filteredRules.map { it.name })
+
+        // Turning off pro mode drops the hidden ENABLED filter without losing items.
+        settingsStore.setProNodeMode(false)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.proNodeMode)
+        assertEquals(SiteFilterTab.ALL, vm.uiState.value.effectiveFilter)
+        assertEquals(4, vm.uiState.value.filteredRules.size)
+
+        // Closing unavailable sites disables only true failures and preserves NO_RESULTS vertical sites.
+        vm.disableUnavailable()
+        advanceUntilIdle()
+        val afterDisable = ruleStore.allRulesFlow.first().associateBy { it.id }
+        assertTrue(afterDisable.getValue(1L).enabled)
+        assertTrue(afterDisable.getValue(3L).enabled)
+        assertFalse(afterDisable.getValue(4L).enabled)
+
+        // Single-site test in simple mode shows calm copy while persisting raw diagnostics.
+        val enabledRule = ruleStore.allRulesFlow.first().first { it.id == 1L }
+        vm.openInspect(enabledRule)
+        vm.testSingleSite()
+        advanceUntilIdle()
+        assertEquals("暂时不可用", vm.uiState.value.inspectState?.testSummary)
+        assertEquals(
+            "HTTP 502",
+            ruleStore.allRulesFlow.first().first { it.id == 1L }.lastErrorMessage,
+        )
         collectJob.cancel()
     }
 }

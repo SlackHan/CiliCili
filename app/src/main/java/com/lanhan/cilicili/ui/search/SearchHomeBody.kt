@@ -127,7 +127,12 @@ internal fun SearchHomeBody(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        SearchLeadingGlyph(incognitoMode = stealth)
+                        Icon(
+                            imageVector = CiliIcons.Search,
+                            contentDescription = "搜索",
+                            modifier = Modifier.size(18.dp),
+                            tint = if (stealth) scheme.stealthInk.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
+                        )
 
                         BasicTextField(
                             value = state.query,
@@ -305,21 +310,15 @@ internal fun SearchHomeBody(
                 PrismGroupedSection(
                     title = "近期",
                     trailing = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            StealthModeBadge(visible = stealth)
-                            Text(
-                                text = "清空",
-                                style = PrismTypography.footnoteMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.primary,
-                                modifier = Modifier
-                                    .clip(PrismShape.full)
-                                    .clickable(onClick = onClearHistory)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
+                        Text(
+                            text = "清空",
+                            style = PrismTypography.footnoteMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.primary,
+                            modifier = Modifier
+                                .clip(PrismShape.full)
+                                .clickable(onClick = onClearHistory)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
                     },
                 ) {
                     state.history.forEachIndexed { idx, kw ->

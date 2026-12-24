@@ -107,7 +107,6 @@ fun SearchScreen(
                             style = PrismTypography.title1,
                             color = scheme.onSurface,
                         )
-                        StealthModeBadge(visible = state.incognitoMode)
                     }
                 },
                 actions = {

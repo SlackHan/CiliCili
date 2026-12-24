@@ -19,6 +19,26 @@ from .validators import (
 
 FALLBACK_PROBE_KEYWORDS: tuple[str, ...] = ("frieren", "inception")
 
+ANIME_PROBE_HINTS: tuple[str, ...] = (
+    "nyaa", "mikan", "dmhy", "tokyotosho", "tokyo-tosho", "acgrip", "acg.rip", "动漫", "蜜柑", "动画"
+)
+MOVIE_PROBE_HINTS: tuple[str, ...] = ("yts", "影视", "电影")
+SERIES_PROBE_HINTS: tuple[str, ...] = ("eztv", "美剧")
+
+
+def _infer_builtin_probe_keyword(rule: dict[str, Any]) -> str | None:
+    req = rule.get("request") if isinstance(rule.get("request"), dict) else {}
+    raw_url = str(req.get("mainUrl") or req.get("searchUrl") or "")
+    host = urllib.parse.urlparse(raw_url).hostname or ""
+    haystack = f"{rule.get('name', '')} {host}".lower()
+    if any(hint in haystack for hint in ANIME_PROBE_HINTS):
+        return "frieren"
+    if any(hint in haystack for hint in MOVIE_PROBE_HINTS):
+        return "inception"
+    if any(hint in haystack for hint in SERIES_PROBE_HINTS):
+        return "breaking"
+    return None
+
 SITE_FAMILY_DOMAINS: dict[str, tuple[str, ...]] = {
     "family:nyaa": ("nyaa.si", "nyaa.wiki", "nyaa.land", "nyaa.iss.one"),
     "family:dmhy": ("dmhy.org", "dmhy.anoneko.com", "dmhy.b168.net"),
@@ -52,9 +72,10 @@ def _probe_single_request(
     timeout: int,
     http_get: Any = http_get_text,
     parse_html: Any = _parse_html_response,
+    target_url: str | None = None,
 ) -> tuple[bool, bool, int, str]:
     """Returns (ok, retry_with_fallback_keyword, latency_ms, message)."""
-    url = build_probe_url(rule, keyword)
+    url = target_url.strip() if target_url else build_probe_url(rule, keyword)
     if not url.startswith(("http://", "https://")):
         return False, False, 0, "searchUrl 无效"
 
@@ -145,26 +166,50 @@ def probe_and_resolve_rule(
             if m_str.startswith(("http://", "https://")):
                 candidate_rules.append((replace_rule_origin(rule, m_str), m_str))
 
-    keywords_to_try: list[str] = [keyword]
-    for fb in fallback_keywords:
-        if fb and fb not in keywords_to_try:
-            keywords_to_try.append(fb)
-
     last_latency = 0
     last_msg = "未测活"
     best_rule = candidate_rules[0][0]
 
     for cand_rule, switched_origin in candidate_rules:
-        for idx, kw in enumerate(keywords_to_try):
+        targets: list[tuple[str | None, str, str]] = []
+        raw_probe_url = str(cand_rule.get("probeUrl") or "").strip()
+        if raw_probe_url.lower().startswith(("http://", "https://")):
+            targets.append((raw_probe_url, "", " (探针页)"))
+
+        seen_kws: set[str] = set()
+        def _add_kw(raw_kw: str, note: str) -> None:
+            clean = raw_kw.strip()
+            if clean and clean.lower() not in seen_kws:
+                seen_kws.add(clean.lower())
+                targets.append((None, clean, note))
+
+        rule_probe_kw = str(cand_rule.get("probeKeyword") or "").strip()
+        if rule_probe_kw:
+            _add_kw(rule_probe_kw, f" (词:{rule_probe_kw})" if rule_probe_kw.lower() != keyword.lower() else "")
+        else:
+            inferred = _infer_builtin_probe_keyword(cand_rule)
+            if inferred:
+                _add_kw(inferred, f" (词:{inferred})")
+
+        _add_kw(keyword, "")
+        for fb in fallback_keywords:
+            if fb:
+                _add_kw(fb, f" (词:{fb})")
+
+        for direct_url, kw, kw_note in targets:
             ok, can_retry_kw, latency_ms, msg = _probe_single_request(
-                cand_rule, kw, timeout, http_get=http_get, parse_html=parse_html
+                cand_rule,
+                kw,
+                timeout,
+                http_get=http_get,
+                parse_html=parse_html,
+                target_url=direct_url,
             )
             last_latency = latency_ms
             last_msg = msg
             if ok:
-                suffix = f" (词:{kw})" if idx > 0 else ""
                 mirror_note = f" [镜像:{switched_origin}]" if switched_origin else ""
-                return cand_rule, True, latency_ms, f"{msg}{suffix}{mirror_note}"
+                return cand_rule, True, latency_ms, f"{msg}{kw_note}{mirror_note}"
             if not can_retry_kw:
                 break
 

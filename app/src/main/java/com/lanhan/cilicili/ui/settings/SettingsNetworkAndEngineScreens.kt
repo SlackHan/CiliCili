@@ -301,7 +301,7 @@ fun SettingsEngineScreen(
             PrismGroupedSection(title = "磁力增强") {
                 PrismListRow(
                     title = "自动附加公共 Tracker",
-                    subtitle = "仅适用于公开源，私有站 (PT) 请关闭",
+                    subtitle = "公开源适用，私有站 (PT) 请关闭",
                     leading = { PrismGlyphBadge(icon = CiliIcons.Bolt) },
                     trailing = {
                         PrismSwitch(
@@ -310,6 +310,21 @@ fun SettingsEngineScreen(
                         )
                     },
                     onClick = { viewModel.setAppendPublicTrackers(!settings.appendPublicTrackers) },
+                )
+            }
+
+            PrismGroupedSection(title = "节点") {
+                PrismListRow(
+                    title = "节点专业模式",
+                    subtitle = "域名、延迟、协议与规则调试",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Nodes) },
+                    trailing = {
+                        PrismSwitch(
+                            checked = settings.proNodeMode,
+                            onCheckedChange = viewModel::setProNodeMode,
+                        )
+                    },
+                    onClick = { viewModel.setProNodeMode(!settings.proNodeMode) },
                 )
             }
         }

@@ -71,11 +71,13 @@ fun SitesScreen(
         }
     }
 
+    val proMode = state.proNodeMode
     val totalCount = state.allRules.size
     val enabledCount = state.allRules.count { it.enabled }
     val healthyCount = state.allRules.count { it.healthStatus == SiteHealthStatus.OK }
     val cfCount = state.allRules.count { it.healthStatus == SiteHealthStatus.CF_CHALLENGE }
-    val otherCount = (totalCount - healthyCount - cfCount).coerceAtLeast(0)
+    val failedCount = state.allRules.count { it.healthStatus.isFailed }
+    val pendingCount = state.allRules.count { it.healthStatus.isPendingOrUnknown }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = 104.dp + bottomInset
 
@@ -93,12 +95,14 @@ fun SitesScreen(
                 )
             },
             actions = {
-                PrismIconButton(
-                    icon = CiliIcons.Plus,
-                    contentDescription = "添加聚合源",
-                    onClick = { showAddApiDialog = true },
-                    size = 38.dp,
-                )
+                if (proMode) {
+                    PrismIconButton(
+                        icon = CiliIcons.Plus,
+                        contentDescription = "添加聚合源",
+                        onClick = { showAddApiDialog = true },
+                        size = 38.dp,
+                    )
+                }
 
                 Box {
                     val moreAnchor = rememberPrismPopupAnchor()
@@ -116,21 +120,33 @@ fun SitesScreen(
                         alignEnd = true,
                         anchorIcon = CiliIcons.MoreVert,
                     ) {
+                        if (proMode) {
+                            PrismDropdownItem(
+                                text = "添加 Prowlarr / Torznab 源",
+                                leadingIcon = CiliIcons.Plus,
+                                onClick = {
+                                    showMoreMenu = false
+                                    showAddApiDialog = true
+                                },
+                            )
+                            PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                        }
+                        if (proMode) {
+                            PrismDropdownItem(
+                                text = "仅启用可用站点",
+                                leadingIcon = CiliIcons.Check,
+                                onClick = {
+                                    showMoreMenu = false
+                                    viewModel.enableOnlyHealthy()
+                                },
+                            )
+                        }
                         PrismDropdownItem(
-                            text = "添加 Prowlarr / Torznab 源",
-                            leadingIcon = CiliIcons.Plus,
-                            onClick = {
-                                showMoreMenu = false
-                                showAddApiDialog = true
-                            },
-                        )
-                        PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                        PrismDropdownItem(
-                            text = "仅启用可用站点",
+                            text = if (proMode) "关闭不可用站点" else "关闭不可用",
                             leadingIcon = CiliIcons.Check,
                             onClick = {
                                 showMoreMenu = false
-                                viewModel.enableOnlyHealthy()
+                                viewModel.disableUnavailable()
                             },
                         )
                         PrismDropdownItem(
@@ -142,47 +158,62 @@ fun SitesScreen(
                             },
                         )
                         PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                        PrismDropdownItem(
-                            text = "导入 JSON 规则",
-                            leadingIcon = CiliIcons.Download,
-                            onClick = {
-                                showMoreMenu = false
-                                showImportJsonDialog = true
-                            },
-                        )
-                        PrismDropdownItem(
-                            text = "远程订阅更新",
-                            leadingIcon = CiliIcons.Refresh,
-                            onClick = {
-                                showMoreMenu = false
-                                showSubscriptionDialog = true
-                            },
-                        )
-                        PrismDropdownItem(
-                            text = "导出 JSON 到剪贴板",
-                            leadingIcon = CiliIcons.Copy,
-                            onClick = {
-                                showMoreMenu = false
-                                viewModel.exportJson()
-                            },
-                        )
-                        PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                        PrismDropdownItem(
-                            text = "重置为内置规则",
-                            textColor = scheme.destructive,
-                            leadingIcon = CiliIcons.Trash,
-                            onClick = {
-                                showMoreMenu = false
-                                viewModel.resetDefaults()
-                            },
-                        )
+                        if (proMode) {
+                            PrismDropdownItem(
+                                text = "导入 JSON 规则",
+                                leadingIcon = CiliIcons.Download,
+                                onClick = {
+                                    showMoreMenu = false
+                                    showImportJsonDialog = true
+                                },
+                            )
+                            PrismDropdownItem(
+                                text = "远程订阅更新",
+                                leadingIcon = CiliIcons.Refresh,
+                                onClick = {
+                                    showMoreMenu = false
+                                    showSubscriptionDialog = true
+                                },
+                            )
+                            PrismDropdownItem(
+                                text = "导出 JSON 到剪贴板",
+                                leadingIcon = CiliIcons.Copy,
+                                onClick = {
+                                    showMoreMenu = false
+                                    viewModel.exportJson()
+                                },
+                            )
+                            PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                            PrismDropdownItem(
+                                text = "重置为内置规则",
+                                textColor = scheme.destructive,
+                                leadingIcon = CiliIcons.Trash,
+                                onClick = {
+                                    showMoreMenu = false
+                                    viewModel.resetDefaults()
+                                },
+                            )
+                        } else {
+                            PrismDropdownItem(
+                                text = "更新规则",
+                                leadingIcon = CiliIcons.Refresh,
+                                onClick = {
+                                    showMoreMenu = false
+                                    viewModel.importFromUrl(state.subscriptionUrl, replaceAll = false)
+                                },
+                            )
+                        }
                     }
                 }
 
                 PrismFilledButton(
                     text = if (state.isCheckingHealth) "停止" else "测活",
                     onClick = {
-                        if (state.isCheckingHealth) viewModel.cancelHealthCheck() else showHealthDialog = true
+                        when {
+                            state.isCheckingHealth -> viewModel.cancelHealthCheck()
+                            proMode -> showHealthDialog = true
+                            else -> viewModel.runHealthCheck(null)
+                        }
                     },
                     height = 38.dp,
                     containerColor = if (state.isCheckingHealth) scheme.onSurface else scheme.primary,
@@ -202,7 +233,8 @@ fun SitesScreen(
                     enabledCount = enabledCount,
                     healthyCount = healthyCount,
                     cfCount = cfCount,
-                    otherCount = otherCount,
+                    failedCount = failedCount,
+                    unknownCount = pendingCount,
                     onSearchQueryChange = viewModel::setSearchQuery,
                     onFilterSelect = viewModel::setFilter,
                 )
@@ -228,6 +260,7 @@ fun SitesScreen(
                     }
                     NodeStatusCard(
                         rule = rule,
+                        proMode = proMode,
                         positionShape = shape,
                         showTopDivider = !isFirst,
                         onToggle = { enabled -> viewModel.toggleSite(rule.id, enabled) },
@@ -239,7 +272,7 @@ fun SitesScreen(
         }
     }
 
-    if (showHealthDialog) {
+    if (proMode && showHealthDialog) {
         BatchHealthCheckDialog(
             totalCount = totalCount,
             onDismiss = { showHealthDialog = false },
@@ -250,7 +283,7 @@ fun SitesScreen(
         )
     }
 
-    if (showImportJsonDialog) {
+    if (proMode && showImportJsonDialog) {
         ImportJsonRulesDialog(
             onDismiss = { showImportJsonDialog = false },
             onConfirm = { rawText, replaceAll ->
@@ -260,7 +293,7 @@ fun SitesScreen(
         )
     }
 
-    if (showSubscriptionDialog) {
+    if (proMode && showSubscriptionDialog) {
         RemoteSubscriptionDialog(
             subscriptionUrl = state.subscriptionUrl,
             autoSyncSubscription = state.autoSyncSubscription,
@@ -275,7 +308,7 @@ fun SitesScreen(
         )
     }
 
-    if (showAddApiDialog) {
+    if (proMode && showAddApiDialog) {
         AddApiSourceDialog(
             onDismiss = { showAddApiDialog = false },
             onConfirm = { name, type, url, apiKey, indexerId ->
@@ -286,15 +319,28 @@ fun SitesScreen(
     }
 
     state.inspectState?.let { inspect ->
-        SiteInspectSheet(
-            inspectState = inspect,
-            onDismiss = viewModel::dismissInspect,
-            onKeywordChange = viewModel::updateInspectKeyword,
-            onRunTest = viewModel::testSingleSite,
-            onSaveRule = viewModel::saveEditedRule,
-            onDeleteRule = { viewModel.deleteRule(inspect.site.id) },
-            onVerifyCf = { url -> viewModel.openCfVerifyForSite(inspect.site, url) },
-        )
+        val liveSite = state.allRules.firstOrNull { it.id == inspect.site.id } ?: inspect.site
+        val liveInspect = inspect.copy(site = liveSite)
+        if (proMode) {
+            SiteInspectSheet(
+                inspectState = liveInspect,
+                onDismiss = viewModel::dismissInspect,
+                onKeywordChange = viewModel::updateInspectKeyword,
+                onRunTest = viewModel::testSingleSite,
+                onSaveRule = viewModel::saveEditedRule,
+                onDeleteRule = { viewModel.deleteRule(liveSite.id) },
+                onVerifyCf = { url -> viewModel.openCfVerifyForSite(liveSite, url) },
+            )
+        } else {
+            SimpleNodeInspectSheet(
+                inspectState = liveInspect,
+                onDismiss = viewModel::dismissInspect,
+                onToggle = { enabled -> viewModel.toggleSite(liveSite.id, enabled) },
+                onRunTest = viewModel::testSingleSite,
+                onDeleteRule = { viewModel.deleteRule(liveSite.id) },
+                onVerifyCf = { url -> viewModel.openCfVerifyForSite(liveSite, url) },
+            )
+        }
     }
 
     state.cfVerifySite?.let { (site, url) ->

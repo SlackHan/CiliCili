@@ -22,9 +22,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.lanhan.cilicili.domain.subscription.SubscriptionSources
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
+import com.lanhan.cilicili.domain.subscription.SubscriptionSources
 import com.lanhan.cilicili.ui.prism.PrismAlertDialog
 import com.lanhan.cilicili.ui.prism.PrismBottomSheet
 import com.lanhan.cilicili.ui.prism.PrismCard
@@ -46,9 +46,9 @@ import java.util.Locale
 internal fun BatchHealthCheckDialog(
     totalCount: Int,
     onDismiss: () -> Unit,
-    onConfirm: (keyword: String) -> Unit,
+    onConfirm: (keyword: String?) -> Unit,
 ) {
-    var keyword by remember { mutableStateOf("ubuntu") }
+    var keyword by remember { mutableStateOf("") }
 
     PrismAlertDialog(
         onDismissRequest = onDismiss,
@@ -57,11 +57,11 @@ internal fun BatchHealthCheckDialog(
             PrismFilledTextField(
                 value = keyword,
                 onValueChange = { keyword = it },
-                placeholder = "测试关键词",
+                placeholder = "留空则按各站点智能探测",
             )
         },
         confirmText = "开始",
-        onConfirm = { onConfirm(keyword) },
+        onConfirm = { onConfirm(keyword.trim().ifEmpty { null }) },
     )
 }
 
@@ -227,6 +227,7 @@ internal fun SiteInspectSheet(
 ) {
     val site = inspectState.site
     var searchUrl by remember(site.id) { mutableStateOf(site.searchUrl) }
+    var probeKeyword by remember(site.id) { mutableStateOf(site.probeKeyword) }
     var apiKey by remember(site.id) {
         mutableStateOf(
             site.headers.entries.firstOrNull { it.key.equals("X-Api-Key", ignoreCase = true) }?.value.orEmpty(),
@@ -273,6 +274,14 @@ internal fun SiteInspectSheet(
                 )
             }
 
+            val statusColor = site.statusAccentColor(
+                success = scheme.success,
+                warning = scheme.warning,
+                error = scheme.error,
+                neutral = scheme.onSurfaceVariant,
+            )
+            NodeDiagnosticCard(site = site, accentColor = statusColor)
+
             // Single-site live test bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -298,18 +307,30 @@ internal fun SiteInspectSheet(
                 Text(
                     text = summary,
                     style = PrismTypography.tabularFootnote.copy(fontWeight = FontWeight.Medium),
-                    color = scheme.success,
+                    color = statusColor,
                 )
             }
-            inspectState.challengeUrl?.let { url ->
-                PrismFilledButton(
-                    text = "打开 WebView 过盾后重测",
-                    onClick = { onVerifyCf(url) },
-                    containerColor = scheme.statusFills.warning,
-                    contentColor = scheme.statusFills.onWarning,
-                    modifier = Modifier.fillMaxWidth(),
-                    height = 42.dp,
-                )
+            val challengeUrl = inspectState.challengeUrl
+            when {
+                challengeUrl != null -> {
+                    PrismFilledButton(
+                        text = "打开 WebView 过盾后重测",
+                        onClick = { onVerifyCf(challengeUrl) },
+                        containerColor = scheme.statusFills.warning,
+                        contentColor = scheme.statusFills.onWarning,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 42.dp,
+                    )
+                }
+                site.canTryManualVerify() -> {
+                    PrismTonalButton(
+                        text = "尝试网页验证",
+                        onClick = { onVerifyCf(null) },
+                        contentColor = scheme.warning,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 42.dp,
+                    )
+                }
             }
 
             if (inspectState.previewResults.isNotEmpty()) {
@@ -346,6 +367,14 @@ internal fun SiteInspectSheet(
                 value = searchUrl,
                 onValueChange = { searchUrl = it },
                 placeholder = "https://example.com/search?q={k}",
+                textStyle = PrismTypography.codeFootnote,
+            )
+
+            FieldLabel("测活词 (可选)")
+            PrismFilledTextField(
+                value = probeKeyword,
+                onValueChange = { probeKeyword = it },
+                placeholder = "如 frieren / inception / ubuntu",
                 textStyle = PrismTypography.codeFootnote,
             )
 
@@ -389,6 +418,7 @@ internal fun SiteInspectSheet(
                     onSaveRule(
                         site.copy(
                             searchUrl = searchUrl.trim(),
+                            probeKeyword = probeKeyword.trim(),
                             headers = updatedHeaders,
                             groupExpr = groupExpr.trim(),
                             titleExpr = titleExpr.trim(),

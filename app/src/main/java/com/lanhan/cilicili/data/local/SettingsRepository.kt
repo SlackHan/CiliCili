@@ -42,6 +42,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         val PURE_BLACK = booleanPreferencesKey("pure_black")
         val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val PRO_NODE_MODE = booleanPreferencesKey("pro_node_mode")
         val SUBSCRIPTION_URL = stringPreferencesKey("subscription_url")
         val AUTO_SYNC_SUBSCRIPTION = booleanPreferencesKey("auto_sync_subscription")
         val LAST_SUBSCRIPTION_SYNC_AT = longPreferencesKey("last_subscription_sync_at")
@@ -61,7 +62,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
                 ?: DohProvider.SYSTEM,
             proxyConfig = ProxyConfig(mode = proxyMode, host = proxyHost, port = proxyPort),
             maxConcurrency = (prefs[Keys.MAX_CONCURRENCY] ?: 6).coerceIn(2, 12),
-            timeoutSeconds = (prefs[Keys.TIMEOUT_SECONDS] ?: 12).coerceIn(5, 30),
+            timeoutSeconds = (prefs[Keys.TIMEOUT_SECONDS] ?: 10).coerceIn(5, 30),
             incognitoMode = prefs[Keys.INCOGNITO_MODE] ?: false,
             appendPublicTrackers = prefs[Keys.APPEND_PUBLIC_TRACKERS] ?: true,
             defaultAction = prefs[Keys.DEFAULT_ACTION]
@@ -77,6 +78,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
             pureBlack = prefs[Keys.PURE_BLACK] ?: false,
             liquidGlass = prefs[Keys.LIQUID_GLASS] ?: true,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
+            proNodeMode = prefs[Keys.PRO_NODE_MODE] ?: false,
             subscriptionUrl = prefs[Keys.SUBSCRIPTION_URL] ?: DEFAULT_SUBSCRIPTION_URL,
             autoSyncSubscription = prefs[Keys.AUTO_SYNC_SUBSCRIPTION] ?: true,
             subscriptionSyncIntervalHours = 24,
@@ -140,6 +142,10 @@ class SettingsRepository(private val context: Context) : SettingsStore {
 
     override suspend fun setDynamicColor(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    override suspend fun setProNodeMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRO_NODE_MODE] = enabled }
     }
 
     override suspend fun setSubscriptionUrl(url: String) {

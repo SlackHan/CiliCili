@@ -21,6 +21,7 @@ import com.lanhan.cilicili.domain.port.SessionStore
 import com.lanhan.cilicili.domain.port.SettingsStore
 import com.lanhan.cilicili.domain.port.SiteRuleStore
 import com.lanhan.cilicili.domain.search.DetailResolveResult
+import com.lanhan.cilicili.domain.search.PassiveSiteHealthTracker
 import com.lanhan.cilicili.domain.search.ProcessedSearchResults
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
 import com.lanhan.cilicili.domain.search.SearchResultProcessor
@@ -110,6 +111,7 @@ class SearchViewModel(
 
     private var searchJob: Job? = null
     private var batchResolveJob: Job? = null
+    private val passiveHealthTracker = PassiveSiteHealthTracker()
 
     /**
      * Runs deduplication, keyword relevance scoring, secondary filtering, and chronological
@@ -545,6 +547,7 @@ class SearchViewModel(
                 _rawResults.update { it + items }
             }
             updateSiteState(site, status)
+            recordPassiveHealth(site, status)
         }
     }
 
@@ -572,8 +575,19 @@ class SearchViewModel(
 
     private fun handleStreamEvent(event: SearchStreamEvent) {
         when (event) {
-            is SearchStreamEvent.SiteUpdated -> updateSiteState(event.state.site, event.state.status)
+            is SearchStreamEvent.SiteUpdated -> {
+                updateSiteState(event.state.site, event.state.status)
+                recordPassiveHealth(event.state.site, event.state.status)
+            }
             is SearchStreamEvent.ResultsBatch -> _rawResults.update { it + event.items }
+        }
+    }
+
+    private fun recordPassiveHealth(site: SiteRule, status: SiteSearchStatus) {
+        val currentStatus = allRulesFlow.value.firstOrNull { it.id == site.id }?.healthStatus ?: site.healthStatus
+        val update = passiveHealthTracker.evaluate(site.id, currentStatus, status) ?: return
+        viewModelScope.launch {
+            siteRuleStore.updateHealth(site.id, update.status, update.latencyMs, update.message)
         }
     }
 

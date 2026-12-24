@@ -2,13 +2,14 @@ package com.lanhan.cilicili.ui.components
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +23,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -37,13 +37,11 @@ import androidx.compose.ui.window.DialogProperties
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismIconButton
-import com.lanhan.cilicili.ui.prism.PrismMotion
 import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTopBar
 import com.lanhan.cilicili.ui.prism.PrismTypography
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * Sandboxed on-demand WebView modal for solving Cloudflare / anti-bot JS challenges.
@@ -63,6 +61,7 @@ fun CloudflareVerifyDialog(
     }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var loadProgress by remember { mutableIntStateOf(0) }
     var statusTip by remember { mutableStateOf("正在加载验证页，如出现人机校验请点击完成...") }
     var alreadyCaptured by remember { mutableStateOf(false) }
 
@@ -99,38 +98,18 @@ fun CloudflareVerifyDialog(
         }
     }
 
-    val scope = rememberCoroutineScope()
-    val entryProgress = remember { Animatable(0f) }
-    var closing by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        entryProgress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 420f))
-    }
-
-    fun dismissSmoothly() {
-        if (closing) return
-        closing = true
-        scope.launch {
-            entryProgress.animateTo(0f, tween(200, easing = PrismMotion.FadeTabEasing))
-            onDismiss()
-        }
-    }
-
+    // Avoid wrapping a hardware-accelerated WebView inside a Dialog graphicsLayer (alpha/translation),
+    // which triggers blank white compositing on Android 15 / emulator GPUs.
     Dialog(
-        onDismissRequest = ::dismissSmoothly,
+        onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
+            decorFitsSystemWindows = true,
         ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val p = entryProgress.value
-                    translationY = (1f - p) * size.height * 0.08f
-                    alpha = p.coerceIn(0f, 1f)
-                }
                 .background(scheme.pageBackground),
         ) {
             PrismTopBar(
@@ -138,7 +117,7 @@ fun CloudflareVerifyDialog(
                     PrismIconButton(
                         icon = CiliIcons.Close,
                         contentDescription = "取消",
-                        onClick = ::dismissSmoothly,
+                        onClick = onDismiss,
                         size = 38.dp,
                     )
                 },
@@ -169,8 +148,9 @@ fun CloudflareVerifyDialog(
                 },
             )
 
-            if (isLoading) {
+            if (isLoading && loadProgress < 100) {
                 LinearProgressIndicator(
+                    progress = { (loadProgress.coerceIn(0, 100)) / 100f },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp),
@@ -195,10 +175,18 @@ fun CloudflareVerifyDialog(
             }
 
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
                 factory = { ctx ->
                     CookieManager.getInstance().setAcceptCookie(true)
                     WebView(ctx).apply {
+                        // Software layer prevents Chromium GPU texture compositing from blanking the entire Dialog window on some Android 15 / emulator GPUs.
+                        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         settings.apply {
                             javaScriptEnabled = true
@@ -207,6 +195,14 @@ fun CloudflareVerifyDialog(
                             javaScriptCanOpenWindowsAutomatically = false
                             useWideViewPort = true
                             loadWithOverviewMode = true
+                        }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                loadProgress = newProgress
+                                if (newProgress >= 100) {
+                                    isLoading = false
+                                }
+                            }
                         }
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
@@ -227,10 +223,12 @@ fun CloudflareVerifyDialog(
                                 favicon: android.graphics.Bitmap?,
                             ) {
                                 isLoading = true
+                                loadProgress = 5
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
+                                loadProgress = 100
                                 val cookie = CookieManager.getInstance().getCookie(targetUrl).orEmpty()
                                 statusTip = if (cookie.contains("cf_clearance=", ignoreCase = true)) {
                                     "已检测到验证凭证，正在自动提取..."
@@ -238,6 +236,19 @@ fun CloudflareVerifyDialog(
                                     "若页面已正常显示内容，可点击右上角「完成并重试」"
                                 }
                                 tryCaptureSession(manual = false)
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?,
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    isLoading = false
+                                    loadProgress = 100
+                                    val desc = error?.description?.toString().orEmpty().ifBlank { "页面加载失败" }
+                                    statusTip = "加载失败：$desc"
+                                }
                             }
                         }
                         webViewRef = this

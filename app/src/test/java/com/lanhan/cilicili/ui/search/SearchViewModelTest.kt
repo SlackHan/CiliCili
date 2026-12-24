@@ -116,4 +116,51 @@ class SearchViewModelTest {
         assertTrue(vm.uiState.value.bookmarkedKeys.isEmpty())
         collectJob.cancel()
     }
+
+    @Test
+    fun `passive health tracker promotes hits, ignores zero results, and tolerates one blip on healthy sites`() = runTest(testDispatcher) {
+        val ruleStore = FakeSiteRuleStore(
+            listOf(testSiteRule(id = 7L, name = "VerticalAnime", healthStatus = SiteHealthStatus.NO_RESULTS)),
+        )
+        var nextFetch: FetchResult = FetchResult.Success(
+            html = """[{"title":"Frieren Ep01","size":100000000,"info_hash":"3333333333333333333333333333333333333333"}]""",
+            finalUrl = "https://example.org/search?q=frieren",
+            latencyMs = 123L,
+        )
+        val fetcher = FakeSiteFetcher { _, _ -> nextFetch }
+        val vm = SearchViewModel(
+            siteRuleStore = ruleStore,
+            settingsStore = FakeSettingsStore(),
+            bookmarkStore = FakeBookmarkStore(),
+            searchHistoryStore = FakeSearchHistoryStore(),
+            sessionStore = FakeSessionStore(),
+            searchOrchestrator = SearchOrchestrator(fetcher),
+            computeDispatcher = testDispatcher,
+            batchCoalesceMs = 0L,
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+
+        // Hit promotes NO_RESULTS -> OK
+        advanceUntilIdle()
+        vm.submitSearch("frieren")
+        advanceUntilIdle()
+        assertEquals(SiteHealthStatus.OK, ruleStore.allRulesFlow.first().first().healthStatus)
+
+        // Zero hits on an unrelated query keeps OK intact
+        nextFetch = FetchResult.Success("[]", "https://example.org/search?q=random", 55L)
+        vm.submitSearch("random")
+        advanceUntilIdle()
+        assertEquals(SiteHealthStatus.OK, ruleStore.allRulesFlow.first().first().healthStatus)
+
+        // Single transient failure does not flip OK; second consecutive failure does
+        nextFetch = FetchResult.HttpFailure(503, "HTTP 503", 900L)
+        vm.submitSearch("frieren")
+        advanceUntilIdle()
+        assertEquals(SiteHealthStatus.OK, ruleStore.allRulesFlow.first().first().healthStatus)
+
+        vm.submitSearch("frieren")
+        advanceUntilIdle()
+        assertEquals(SiteHealthStatus.HTTP_ERROR, ruleStore.allRulesFlow.first().first().healthStatus)
+        collectJob.cancel()
+    }
 }

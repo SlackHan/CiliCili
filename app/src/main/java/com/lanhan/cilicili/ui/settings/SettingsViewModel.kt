@@ -119,6 +119,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsStore.setDynamicColor(enabled) }
     }
 
+    fun setProNodeMode(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setProNodeMode(enabled) }
+    }
+
     fun clearCfSessions() {
         sessionStore.clearAll()
         viewModelScope.launch { _messages.send("已清除全部站点过盾 Cookie 缓存") }

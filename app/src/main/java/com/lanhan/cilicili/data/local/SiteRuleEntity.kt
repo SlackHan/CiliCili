@@ -37,6 +37,8 @@ data class SiteRuleEntity(
     val lastCheckedAt: Long? = null,
     val lastErrorMessage: String? = null,
     val sourceType: String = SiteSourceType.HTML.name,
+    val probeKeyword: String = "",
+    val probeUrl: String = "",
 ) {
     fun toDomain(json: Json): SiteRule {
         val headers = runCatching {
@@ -69,6 +71,8 @@ data class SiteRuleEntity(
             lastLatencyMs = lastLatencyMs,
             lastCheckedAt = lastCheckedAt,
             lastErrorMessage = lastErrorMessage,
+            probeKeyword = probeKeyword,
+            probeUrl = probeUrl,
         )
     }
 
@@ -96,6 +100,8 @@ data class SiteRuleEntity(
             lastCheckedAt = rule.lastCheckedAt,
             lastErrorMessage = rule.lastErrorMessage,
             sourceType = rule.sourceType.name,
+            probeKeyword = rule.probeKeyword,
+            probeUrl = rule.probeUrl,
         )
     }
 }
@@ -140,6 +146,12 @@ interface SiteRuleDao {
 
     @Query("UPDATE site_rules SET enabled = CASE WHEN healthStatus = 'OK' THEN 1 ELSE 0 END")
     suspend fun enableOnlyHealthy()
+
+    @Query(
+        "UPDATE site_rules SET enabled = 0 " +
+            "WHERE healthStatus IN ('HTTP_ERROR', 'NETWORK_ERROR', 'PARSE_ERROR')",
+    )
+    suspend fun disableUnavailable()
 
     @Query("UPDATE site_rules SET enabled = 1")
     suspend fun enableAll()

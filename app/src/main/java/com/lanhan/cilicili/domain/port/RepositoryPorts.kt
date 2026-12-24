@@ -37,6 +37,7 @@ interface SiteRuleStore {
         errorMessage: String?,
     )
     suspend fun enableOnlyHealthy()
+    suspend fun disableUnavailable()
     suspend fun enableAll()
 }
 
@@ -56,6 +57,7 @@ interface SettingsStore {
     suspend fun setPureBlack(enabled: Boolean)
     suspend fun setLiquidGlass(enabled: Boolean)
     suspend fun setDynamicColor(enabled: Boolean)
+    suspend fun setProNodeMode(enabled: Boolean)
     suspend fun setSubscriptionUrl(url: String)
     suspend fun setAutoSyncSubscription(enabled: Boolean)
     suspend fun recordSubscriptionSync(timestampMs: Long, summary: String)

@@ -61,6 +61,8 @@ data class SitesUiState(
     val allRules: List<SiteRule> = emptyList(),
     val filteredRules: List<SiteRule> = emptyList(),
     val activeFilter: SiteFilterTab = SiteFilterTab.ALL,
+    val effectiveFilter: SiteFilterTab = SiteFilterTab.ALL,
+    val proNodeMode: Boolean = false,
     val searchQuery: String = "",
     val isCheckingHealth: Boolean = false,
     val healthProgress: HealthCheckProgress? = null,
@@ -107,11 +109,14 @@ class SitesViewModel(
         settingsFlow,
         _localState,
     ) { allRules, settings, local ->
-        val filtered = filterRules(allRules, local.activeFilter, local.searchQuery)
+        val effectiveFilter = effectiveSiteFilter(local.activeFilter, settings.proNodeMode)
+        val filtered = filterRules(allRules, effectiveFilter, local.searchQuery)
         SitesUiState(
             allRules = allRules,
             filteredRules = filtered,
             activeFilter = local.activeFilter,
+            effectiveFilter = effectiveFilter,
+            proNodeMode = settings.proNodeMode,
             searchQuery = local.searchQuery,
             isCheckingHealth = local.isCheckingHealth,
             healthProgress = local.healthProgress,
@@ -140,9 +145,10 @@ class SitesViewModel(
         }
     }
 
-    fun runHealthCheck(probeKeyword: String = "ubuntu") {
+    fun runHealthCheck(probeKeyword: String? = null) {
         val rules = allRulesFlow.value
         if (rules.isEmpty()) return
+        val normalizedKeyword = probeKeyword?.trim()?.takeIf { it.isNotEmpty() }
         healthJob?.cancel()
         _localState.update {
             it.copy(
@@ -155,7 +161,7 @@ class SitesViewModel(
             try {
                 siteHealthChecker.checkAll(
                     sites = rules,
-                    probeKeyword = probeKeyword.ifBlank { "ubuntu" },
+                    probeKeyword = normalizedKeyword,
                     maxConcurrency = settingsFlow.value.maxConcurrency,
                 ).collect { progress ->
                     _localState.update { it.copy(healthProgress = progress) }
@@ -174,13 +180,36 @@ class SitesViewModel(
 
     fun enableOnlyHealthy() {
         viewModelScope.launch {
+            val proMode = settingsFlow.value.proNodeMode
             val healthyCount = allRulesFlow.value.count { it.healthStatus == SiteHealthStatus.OK }
             if (healthyCount == 0) {
-                _effects.send(SitesEffect.Message("暂无标记为「可用」的站点，请先运行一键测活"))
+                val msg = if (proMode) {
+                    "暂无标记为「可用」的站点，请先运行一键测活"
+                } else {
+                    "暂无可用节点，请先点击「测活」"
+                }
+                _effects.send(SitesEffect.Message(msg))
                 return@launch
             }
             siteRuleStore.enableOnlyHealthy()
-            _effects.send(SitesEffect.Message("已筛选：仅保留 $healthyCount 个可用站点"))
+            val msg = if (proMode) {
+                "已筛选：仅保留 $healthyCount 个可用站点"
+            } else {
+                "已仅启用 $healthyCount 个可用节点"
+            }
+            _effects.send(SitesEffect.Message(msg))
+        }
+    }
+
+    fun disableUnavailable() {
+        viewModelScope.launch {
+            val unavailableCount = allRulesFlow.value.count { it.enabled && it.healthStatus.isFailed }
+            if (unavailableCount == 0) {
+                _effects.send(SitesEffect.Message("没有已启用的不可用节点"))
+                return@launch
+            }
+            siteRuleStore.disableUnavailable()
+            _effects.send(SitesEffect.Message("已关闭 $unavailableCount 个不可用节点"))
         }
     }
 
@@ -223,13 +252,24 @@ class SitesViewModel(
     fun importFromUrl(url: String, replaceAll: Boolean) {
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) return
+        val proMode = settingsFlow.value.proNodeMode
         viewModelScope.launch {
             subscriptionSyncUseCase.syncManual(cleanUrl, replaceAll)
                 .onSuccess { count ->
-                    _effects.send(SitesEffect.Message("订阅更新成功，共导入 $count 条规则"))
+                    val msg = if (proMode) {
+                        "订阅更新成功，共导入 $count 条规则"
+                    } else {
+                        "已更新规则，共 $count 个节点"
+                    }
+                    _effects.send(SitesEffect.Message(msg))
                 }
                 .onFailure { err ->
-                    _effects.send(SitesEffect.Message("订阅同步失败: ${err.message ?: "网络异常"}"))
+                    val msg = if (proMode) {
+                        "订阅同步失败: ${err.message ?: "网络异常"}"
+                    } else {
+                        "规则更新失败，请检查网络后重试"
+                    }
+                    _effects.send(SitesEffect.Message(msg))
                 }
         }
     }
@@ -301,26 +341,73 @@ class SitesViewModel(
 
     fun testSingleSite() {
         val current = _localState.value.inspectState ?: return
-        val keyword = current.testKeyword.trim().ifEmpty { "ubuntu" }
+        val liveSite = allRulesFlow.value.firstOrNull { it.id == current.site.id } ?: current.site
+        val proMode = settingsFlow.value.proNodeMode
         _localState.update {
             it.copy(
-                inspectState = current.copy(isTesting = true, testSummary = null, challengeUrl = null),
+                inspectState = current.copy(
+                    site = liveSite,
+                    isTesting = true,
+                    testSummary = null,
+                    challengeUrl = null,
+                ),
             )
         }
 
         viewModelScope.launch {
-            val (status, items) = searchOrchestrator.searchSingleSite(current.site, keyword, 1)
-            val summary = when (status) {
-                is SiteSearchStatus.Success -> "成功解析 ${status.count} 条结果 (${status.latencyMs}ms)"
-                is SiteSearchStatus.ChallengeRequired -> "触发反爬验证 (${status.latencyMs}ms)"
-                is SiteSearchStatus.Failed -> "失败: ${status.reason} (${status.latencyMs}ms)"
+            if (!proMode) {
+                val (newHealth, latency, diagnosticMsg) = siteHealthChecker.probeSingleSite(liveSite, probeKeyword = null)
+                siteRuleStore.updateHealth(liveSite.id, newHealth, latency, diagnosticMsg)
+                val simpleSummary = when (newHealth) {
+                    SiteHealthStatus.OK -> "可用"
+                    SiteHealthStatus.CF_CHALLENGE -> "需要验证后使用"
+                    SiteHealthStatus.NO_RESULTS -> "未命中测试词，状态待确认"
+                    SiteHealthStatus.UNKNOWN -> "未检测"
+                    SiteHealthStatus.HTTP_ERROR,
+                    SiteHealthStatus.NETWORK_ERROR,
+                    SiteHealthStatus.PARSE_ERROR,
+                    -> "暂时不可用"
+                }
+                _localState.update { state ->
+                    state.copy(
+                        inspectState = state.inspectState?.copy(
+                            isTesting = false,
+                            testSummary = simpleSummary,
+                            previewResults = emptyList(),
+                            challengeUrl = if (newHealth == SiteHealthStatus.CF_CHALLENGE) {
+                                RuleExtractor.buildSearchUrl(
+                                    liveSite,
+                                    liveSite.probeKeyword.ifBlank { SiteHealthChecker.DEFAULT_PROBE_KEYWORD },
+                                    1,
+                                )
+                            } else {
+                                null
+                            },
+                        ),
+                    )
+                }
+                return@launch
+            }
+
+            val keyword = current.testKeyword.trim().ifEmpty { SiteHealthChecker.DEFAULT_PROBE_KEYWORD }
+            val (status, items) = searchOrchestrator.searchSingleSite(liveSite, keyword, 1)
+            val diagnosticSummary = formatSingleSiteTestSummary(
+                status = status,
+                resultCount = items.size,
+                proMode = true,
+            )
+            // Keep persisted error reasons free of inline latency suffixes since lastLatencyMs is stored separately.
+            val persistedMessage = when (status) {
+                is SiteSearchStatus.Success -> if (items.isNotEmpty()) "命中 ${items.size} 条" else "HTTP 200 但未匹配到有效结构"
+                is SiteSearchStatus.ChallengeRequired -> "触发反爬验证"
+                is SiteSearchStatus.Failed -> status.reason
                 else -> "完成"
             }
             val newHealth = when (status) {
                 is SiteSearchStatus.Success -> if (items.isNotEmpty()) SiteHealthStatus.OK else SiteHealthStatus.NO_RESULTS
                 is SiteSearchStatus.ChallengeRequired -> SiteHealthStatus.CF_CHALLENGE
                 is SiteSearchStatus.Failed -> SiteHealthStatus.NETWORK_ERROR
-                else -> current.site.healthStatus
+                else -> liveSite.healthStatus
             }
             val latency = when (status) {
                 is SiteSearchStatus.Success -> status.latencyMs
@@ -328,12 +415,12 @@ class SitesViewModel(
                 is SiteSearchStatus.Failed -> status.latencyMs
                 else -> null
             }
-            siteRuleStore.updateHealth(current.site.id, newHealth, latency, summary)
+            siteRuleStore.updateHealth(liveSite.id, newHealth, latency, persistedMessage)
             _localState.update { state ->
                 state.copy(
                     inspectState = state.inspectState?.copy(
                         isTesting = false,
-                        testSummary = summary,
+                        testSummary = diagnosticSummary,
                         previewResults = items.take(8),
                         challengeUrl = (status as? SiteSearchStatus.ChallengeRequired)?.challengeUrl,
                     ),
@@ -343,7 +430,8 @@ class SitesViewModel(
     }
 
     fun openCfVerifyForSite(site: SiteRule, urlOverride: String? = null) {
-        val targetUrl = urlOverride ?: RuleExtractor.buildSearchUrl(site, "ubuntu", 1)
+        val probeKw = site.probeKeyword.ifBlank { SiteHealthChecker.DEFAULT_PROBE_KEYWORD }
+        val targetUrl = urlOverride ?: RuleExtractor.buildSearchUrl(site, probeKw, 1)
         _localState.update { it.copy(cfVerifySite = site to targetUrl) }
     }
 
@@ -362,7 +450,12 @@ class SitesViewModel(
             if (_localState.value.inspectState?.site?.id == site.id) {
                 testSingleSite()
             } else {
-                _effects.send(SitesEffect.Message("「${site.name}」过盾重测：${status.label} ($msg)"))
+                val feedback = if (settingsFlow.value.proNodeMode) {
+                    "「${site.name}」过盾重测：${status.label} ($msg)"
+                } else {
+                    "「${site.name}」验证后：${status.displayLabel(proMode = false)}"
+                }
+                _effects.send(SitesEffect.Message(feedback))
             }
         }
     }
@@ -378,7 +471,7 @@ class SitesViewModel(
                 SiteFilterTab.ENABLED -> rule.enabled
                 SiteFilterTab.HEALTHY -> rule.healthStatus == SiteHealthStatus.OK
                 SiteFilterTab.CF_CHALLENGE -> rule.healthStatus == SiteHealthStatus.CF_CHALLENGE
-                SiteFilterTab.FAILED -> rule.healthStatus in FAILED_HEALTH_STATUSES
+                SiteFilterTab.FAILED -> rule.healthStatus.isFailed
             }
         }
         .filter { rule ->
@@ -388,13 +481,6 @@ class SitesViewModel(
         }
 
     companion object {
-        private val FAILED_HEALTH_STATUSES = setOf(
-            SiteHealthStatus.HTTP_ERROR,
-            SiteHealthStatus.NETWORK_ERROR,
-            SiteHealthStatus.PARSE_ERROR,
-            SiteHealthStatus.NO_RESULTS,
-        )
-
         fun buildApiSourceRule(
             id: Long,
             sortOrder: Int,
@@ -412,5 +498,58 @@ class SitesViewModel(
             apiKey = apiKey,
             indexerId = indexerId,
         )
+    }
+}
+
+internal val FAILED_SITE_HEALTH_STATUSES: Set<SiteHealthStatus> = setOf(
+    SiteHealthStatus.HTTP_ERROR,
+    SiteHealthStatus.NETWORK_ERROR,
+    SiteHealthStatus.PARSE_ERROR,
+)
+
+internal val SiteHealthStatus.isFailed: Boolean
+    get() = this in FAILED_SITE_HEALTH_STATUSES
+
+internal val SiteHealthStatus.isPendingOrUnknown: Boolean
+    get() = this == SiteHealthStatus.UNKNOWN || this == SiteHealthStatus.NO_RESULTS
+
+internal fun SiteHealthStatus.displayLabel(proMode: Boolean): String = if (proMode) {
+    label
+} else {
+    when (this) {
+        SiteHealthStatus.OK -> "可用"
+        SiteHealthStatus.CF_CHALLENGE -> "需验证"
+        SiteHealthStatus.UNKNOWN -> "未检测"
+        SiteHealthStatus.NO_RESULTS -> "待确认"
+        SiteHealthStatus.HTTP_ERROR,
+        SiteHealthStatus.NETWORK_ERROR,
+        SiteHealthStatus.PARSE_ERROR,
+        -> "不可用"
+    }
+}
+
+internal fun SiteRule.isUserCustomOrApiSource(): Boolean =
+    id >= 20_000L || sourceType.isSelfHostedApi
+
+internal fun effectiveSiteFilter(activeFilter: SiteFilterTab, proMode: Boolean): SiteFilterTab =
+    if (!proMode && activeFilter == SiteFilterTab.ENABLED) SiteFilterTab.ALL else activeFilter
+
+internal fun formatSingleSiteTestSummary(
+    status: SiteSearchStatus,
+    resultCount: Int,
+    proMode: Boolean,
+): String = if (proMode) {
+    when (status) {
+        is SiteSearchStatus.Success -> "成功解析 ${status.count} 条结果 (${status.latencyMs}ms)"
+        is SiteSearchStatus.ChallengeRequired -> "触发反爬验证 (${status.latencyMs}ms)"
+        is SiteSearchStatus.Failed -> "失败: ${status.reason} (${status.latencyMs}ms)"
+        else -> "完成"
+    }
+} else {
+    when (status) {
+        is SiteSearchStatus.Success -> if (resultCount > 0) "可用 · 找到 $resultCount 条" else "未命中测试词，状态待确认"
+        is SiteSearchStatus.ChallengeRequired -> "需要验证后使用"
+        is SiteSearchStatus.Failed -> "暂时不可用"
+        else -> "已完成检测"
     }
 }

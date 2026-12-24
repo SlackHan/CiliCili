@@ -737,6 +737,86 @@ search:
 
         self.assertEqual([], missing, f"sync_rules.py facade missing symbols: {missing}")
 
+    def test_probe_prefers_probe_url_and_vertical_probe_keyword_with_mirror_rewrite(self) -> None:
+        calls: list[str] = []
+
+        def fake_get(url: str, headers=None, timeout=12):
+            calls.append(url)
+            if url == "https://alive-yts.example/api/v2/list_movies.json?limit=1":
+                return (
+                    200,
+                    {},
+                    '{"status":"ok","data":{"movies":[{"title":"Inception","torrents":[{"hash":"1111111111111111111111111111111111111111"}]}]}}',
+                )
+            if url == "https://old-yts.example/api/v2/list_movies.json?limit=1":
+                return 503, {}, "Down"
+            return 404, {}, "Not Found"
+
+        rule = {
+            "id": 10108,
+            "name": "YTS 影视 API",
+            "sourceType": "JSON_API",
+            "probeKeyword": "inception",
+            "probeUrl": "https://old-yts.example/api/v2/list_movies.json?limit=1",
+            "_mirrorOrigins": ["https://alive-yts.example"],
+            "request": {
+                "method": "GET",
+                "mainUrl": "https://old-yts.example",
+                "searchUrl": "https://old-yts.example/api/v2/list_movies.json?query_term=[keyword]",
+                "header": {},
+            },
+            "expressionModel": {
+                "group": "data.movies",
+                "title": "title",
+                "magnet": "torrents.0.hash",
+            },
+        }
+        with mock.patch.object(sync_rules, "http_get_text", side_effect=fake_get):
+            resolved, ok, _, msg = sync_rules.probe_and_resolve_rule(rule, keyword="ubuntu")
+        self.assertTrue(ok)
+        self.assertEqual(
+            [
+                "https://old-yts.example/api/v2/list_movies.json?limit=1",
+                "https://alive-yts.example/api/v2/list_movies.json?limit=1",
+            ],
+            calls,
+        )
+        self.assertEqual(
+            "https://alive-yts.example/api/v2/list_movies.json?limit=1",
+            resolved["probeUrl"],
+        )
+        self.assertIn("探针页", msg)
+
+        anime_calls: list[str] = []
+
+        def fake_anime_get(url: str, headers=None, timeout=12):
+            anime_calls.append(url)
+            if "q=frieren" in url:
+                return (
+                    200,
+                    {},
+                    "<rss version='2.0'><channel><item><title>Frieren</title></item></channel></rss>",
+                )
+            return 200, {}, "<rss version='2.0'><channel></channel></rss>"
+
+        anime_rule = {
+            "id": 10109,
+            "name": "蜜柑计划 RSS",
+            "sourceType": "RSS",
+            "request": {
+                "method": "GET",
+                "mainUrl": "https://mikan.example",
+                "searchUrl": "https://mikan.example/rss?q=[keyword]",
+                "header": {},
+            },
+            "expressionModel": {},
+        }
+        with mock.patch.object(sync_rules, "http_get_text", side_effect=fake_anime_get):
+            _, ok_anime, _, anime_msg = sync_rules.probe_and_resolve_rule(anime_rule, keyword="ubuntu")
+        self.assertTrue(ok_anime)
+        self.assertEqual(["https://mikan.example/rss?q=frieren"], anime_calls)
+        self.assertIn("frieren", anime_msg)
+
 
 if __name__ == "__main__":
     unittest.main()

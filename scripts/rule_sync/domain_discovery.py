@@ -30,6 +30,14 @@ def replace_rule_origin(rule: dict[str, Any], new_origin: str) -> dict[str, Any]
                 parsed_old._replace(scheme=parsed_new.scheme, netloc=parsed_new.netloc)
             )
 
+    old_probe_url = str(updated.get("probeUrl") or "").strip()
+    if old_probe_url:
+        parsed_probe = urllib.parse.urlparse(old_probe_url)
+        if parsed_probe.scheme and parsed_probe.netloc:
+            updated["probeUrl"] = urllib.parse.urlunparse(
+                parsed_probe._replace(scheme=parsed_new.scheme, netloc=parsed_new.netloc)
+            )
+
     headers = req.get("header")
     if isinstance(headers, dict):
         for key in list(headers.keys()):

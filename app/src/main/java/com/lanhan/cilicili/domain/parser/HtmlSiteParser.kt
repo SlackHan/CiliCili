@@ -30,7 +30,11 @@ object HtmlSiteParser : SiteResponseParser, DetailMagnetParser {
         if (isCssExpr(rule.groupExpr)) {
             val (groupSel, _) = parseCssSpec(rule.groupExpr)
             if (groupSel.isEmpty()) return emptyList()
-            val groupElements = runCatching { doc.select(groupSel) }.getOrNull().orEmpty()
+            val groupElements = try {
+                doc.select(groupSel)
+            } catch (e: Exception) {
+                throw IllegalStateException("CSS group 选择器无效: ${e.message ?: groupSel}", e)
+            }
             if (groupElements.isEmpty()) return emptyList()
 
             val results = ArrayList<RawSiteResult>(groupElements.size)
@@ -62,7 +66,11 @@ object HtmlSiteParser : SiteResponseParser, DetailMagnetParser {
         }
 
         val jxDoc = JXDocument.create(doc)
-        val groupNodes = runCatching { jxDoc.selN(rule.groupExpr) }.getOrNull().orEmpty()
+        val groupNodes = try {
+            jxDoc.selN(rule.groupExpr)
+        } catch (e: Exception) {
+            throw IllegalStateException("XPath group 表达式无效: ${e.message ?: rule.groupExpr}", e)
+        }
         if (groupNodes.isEmpty()) return emptyList()
 
         val results = ArrayList<RawSiteResult>(groupNodes.size)

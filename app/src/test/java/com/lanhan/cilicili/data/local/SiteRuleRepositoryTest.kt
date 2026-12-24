@@ -393,6 +393,14 @@ class SiteRuleRepositoryTest {
             emit()
         }
 
+        override suspend fun disableUnavailable() {
+            val unavailable = setOf("HTTP_ERROR", "NETWORK_ERROR", "PARSE_ERROR")
+            store.replaceAll { _, entity ->
+                if (entity.healthStatus in unavailable) entity.copy(enabled = false) else entity
+            }
+            emit()
+        }
+
         override suspend fun enableAll() {
             store.replaceAll { _, entity -> entity.copy(enabled = true) }
             emit()

@@ -119,6 +119,91 @@ class SiteHealthCheckerTest {
         assertEquals(1, server.requestCount)
     }
 
+    @Test
+    fun `probeSingleSite uses probeUrl first and distinguishes valid empty vs fake 200 HTML`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/latest.json") -> MockResponse().setResponseCode(200).setBody(
+                        """{"status":"ok","data":{"movies":[{"title":"Sample Movie","torrents":[{"hash":"1111111111111111111111111111111111111111"}]}]}}""",
+                    )
+                    path.startsWith("/empty-yts") -> MockResponse().setResponseCode(200).setBody(
+                        """{"status":"ok","data":{"movie_count":0}}""",
+                    )
+                    path.startsWith("/broken-html") -> MockResponse().setResponseCode(200).setBody(
+                        "<html><body><div>Welcome to our new layout</div></body></html>",
+                    )
+                    path.startsWith("/empty-html") -> MockResponse().setResponseCode(200).setBody(
+                        "<html><body><p>No results found for your query.</p></body></html>",
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val client = HttpClientFactory.create()
+        val checker = SiteHealthChecker(
+            fetcher = SiteHttpFetcher({ client }, SiteSessionStore()),
+            ruleStore = SiteRuleRepository(context = null, dao = NoOpSiteRuleDao()),
+        )
+
+        val probeUrlSite = SiteRule.fromDto(
+            SiteRuleDto(
+                id = 10108L,
+                name = "YTS",
+                sourceType = "JSON_API",
+                probeKeyword = "inception",
+                probeUrl = "$baseUrl/latest.json",
+                request = SiteRequestDto(
+                    mainUrl = baseUrl,
+                    searchUrl = "$baseUrl/search?q=[keyword]",
+                ),
+                expressionModel = com.lanhan.cilicili.domain.model.ExpressionModelDto(
+                    group = "data.movies",
+                    title = "title",
+                    magnet = "torrents.0.hash",
+                ),
+            ),
+            sortOrder = 0,
+        )
+        val (okStatus, _, okMsg) = checker.probeSingleSite(probeUrlSite)
+        assertEquals(SiteHealthStatus.OK, okStatus)
+        assertEquals(1, server.requestCount)
+        assertTrue(okMsg.orEmpty().contains("探针页"))
+
+        // Explicit custom keyword that returns YTS empty movie_count:0 stays NO_RESULTS (not PARSE_ERROR).
+        val emptyYtsSite = probeUrlSite.copy(searchUrl = "$baseUrl/empty-yts?q=[keyword]")
+        val (emptyStatus, _, _) = checker.probeSingleSite(emptyYtsSite, probeKeyword = "nonexistent")
+        assertEquals(SiteHealthStatus.NO_RESULTS, emptyStatus)
+
+        // Broken HTML fake-200 without empty marker fails as PARSE_ERROR.
+        val brokenHtmlSite = SiteRule.fromDto(
+            SiteRuleDto(
+                id = 10209L,
+                name = "BrokenHtml",
+                sourceType = "HTML",
+                request = SiteRequestDto(
+                    mainUrl = baseUrl,
+                    searchUrl = "$baseUrl/broken-html?q=[keyword]",
+                ),
+                expressionModel = com.lanhan.cilicili.domain.model.ExpressionModelDto(
+                    group = "//tr",
+                    title = "./td[1]",
+                    magnet = "./td[2]/a/@href",
+                ),
+            ),
+            sortOrder = 1,
+        )
+        val (brokenStatus, _, _) = checker.probeSingleSite(brokenHtmlSite, probeKeyword = "customterm")
+        assertEquals(SiteHealthStatus.PARSE_ERROR, brokenStatus)
+
+        // Explicit empty HTML page stays NO_RESULTS.
+        val emptyHtmlSite = brokenHtmlSite.copy(searchUrl = "$baseUrl/empty-html?q=[keyword]")
+        val (emptyHtmlStatus, _, _) = checker.probeSingleSite(emptyHtmlSite, probeKeyword = "customterm")
+        assertEquals(SiteHealthStatus.NO_RESULTS, emptyHtmlStatus)
+    }
+
     private class NoOpSiteRuleDao : SiteRuleDao {
         override fun observeAll(): Flow<List<SiteRuleEntity>> = emptyFlow()
         override fun observeEnabled(): Flow<List<SiteRuleEntity>> = emptyFlow()
@@ -130,6 +215,7 @@ class SiteHealthCheckerTest {
         override suspend fun disableByIds(ids: List<Long>) = Unit
         override suspend fun updateHealth(id: Long, status: String, latencyMs: Long?, checkedAt: Long, errorMessage: String?) = Unit
         override suspend fun enableOnlyHealthy() = Unit
+        override suspend fun disableUnavailable() = Unit
         override suspend fun enableAll() = Unit
         override suspend fun deleteById(id: Long) = Unit
         override suspend fun deleteNonApiRules() = Unit

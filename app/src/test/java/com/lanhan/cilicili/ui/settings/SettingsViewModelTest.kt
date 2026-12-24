@@ -61,12 +61,14 @@ class SettingsViewModelTest {
 
         vm.setDohProvider(DohProvider.CLOUDFLARE)
         vm.setColorStyle(ColorStyle.TINTED)
+        vm.setProNodeMode(true)
         vm.clearCfSessions()
         vm.clearSearchHistory()
         advanceUntilIdle()
 
         assertEquals(DohProvider.CLOUDFLARE, vm.uiState.value.settings.dohProvider)
         assertEquals(ColorStyle.TINTED, vm.uiState.value.settings.colorStyle)
+        assertTrue(vm.uiState.value.settings.proNodeMode)
         assertEquals(0, vm.uiState.value.verifiedCfHostCount)
         assertEquals(0, vm.uiState.value.historyCount)
 

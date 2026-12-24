@@ -253,10 +253,10 @@ internal fun NodeSignalBars(
         bars.forEachIndexed { idx, bar ->
             val (targetHeight, color) = when (bar.status) {
                 SiteHealthStatus.OK -> {
-                    val ms = bar.latencyMs ?: 400L
+                    val ms = bar.latencyMs ?: 1000L
                     val h = when {
-                        ms < 300L -> 16.dp
-                        ms < 800L -> 11.dp
+                        ms < 1500L -> 16.dp
+                        ms < 4000L -> 11.dp
                         else -> 7.5.dp
                     }
                     h to scheme.success

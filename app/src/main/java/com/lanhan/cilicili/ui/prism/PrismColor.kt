@@ -129,11 +129,10 @@ data class PrismColorScheme(
         )
     }
 
-    fun delayColor(latencyMs: Long?): Color = when {
-        latencyMs == null || latencyMs < 0L -> error
-        latencyMs < 600L -> success
-        else -> warning
-    }
+    // Any successful response within the configured request timeout counts as healthy green;
+    // avoid amber latency penalties on normal overseas search sites.
+    fun delayColor(latencyMs: Long?): Color =
+        if (latencyMs == null || latencyMs < 0L) error else success
 
     fun toMaterial3ColorScheme(): ColorScheme = if (isDark) {
         darkColorScheme(

@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SiteRuleEntity::class, SearchHistoryEntity::class, BookmarkEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class CiliDatabase : RoomDatabase() {
@@ -52,13 +52,24 @@ abstract class CiliDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE site_rules ADD COLUMN probeKeyword TEXT NOT NULL DEFAULT ''",
+                )
+                db.execSQL(
+                    "ALTER TABLE site_rules ADD COLUMN probeUrl TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
+
         fun build(context: Context): CiliDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 CiliDatabase::class.java,
                 "cilicili.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

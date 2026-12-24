@@ -166,6 +166,7 @@ class SiteRuleRepository(
                 rule.copy(
                     mainUrl = sanitizeUrlSecrets(rule.mainUrl),
                     searchUrl = sanitizeUrlSecrets(rule.searchUrl),
+                    probeUrl = sanitizeUrlSecrets(rule.probeUrl),
                     headers = sanitizedHeaders,
                 ).toDto()
             }
@@ -210,6 +211,8 @@ class SiteRuleRepository(
     }
 
     override suspend fun enableOnlyHealthy() = dao.enableOnlyHealthy()
+
+    override suspend fun disableUnavailable() = dao.disableUnavailable()
 
     override suspend fun enableAll() = dao.enableAll()
 
