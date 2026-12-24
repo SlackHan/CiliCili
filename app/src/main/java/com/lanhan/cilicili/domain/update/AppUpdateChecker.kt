@@ -1,9 +1,6 @@
 package com.lanhan.cilicili.domain.update
 
-import com.lanhan.cilicili.data.network.FetchResult
-import com.lanhan.cilicili.data.network.SiteHttpFetcher
-import com.lanhan.cilicili.domain.model.SiteRule
-import com.lanhan.cilicili.domain.model.SiteSourceType
+import com.lanhan.cilicili.domain.port.RemoteTextFetcher
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -49,51 +46,16 @@ internal data class GithubReleaseAssetDto(
  * Checks GitHub Releases Latest API for application updates and compares semantic versions.
  */
 class AppUpdateChecker(
-    private val fetcher: SiteHttpFetcher,
+    private val remoteTextFetcher: RemoteTextFetcher,
     private val latestReleaseApiUrl: String = GITHUB_LATEST_RELEASE_URL,
 ) {
 
     suspend fun checkForUpdate(currentVersion: String): Result<ReleaseInfo> {
-        val rule = SiteRule(
-            id = -2L,
-            name = "GitHubReleaseChecker",
-            info = "",
-            enabled = true,
-            sortOrder = 0,
-            time = "",
-            updateTime = "",
-            method = "GET",
-            mainUrl = "https://api.github.com",
-            searchUrl = latestReleaseApiUrl,
-            headers = mapOf(
-                "Accept" to "application/vnd.github+json",
-                "X-GitHub-Api-Version" to "2022-11-28",
-            ),
-            sourceType = SiteSourceType.JSON_API,
-            groupExpr = "",
-            titleExpr = "",
-            dateExpr = "",
-            sizeExpr = "",
-            urlExpr = "",
-            magnetExpr = "",
-        )
-
-        return when (val res = fetcher.fetch(rule, latestReleaseApiUrl)) {
-            is FetchResult.Success -> runCatching {
-                parseReleaseJson(rawJson = res.html, currentVersion = currentVersion)
-            }
-            is FetchResult.HttpFailure -> Result.failure(
-                IllegalStateException("GitHub API 响应失败 (${res.message})"),
-            )
-            is FetchResult.NetworkFailure -> Result.failure(
-                IllegalStateException(res.message),
-            )
-            is FetchResult.ChallengeRequired -> Result.failure(
-                IllegalStateException("访问受限 (HTTP ${res.statusCode})"),
-            )
-            is FetchResult.RedirectToMagnet -> Result.failure(
-                IllegalStateException("非预期重定向"),
-            )
+        return remoteTextFetcher.fetchText(
+            url = latestReleaseApiUrl,
+            headers = GITHUB_API_HEADERS,
+        ).mapCatching { body ->
+            parseReleaseJson(rawJson = body, currentVersion = currentVersion)
         }
     }
 
@@ -102,6 +64,11 @@ class AppUpdateChecker(
             "https://api.github.com/repos/SlackHan/CiliCili/releases/latest"
         const val GITHUB_RELEASES_PAGE_URL =
             "https://github.com/SlackHan/CiliCili/releases"
+
+        private val GITHUB_API_HEADERS = mapOf(
+            "Accept" to "application/vnd.github+json",
+            "X-GitHub-Api-Version" to "2022-11-28",
+        )
 
         private val json = Json {
             ignoreUnknownKeys = true

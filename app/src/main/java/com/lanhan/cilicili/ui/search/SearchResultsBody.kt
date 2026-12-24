@@ -1,0 +1,393 @@
+package com.lanhan.cilicili.ui.search
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
+import com.lanhan.cilicili.domain.model.MinSizeFilter
+import com.lanhan.cilicili.domain.model.SiteSearchStatus
+import com.lanhan.cilicili.domain.model.SortOption
+import com.lanhan.cilicili.ui.components.CiliIcons
+import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
+import com.lanhan.cilicili.ui.prism.PrismCorner
+import com.lanhan.cilicili.ui.prism.PrismDropdownItem
+import com.lanhan.cilicili.ui.prism.PrismDropdownMenu
+import com.lanhan.cilicili.ui.prism.PrismEmptyState
+import com.lanhan.cilicili.ui.prism.PrismFilledButton
+import com.lanhan.cilicili.ui.prism.PrismIconButton
+import com.lanhan.cilicili.ui.prism.PrismPillChip
+import com.lanhan.cilicili.ui.prism.PrismSearchField
+import com.lanhan.cilicili.ui.prism.PrismSelectionCheck
+import com.lanhan.cilicili.ui.prism.PrismShape
+import com.lanhan.cilicili.ui.prism.PrismTonalButton
+import com.lanhan.cilicili.ui.prism.PrismTopBar
+import com.lanhan.cilicili.ui.prism.prismPopupAnchor
+import com.lanhan.cilicili.ui.prism.rememberPrismPopupAnchor
+import com.lanhan.cilicili.ui.theme.PrismTheme
+
+@Composable
+internal fun SearchResultsBody(
+    state: SearchUiState,
+    showSortMenu: Boolean,
+    showSizeMenu: Boolean,
+    dockClearance: androidx.compose.ui.unit.Dp,
+    onToggleSortMenu: (Boolean) -> Unit,
+    onToggleSizeMenu: (Boolean) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSubmitSearch: () -> Unit,
+    onCancelSearch: () -> Unit,
+    onBackHome: () -> Unit,
+    onSelectOrToggleSort: (SortOption) -> Unit,
+    onSelectMinSize: (MinSizeFilter) -> Unit,
+    onSecondaryFilterChange: (String) -> Unit,
+    onToggleSiteFilter: (String?) -> Unit,
+    onClearFilters: () -> Unit,
+    onOpenSiteStates: () -> Unit,
+    onResultClicked: (AggregatedMagnetItem) -> Unit,
+    onToggleBookmark: (AggregatedMagnetItem) -> Unit,
+    onCopyClick: (AggregatedMagnetItem) -> Unit,
+    onDownloadClick: (AggregatedMagnetItem) -> Unit,
+    onLoadNextPage: () -> Unit,
+) {
+    val scheme = PrismTheme.colors
+    val stealth = state.incognitoMode
+    val listState = rememberLazyListState()
+    var userScrolledAway by remember(state.searchSessionId) { mutableStateOf(false) }
+    var filterInputExpanded by remember(state.searchSessionId) { mutableStateOf(false) }
+    val hasSecondaryFilter = state.secondaryFilterQuery.isNotBlank() || !state.selectedSiteName.isNullOrBlank()
+    val hasAnyFilter = state.minSizeFilter != MinSizeFilter.ALL || hasSecondaryFilter
+
+    // Track whether the user manually scrolled away from the top of the list.
+    LaunchedEffect(listState, state.searchSessionId) {
+        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
+            .collect { (scrolling, firstIdx) ->
+                if (scrolling && firstIdx > 0) {
+                    userScrolledAway = true
+                } else if (firstIdx == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                    userScrolledAway = false
+                }
+            }
+    }
+
+    // Reset list to top on new search session or explicit sort/filter changes.
+    LaunchedEffect(
+        state.searchSessionId,
+        state.sortOption,
+        state.sortAscending,
+        state.minSizeFilter,
+        state.selectedSiteName,
+    ) {
+        userScrolledAway = false
+        listState.scrollToItem(0)
+    }
+
+    // Keep pinned at top during streaming arrivals until the user scrolls down manually.
+    LaunchedEffect(state.displayedResults.firstOrNull()?.dedupKey, state.displayedResults.size) {
+        if (!userScrolledAway && state.displayedResults.isNotEmpty()) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Pinned compact top search bar only — filter strip scrolls away with content (Scheme D)
+        PrismTopBar(
+            navigationIcon = {
+                PrismIconButton(
+                    icon = CiliIcons.ArrowBack,
+                    contentDescription = "返回首页",
+                    onClick = onBackHome,
+                    size = 40.dp,
+                )
+            },
+            title = {
+                PrismSearchField(
+                    value = state.query,
+                    onValueChange = onQueryChange,
+                    placeholder = "搜索…",
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 40.dp,
+                    containerColor = if (stealth) scheme.stealthWash else LocalSurfaceLevel.current.next.colorOf(scheme),
+                    leading = { SearchLeadingGlyph(incognitoMode = stealth, iconSize = 17.dp, label = "resultsPrompt") },
+                    onImeAction = onSubmitSearch,
+                )
+            },
+            actions = {
+                PrismFilledButton(
+                    text = if (state.isSearching) "停止" else "搜索",
+                    onClick = { if (state.isSearching) onCancelSearch() else onSubmitSearch() },
+                    height = 40.dp,
+                    containerColor = if (state.isSearching) scheme.onSurface else scheme.primary,
+                    contentColor = if (state.isSearching) scheme.pageBackground else scheme.onPrimary,
+                )
+            },
+        )
+
+        AnimatedVisibility(
+            visible = state.isSearching || state.isLoadingMore,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(180)),
+        ) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .height(2.dp)
+                    .clip(PrismShape.full),
+                color = scheme.primary,
+                trackColor = scheme.surfaceContainerHighest.copy(alpha = 0.65f),
+            )
+        }
+
+        val successCount = state.siteStates.count { it.status is SiteSearchStatus.Success }
+        val cfCount = state.siteStates.count { it.status is SiteSearchStatus.ChallengeRequired }
+        val results = state.displayedResults
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = dockClearance),
+        ) {
+            // Scroll-away filter chip strip + collapsible secondary filter bar
+            item(key = "results_filter_header") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val statusSummary = buildString {
+                            append("${results.size} · ${successCount}站")
+                            if (cfCount > 0) append(" · 盾$cfCount")
+                        }
+                        PrismPillChip(
+                            text = statusSummary,
+                            selected = false,
+                            onClick = onOpenSiteStates,
+                            leadingDotColor = if (cfCount > 0) scheme.warning else scheme.success,
+                            pulseDot = state.isSearching,
+                            height = 33.dp,
+                        )
+
+                        Box {
+                            val resultsSortAnchor = rememberPrismPopupAnchor()
+                            val active = state.sortOption != SortOption.RELEVANCE
+                            PrismPillChip(
+                                text = state.sortOption.displayLabel(state.sortAscending),
+                                selected = active,
+                                onClick = { onToggleSortMenu(true) },
+                                leadingIcon = CiliIcons.Sort,
+                                height = 33.dp,
+                                modifier = Modifier.prismPopupAnchor(resultsSortAnchor),
+                            )
+                            SortDropdownMenu(
+                                expanded = showSortMenu,
+                                selected = state.sortOption,
+                                ascending = state.sortAscending,
+                                onDismiss = { onToggleSortMenu(false) },
+                                onSelectOrToggle = onSelectOrToggleSort,
+                                anchor = resultsSortAnchor,
+                                alignEnd = false,
+                            )
+                        }
+
+                        Box {
+                            val sizeAnchor = rememberPrismPopupAnchor()
+                            val active = state.minSizeFilter != MinSizeFilter.ALL
+                            PrismPillChip(
+                                text = state.minSizeFilter.label,
+                                selected = active,
+                                onClick = { onToggleSizeMenu(true) },
+                                height = 33.dp,
+                                modifier = Modifier.prismPopupAnchor(sizeAnchor),
+                            )
+                            PrismDropdownMenu(
+                                expanded = showSizeMenu,
+                                onDismissRequest = { onToggleSizeMenu(false) },
+                                anchor = sizeAnchor,
+                                alignEnd = false,
+                            ) {
+                                MinSizeFilter.entries.forEach { filter ->
+                                    PrismDropdownItem(
+                                        text = filter.label,
+                                        selected = filter == state.minSizeFilter,
+                                        trailing = { PrismSelectionCheck(selected = filter == state.minSizeFilter) },
+                                        onClick = {
+                                            onSelectMinSize(filter)
+                                            onToggleSizeMenu(false)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        // Collapsible secondary filter icon toggle
+                        val filterActive = filterInputExpanded || hasSecondaryFilter
+                        Box(
+                            modifier = Modifier
+                                .size(33.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (filterActive) scheme.primary
+                                    else LocalSurfaceLevel.current.next.colorOf(scheme),
+                                )
+                                .clickable { filterInputExpanded = !filterInputExpanded },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = CiliIcons.Filter,
+                                contentDescription = "筛选",
+                                tint = if (filterActive) scheme.onPrimary else scheme.onSurface,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+
+                        state.siteStates.forEach { siteState ->
+                            SiteProgressFilterCapsule(
+                                siteState = siteState,
+                                isSelected = state.selectedSiteName == siteState.site.name,
+                                onClick = { onToggleSiteFilter(siteState.site.name) },
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = filterInputExpanded || hasSecondaryFilter) {
+                        SecondaryFilterToolbar(
+                            secondaryQuery = state.secondaryFilterQuery,
+                            selectedSiteName = state.selectedSiteName,
+                            displayedCount = results.size,
+                            totalCount = state.totalAggregatedCount,
+                            onSecondaryQueryChange = onSecondaryFilterChange,
+                            onClearSiteFilter = { onToggleSiteFilter(null) },
+                        )
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+
+            if (results.isEmpty() && state.isSearching) {
+                // Match final row geometry with silky shimmer skeleton (no load_more_footer while empty).
+                item(key = "results_loading_placeholder") {
+                    SearchResultsSkeletonGroup(rowCount = 5)
+                }
+            } else if (results.isEmpty()) {
+                item(key = "results_empty_state") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 64.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PrismEmptyState(
+                            icon = CiliIcons.Search,
+                            title = if (state.totalAggregatedCount > 0) {
+                                "无匹配结果"
+                            } else {
+                                "未找到「${state.activeKeyword}」"
+                            },
+                            action = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (hasAnyFilter) {
+                                        PrismFilledButton(
+                                            text = "重置筛选",
+                                            onClick = onClearFilters,
+                                            height = 40.dp,
+                                        )
+                                    }
+                                    PrismTonalButton(
+                                        text = "各站响应",
+                                        onClick = onOpenSiteStates,
+                                        height = 40.dp,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            } else {
+                // Continuous inset-grouped results list (26dp outer corners, 14% inset hairlines)
+                itemsIndexed(
+                    items = results,
+                    key = { _, item -> item.dedupKey },
+                ) { idx, item ->
+                    val isFirst = idx == 0
+                    val isLast = idx == results.lastIndex
+                    val shape = when {
+                        isFirst && isLast -> PrismShape.listGroup
+                        isFirst -> PrismShape.top(PrismCorner.ListGroup)
+                        isLast -> PrismShape.vertical(top = PrismCorner.None, bottom = PrismCorner.ListGroup)
+                        else -> PrismShape.none
+                    }
+                    CompactMagnetResultRow(
+                        item = item,
+                        isBookmarked = state.bookmarkedKeys.contains(item.dedupKey),
+                        isResolving = state.resolvingDedupKey == item.dedupKey,
+                        positionShape = shape,
+                        showTopDivider = !isFirst,
+                        onRowClick = { onResultClicked(item) },
+                        onToggleBookmark = { onToggleBookmark(item) },
+                        onCopyClick = { onCopyClick(item) },
+                        onDownloadClick = { onDownloadClick(item) },
+                        onSiteClick = { siteName -> onToggleSiteFilter(siteName) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = null,
+                        ),
+                    )
+                }
+
+                item(key = "load_more_footer") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
+                        PrismTonalButton(
+                            text = if (state.isLoadingMore) "加载中…" else "下一页",
+                            onClick = onLoadNextPage,
+                            enabled = !state.isSearching && !state.isLoadingMore,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 42.dp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

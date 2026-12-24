@@ -5,6 +5,7 @@ import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteRuleDto
 import com.lanhan.cilicili.domain.model.SiteSourceType
+import com.lanhan.cilicili.domain.port.SiteRuleStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -15,17 +16,17 @@ import kotlinx.serialization.json.Json
 class SiteRuleRepository(
     private val context: Context?,
     private val dao: SiteRuleDao,
-) {
+) : SiteRuleStore {
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
     }
 
-    val allRulesFlow: Flow<List<SiteRule>> = dao.observeAll().map { entities ->
+    override val allRulesFlow: Flow<List<SiteRule>> = dao.observeAll().map { entities ->
         entities.map { it.toDomain(json) }
     }
 
-    val enabledRulesFlow: Flow<List<SiteRule>> = dao.observeEnabled().map { entities ->
+    override val enabledRulesFlow: Flow<List<SiteRule>> = dao.observeEnabled().map { entities ->
         entities.map { it.toDomain(json) }
     }
 
@@ -40,7 +41,7 @@ class SiteRuleRepository(
     /**
      * Seeds the Room database from `assets/sites_default.json` on first launch.
      */
-    suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
+    override suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
         if (dao.count() > 0) return@withContext
         val dtos = loadBundledDtos()
         val entities = dtos.mapIndexed { index, dto ->
@@ -53,7 +54,7 @@ class SiteRuleRepository(
      * Appends built-in public JSON_API/RSS sources (id >= [BUILTIN_PUBLIC_MIN_ID]) for existing
      * installs without overwriting user-configured rules.
      */
-    suspend fun seedMissingPublicSources(): Int = withContext(Dispatchers.IO) {
+    override suspend fun seedMissingPublicSources(): Int = withContext(Dispatchers.IO) {
         val existing = dao.getAll()
         val existingIds = existing.map { it.id }.toSet()
         val missing = loadBundledDtos().filter { dto ->
@@ -68,7 +69,7 @@ class SiteRuleRepository(
         entities.size
     }
 
-    suspend fun resetToDefaults(preserveApiSources: Boolean = true): Int = withContext(Dispatchers.IO) {
+    override suspend fun resetToDefaults(preserveApiSources: Boolean): Int = withContext(Dispatchers.IO) {
         val dtos = loadBundledDtos()
         val safeDtos = if (preserveApiSources) {
             dao.deleteNonApiRules()
@@ -100,11 +101,11 @@ class SiteRuleRepository(
      * while preserving its local record, user custom rules (`id >= 20000`), and
      * self-hosted `PROWLARR` / `TORZNAB` sources.
      */
-    suspend fun importFromJson(
+    override suspend fun importFromJson(
         rawJson: String,
-        replaceAll: Boolean = false,
-        preserveApiSources: Boolean = true,
-        deactivateMissingPublicSites: Boolean = false,
+        replaceAll: Boolean,
+        preserveApiSources: Boolean,
+        deactivateMissingPublicSites: Boolean,
     ): Int = withContext(Dispatchers.IO) {
         val trimmed = rawJson.trim()
         val dtos = if (trimmed.startsWith("[")) {
@@ -154,34 +155,34 @@ class SiteRuleRepository(
         entities.size
     }
 
-    suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
+    override suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val dtos = dao.getAll().map { it.toDomain(json).toDto() }
         json.encodeToString(dtos)
     }
 
-    suspend fun setEnabled(id: Long, enabled: Boolean) {
+    override suspend fun setEnabled(id: Long, enabled: Boolean) {
         dao.setEnabled(id, enabled)
     }
 
-    suspend fun upsertRule(rule: SiteRule) {
+    override suspend fun upsertRule(rule: SiteRule) {
         dao.upsert(SiteRuleEntity.fromDomain(rule, json))
     }
 
-    suspend fun deleteRule(id: Long) {
+    override suspend fun deleteRule(id: Long) {
         dao.deleteById(id)
     }
 
-    suspend fun nextCustomRuleId(): Long = withContext(Dispatchers.IO) {
+    override suspend fun nextCustomRuleId(): Long = withContext(Dispatchers.IO) {
         val maxId = dao.getAll().maxOfOrNull { it.id } ?: CUSTOM_RULE_MIN_ID
         maxOf(CUSTOM_RULE_MIN_ID + 1L, maxId + 1L)
     }
 
-    suspend fun nextSortOrder(): Int = withContext(Dispatchers.IO) {
+    override suspend fun nextSortOrder(): Int = withContext(Dispatchers.IO) {
         val minOrder = dao.getAll().minOfOrNull { it.sortOrder } ?: 0
         minOrder - 1
     }
 
-    suspend fun updateHealth(
+    override suspend fun updateHealth(
         id: Long,
         status: SiteHealthStatus,
         latencyMs: Long?,
@@ -196,9 +197,9 @@ class SiteRuleRepository(
         )
     }
 
-    suspend fun enableOnlyHealthy() = dao.enableOnlyHealthy()
+    override suspend fun enableOnlyHealthy() = dao.enableOnlyHealthy()
 
-    suspend fun enableAll() = dao.enableAll()
+    override suspend fun enableAll() = dao.enableAll()
 
     companion object {
         const val BUILTIN_PUBLIC_MIN_ID = 10100L

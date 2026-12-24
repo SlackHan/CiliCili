@@ -1,0 +1,240 @@
+package com.lanhan.cilicili.ui.prism
+
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+
+/**
+ * Holds a live captured [GraphicsLayer] of the sibling content layer beneath floating glass surfaces.
+ * Strictly separates source (`NavHost`) from consumers (`Dock`, `Snackbar`) to avoid recursion.
+ */
+@Stable
+class LiquidGlassBackdropState(
+    val layer: GraphicsLayer,
+) {
+    var sourceRootOffset by mutableStateOf(Offset.Zero)
+    var sourceSize by mutableStateOf(IntSize.Zero)
+}
+
+@Composable
+fun rememberLiquidGlassBackdropState(): LiquidGlassBackdropState {
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { LiquidGlassBackdropState(layer) }
+}
+
+val LocalLiquidGlassBackdrop = staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
+val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
+
+fun Modifier.liquidGlassBackdropSource(
+    state: LiquidGlassBackdropState,
+    enabled: Boolean,
+): Modifier = this
+    .onGloballyPositioned { coords ->
+        state.sourceRootOffset = coords.positionInRoot()
+        state.sourceSize = coords.size
+    }
+    .then(
+        if (enabled) {
+            Modifier.drawWithContent {
+                state.layer.record {
+                    this@drawWithContent.drawContent()
+                }
+                drawLayer(state.layer)
+            }
+        } else {
+            Modifier
+        },
+    )
+
+enum class LiquidGlassKind {
+    Dock,
+    BarButton,
+    Pill,
+    Menu,
+    Dialog,
+}
+
+/**
+ * Reports the live liquid glass capability supported on the current Android API level.
+ */
+fun liquidGlassTierLabel(): String = when {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> "双段式雾化 + 实时 SDF 透镜折射 (Android 13+)"
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> "双段式背景雾化 + 物理边缘高光 (Android 12)"
+    else -> "高通透磨砂 + 顶底定向高光 (Android 8-11)"
+}
+
+/**
+ * Caches [RuntimeShader], neutral vibrancy [ColorMatrixColorFilter], and [RenderEffect] chains
+ * so scrolling at 120 Hz incurs zero shader recompilation or per-frame allocations.
+ */
+@RequiresApi(Build.VERSION_CODES.S)
+internal class BackdropEffectCache {
+    private val runtimeShader: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching { RuntimeShader(LIQUID_GLASS_LENS_AGSL) }.getOrNull()
+    } else {
+        null
+    }
+
+    private var lastSat = -1f
+    private var lastBright = -1f
+    private var cachedColorFilter: ColorMatrixColorFilter? = null
+
+    private var lastW = -1f
+    private var lastH = -1f
+    private var lastCorner = -1f
+    private var lastBlur = -1f
+    private var lastRefractionH = -1f
+    private var lastRefractionA = -1f
+    private var lastDispersion = -1f
+    private var lastEffectSat = -1f
+    private var lastEffectBright = -1f
+    private var lastEffectContrast = -99f
+    private var cachedMain: AndroidRenderEffect? = null
+
+    private var lastHazeBlur = -1f
+    private var lastHazeSat = -1f
+    private var cachedHaze: AndroidRenderEffect? = null
+
+    private fun obtainColorFilter(saturation: Float, brightness: Float): ColorMatrixColorFilter {
+        val existing = cachedColorFilter
+        if (existing != null && abs(saturation - lastSat) < 0.01f && abs(brightness - lastBright) < 0.01f) {
+            return existing
+        }
+        val matrix = ColorMatrix().apply { setSaturation(saturation) }
+        if (abs(brightness - 1f) > 0.01f) {
+            matrix.postConcat(
+                ColorMatrix(
+                    floatArrayOf(
+                        brightness, 0f, 0f, 0f, 0f,
+                        0f, brightness, 0f, 0f, 0f,
+                        0f, 0f, brightness, 0f, 0f,
+                        0f, 0f, 0f, 1f, 0f,
+                    ),
+                ),
+            )
+        }
+        val filter = ColorMatrixColorFilter(matrix)
+        lastSat = saturation
+        lastBright = brightness
+        cachedColorFilter = filter
+        return filter
+    }
+
+    fun obtainMain(
+        size: Size,
+        cornerRadiusPx: Float,
+        blurPx: Float,
+        refractionHeightPx: Float,
+        refractionAmountPx: Float,
+        dispersionPx: Float,
+        saturation: Float = 1.48f,
+        brightness: Float = 1f,
+        contrast: Float = 0f,
+    ): AndroidRenderEffect {
+        val existing = cachedMain
+        if (existing != null &&
+            abs(size.width - lastW) < 0.5f &&
+            abs(size.height - lastH) < 0.5f &&
+            abs(cornerRadiusPx - lastCorner) < 0.5f &&
+            abs(blurPx - lastBlur) < 0.5f &&
+            abs(refractionHeightPx - lastRefractionH) < 0.5f &&
+            abs(refractionAmountPx - lastRefractionA) < 0.5f &&
+            abs(dispersionPx - lastDispersion) < 0.2f &&
+            abs(saturation - lastEffectSat) < 0.01f &&
+            abs(brightness - lastEffectBright) < 0.01f &&
+            abs(contrast - lastEffectContrast) < 0.01f
+        ) {
+            return existing
+        }
+
+        val colorFilter = obtainColorFilter(saturation, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 1f else brightness)
+        val baseEffect: AndroidRenderEffect = if (blurPx >= 1f) {
+            val blur = AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+            AndroidRenderEffect.createColorFilterEffect(colorFilter, blur)
+        } else {
+            AndroidRenderEffect.createColorFilterEffect(colorFilter)
+        }
+
+        val shader = runtimeShader
+        val needsShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            shader != null &&
+            size.width > 4f &&
+            size.height > 4f &&
+            ((refractionHeightPx > 1f && abs(refractionAmountPx) > 0.5f) ||
+                abs(contrast) > 0.005f ||
+                abs(brightness - 1f) > 0.01f ||
+                dispersionPx > 0.01f)
+        val result = if (needsShader) {
+            runCatching {
+                val agsl = shader as RuntimeShader
+                agsl.setFloatUniform("uSize", size.width, size.height)
+                agsl.setFloatUniform("uCornerRadius", cornerRadiusPx)
+                agsl.setFloatUniform("uRefractionHeight", refractionHeightPx)
+                agsl.setFloatUniform("uRefractionAmount", refractionAmountPx)
+                agsl.setFloatUniform("uDispersion", dispersionPx)
+                agsl.setFloatUniform("uBrightness", brightness)
+                agsl.setFloatUniform("uContrast", contrast)
+                val lens = AndroidRenderEffect.createRuntimeShaderEffect(agsl, "content")
+                AndroidRenderEffect.createChainEffect(lens, baseEffect)
+            }.getOrDefault(baseEffect)
+        } else {
+            baseEffect
+        }
+
+        lastW = size.width
+        lastH = size.height
+        lastCorner = cornerRadiusPx
+        lastBlur = blurPx
+        lastRefractionH = refractionHeightPx
+        lastRefractionA = refractionAmountPx
+        lastDispersion = dispersionPx
+        lastEffectSat = saturation
+        lastEffectBright = brightness
+        lastEffectContrast = contrast
+        cachedMain = result
+        return result
+    }
+
+    fun obtainHaze(blurPx: Float, saturation: Float): AndroidRenderEffect {
+        val existing = cachedHaze
+        if (existing != null && abs(blurPx - lastHazeBlur) < 0.5f && abs(saturation - lastHazeSat) < 0.01f) {
+            return existing
+        }
+        val blur = AndroidRenderEffect.createBlurEffect(
+            blurPx.coerceAtLeast(1f),
+            blurPx.coerceAtLeast(1f),
+            Shader.TileMode.CLAMP,
+        )
+        val vibrant = AndroidRenderEffect.createColorFilterEffect(
+            obtainColorFilter(saturation, 1f),
+            blur,
+        )
+        lastHazeBlur = blurPx
+        lastHazeSat = saturation
+        cachedHaze = vibrant
+        return vibrant
+    }
+}

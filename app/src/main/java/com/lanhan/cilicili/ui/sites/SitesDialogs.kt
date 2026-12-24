@@ -23,7 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.lanhan.cilicili.data.local.SettingsRepository
+import com.lanhan.cilicili.domain.subscription.SubscriptionSources
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
@@ -125,7 +125,7 @@ internal fun RemoteSubscriptionDialog(
 ) {
     val scheme = PrismTheme.colors
     var url by remember(subscriptionUrl) {
-        mutableStateOf(subscriptionUrl.ifBlank { SettingsRepository.DEFAULT_SUBSCRIPTION_URL })
+        mutableStateOf(subscriptionUrl.ifBlank { SubscriptionSources.DEFAULT_URL })
     }
     var replaceAll by remember { mutableStateOf(false) }
 
@@ -142,7 +142,7 @@ internal fun RemoteSubscriptionDialog(
 
             PrismCard(shape = PrismShape.md) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsRepository.OFFICIAL_SUBSCRIPTION_PRESETS.forEachIndexed { idx, (label, presetUrl) ->
+                    SubscriptionSources.OFFICIAL_PRESETS.forEachIndexed { idx, (label, presetUrl) ->
                         if (idx > 0) PrismDivider(insetStart = 12.dp, insetEnd = 12.dp)
                         val isSelected = url.trim() == presetUrl
                         Row(

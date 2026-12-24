@@ -1,15 +1,11 @@
 package com.lanhan.cilicili.ui.search
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.lanhan.cilicili.AppContainer
-import com.lanhan.cilicili.data.local.BookmarkEntity
-import com.lanhan.cilicili.data.local.SearchHistoryEntity
-import com.lanhan.cilicili.data.local.toBookmarkEntity
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
+import com.lanhan.cilicili.domain.model.AppSettings
+import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.DefaultResultAction
-import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.MinSizeFilter
 import com.lanhan.cilicili.domain.model.RawSiteResult
 import com.lanhan.cilicili.domain.model.SiteExecutionState
@@ -17,185 +13,149 @@ import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
+import com.lanhan.cilicili.domain.model.toBookmark
+import com.lanhan.cilicili.domain.port.BookmarkStore
+import com.lanhan.cilicili.domain.port.SearchHistoryStore
+import com.lanhan.cilicili.domain.port.SessionStore
+import com.lanhan.cilicili.domain.port.SettingsStore
+import com.lanhan.cilicili.domain.port.SiteRuleStore
 import com.lanhan.cilicili.domain.search.DetailResolveResult
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
+import com.lanhan.cilicili.domain.search.SearchRankingEngine
 import com.lanhan.cilicili.domain.search.SearchStreamEvent
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class CfChallengeTarget(
-    val siteId: Long,
-    val siteName: String,
-    val challengeUrl: String,
-    val retryItem: AggregatedMagnetItem? = null,
-    val retryAction: MagnetIntentAction? = null,
-)
-
-enum class MagnetIntentAction {
-    COPY,
-    OPEN_DOWNLOADER,
-    SHOW_SHEET,
-}
-
-sealed interface SearchEffect {
-    data class CopyToClipboard(val text: String, val label: String) : SearchEffect
-    data class OpenMagnet(val magnetUri: String) : SearchEffect
-    data class Message(val text: String) : SearchEffect
-}
-
-data class SiteSignalBar(
-    val status: SiteHealthStatus,
-    val latencyMs: Long?,
-)
-
-data class SearchUiState(
-    val query: String = "",
+private data class SearchFilterCriteria(
     val activeKeyword: String = "",
+    val minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
+    val sortOption: SortOption = SortOption.RELEVANCE,
+    val sortAscending: Boolean = false,
+    val secondaryFilterQuery: String = "",
+    val selectedSiteName: String? = null,
+)
+
+private data class ComputedSearchResults(
+    val displayed: List<AggregatedMagnetItem> = emptyList(),
+    val totalRelevantCount: Int = 0,
+)
+
+private data class SearchShellState(
+    val query: String = "",
     val currentPage: Int = 1,
     val isSearching: Boolean = false,
     val isLoadingMore: Boolean = false,
     val resolvingDedupKey: String? = null,
-    val displayedResults: List<AggregatedMagnetItem> = emptyList(),
-    val totalAggregatedCount: Int = 0,
-    val siteStates: List<SiteExecutionState> = emptyList(),
-    val sortOption: SortOption = SortOption.RELEVANCE,
-    val sortAscending: Boolean = false,
     val searchSessionId: Long = 0L,
-    val minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
-    val secondaryFilterQuery: String = "",
-    val selectedSiteName: String? = null,
-    val bookmarks: List<BookmarkEntity> = emptyList(),
-    val bookmarkedKeys: Set<String> = emptySet(),
+    val siteStates: List<SiteExecutionState> = emptyList(),
     val showBookmarksSheet: Boolean = false,
-    val history: List<String> = emptyList(),
-    val incognitoMode: Boolean = false,
-    val defaultAction: DefaultResultAction = DefaultResultAction.ASK,
-    val dohProvider: DohProvider = DohProvider.SYSTEM,
-    val totalSiteCount: Int = 0,
-    val enabledSiteCount: Int = 0,
-    val healthySiteCount: Int = 0,
-    val signalBars: List<SiteSignalBar> = emptyList(),
     val sheetItem: AggregatedMagnetItem? = null,
     val cfChallengeTarget: CfChallengeTarget? = null,
 )
 
-class SearchViewModel(private val container: AppContainer) : ViewModel() {
+private data class SiteOverviewSnapshot(
+    val totalSiteCount: Int = 0,
+    val enabledSiteCount: Int = 0,
+    val healthySiteCount: Int = 0,
+    val signalBars: List<SiteSignalBar> = emptyList(),
+)
 
-    private val bookmarkDao = container.database.bookmarkDao()
+private data class SearchUserData(
+    val bookmarks: List<Bookmark> = emptyList(),
+    val bookmarkedKeys: Set<String> = emptySet(),
+    val history: List<String> = emptyList(),
+    val settings: AppSettings = AppSettings(),
+)
 
-    private val _query = MutableStateFlow("")
-    private val _activeKeyword = MutableStateFlow("")
-    private val _currentPage = MutableStateFlow(1)
-    private val _isSearching = MutableStateFlow(false)
-    private val _isLoadingMore = MutableStateFlow(false)
-    private val _resolvingKey = MutableStateFlow<String?>(null)
+class SearchViewModel(
+    private val siteRuleStore: SiteRuleStore,
+    private val settingsStore: SettingsStore,
+    private val bookmarkStore: BookmarkStore,
+    private val searchHistoryStore: SearchHistoryStore,
+    private val sessionStore: SessionStore,
+    private val searchOrchestrator: SearchOrchestrator,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val batchCoalesceMs: Long = DEFAULT_BATCH_COALESCE_MS,
+) : ViewModel() {
+
+    private val _shellState = MutableStateFlow(SearchShellState())
+    private val _filterCriteria = MutableStateFlow(SearchFilterCriteria())
     private val _rawResults = MutableStateFlow<List<RawSiteResult>>(emptyList())
-    private val _siteStates = MutableStateFlow<List<SiteExecutionState>>(emptyList())
-    private val _sortOption = MutableStateFlow(SortOption.RELEVANCE)
-    private val _sortAscending = MutableStateFlow(false)
-    private val _searchSessionId = MutableStateFlow(0L)
-    private val _minSizeFilter = MutableStateFlow(MinSizeFilter.ALL)
-    private val _secondaryFilterQuery = MutableStateFlow("")
-    private val _selectedSiteName = MutableStateFlow<String?>(null)
-    private val _showBookmarksSheet = MutableStateFlow(false)
-    private val _sheetItem = MutableStateFlow<AggregatedMagnetItem?>(null)
-    private val _cfTarget = MutableStateFlow<CfChallengeTarget?>(null)
 
     private val _effects = Channel<SearchEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
-    private val allRulesFlow = container.siteRuleRepository.allRulesFlow
+    private val allRulesFlow = siteRuleStore.allRulesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    private val enabledRulesFlow = container.siteRuleRepository.enabledRulesFlow
+    private val enabledRulesFlow = siteRuleStore.enabledRulesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    private val settingsFlow = container.settingsRepository.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, com.lanhan.cilicili.data.local.AppSettings())
-    private val historyFlow = container.searchHistoryDao.observeRecent()
+    private val settingsFlow = settingsStore.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+    private val historyFlow = searchHistoryStore.recentKeywordsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    private val bookmarksFlow = bookmarkDao.observeAll()
+    private val bookmarksFlow = bookmarkStore.bookmarksFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private var searchJob: Job? = null
 
-    private val sortAndSessionFlow = combine(_sortOption, _sortAscending, _searchSessionId) { option, asc, session ->
-        Triple(option, asc, session)
+    /**
+     * Runs deduplication, keyword relevance scoring, secondary filtering, and sorting
+     * off the Main thread and strictly when raw results or filter criteria change.
+     */
+    private val computedResultsFlow = combine(_rawResults, _filterCriteria) { rawResults, criteria ->
+        rawResults to criteria
     }
-
-    val uiState: StateFlow<SearchUiState> = combine(
-        _query,
-        _activeKeyword,
-        _currentPage,
-        _isSearching,
-        _isLoadingMore,
-        _resolvingKey,
-        _rawResults,
-        _siteStates,
-        sortAndSessionFlow,
-        _minSizeFilter,
-        _secondaryFilterQuery,
-        _selectedSiteName,
-        bookmarksFlow,
-        _showBookmarksSheet,
-        historyFlow,
-        settingsFlow,
-        _sheetItem,
-        _cfTarget,
-        allRulesFlow,
-    ) { values ->
-        val query = values[0] as String
-        val activeKeyword = values[1] as String
-        val currentPage = values[2] as Int
-        val isSearching = values[3] as Boolean
-        val isLoadingMore = values[4] as Boolean
-        val resolvingKey = values[5] as String?
-        @Suppress("UNCHECKED_CAST")
-        val rawResults = values[6] as List<RawSiteResult>
-        @Suppress("UNCHECKED_CAST")
-        val siteStates = values[7] as List<SiteExecutionState>
-        @Suppress("UNCHECKED_CAST")
-        val sortAndSession = values[8] as Triple<SortOption, Boolean, Long>
-        val sortOption = sortAndSession.first
-        val sortAscending = sortAndSession.second
-        val searchSessionId = sortAndSession.third
-        val minSizeFilter = values[9] as MinSizeFilter
-        val secondaryFilterQuery = values[10] as String
-        val selectedSiteName = values[11] as String?
-        @Suppress("UNCHECKED_CAST")
-        val bookmarks = values[12] as List<BookmarkEntity>
-        val showBookmarksSheet = values[13] as Boolean
-        @Suppress("UNCHECKED_CAST")
-        val historyEntities = values[14] as List<SearchHistoryEntity>
-        val settings = values[15] as com.lanhan.cilicili.data.local.AppSettings
-        val sheetItem = values[16] as AggregatedMagnetItem?
-        val cfTarget = values[17] as CfChallengeTarget?
-        @Suppress("UNCHECKED_CAST")
-        val allRules = values[18] as List<SiteRule>
-
-        val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults)
-        val relevantPool = if (activeKeyword.isBlank()) {
-            aggregated
-        } else {
-            aggregated.filter { computeRelevanceScore(it, activeKeyword) > 0 }
+        .conflate()
+        .map { (rawResults, criteria) ->
+            if (rawResults.isEmpty()) {
+                ComputedSearchResults()
+            } else {
+                val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults)
+                val relevantPool = if (criteria.activeKeyword.isBlank()) {
+                    aggregated
+                } else {
+                    aggregated.filter {
+                        SearchRankingEngine.computeRelevanceScore(it, criteria.activeKeyword) > 0
+                    }
+                }
+                val displayed = SearchRankingEngine.filterAndSortResults(
+                    items = relevantPool,
+                    minSizeFilter = criteria.minSizeFilter,
+                    sortOption = criteria.sortOption,
+                    secondaryQuery = criteria.secondaryFilterQuery,
+                    selectedSiteName = criteria.selectedSiteName,
+                    activeKeyword = criteria.activeKeyword,
+                    sortAscending = criteria.sortAscending,
+                )
+                ComputedSearchResults(
+                    displayed = displayed,
+                    totalRelevantCount = relevantPool.size,
+                )
+            }
         }
-        val filtered = filterAndSortResults(
-            items = relevantPool,
-            minSizeFilter = minSizeFilter,
-            sortOption = sortOption,
-            secondaryQuery = secondaryFilterQuery,
-            selectedSiteName = selectedSiteName,
-            activeKeyword = activeKeyword,
-            sortAscending = sortAscending,
-        )
-        val bookmarkedKeySet = bookmarks.mapTo(LinkedHashSet(bookmarks.size)) { it.dedupKey }
+        .onEach {
+            if (batchCoalesceMs > 0L && _shellState.value.isSearching) {
+                delay(batchCoalesceMs)
+            }
+        }
+        .flowOn(computeDispatcher)
 
+    private val siteOverviewFlow = allRulesFlow.map { allRules ->
         val signalSample = allRules
             .sortedWith(
                 compareBy<SiteRule>(
@@ -213,62 +173,94 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
             .take(7)
             .map { SiteSignalBar(status = it.healthStatus, latencyMs = it.lastLatencyMs) }
 
-        SearchUiState(
-            query = query,
-            activeKeyword = activeKeyword,
-            currentPage = currentPage,
-            isSearching = isSearching,
-            isLoadingMore = isLoadingMore,
-            resolvingDedupKey = resolvingKey,
-            displayedResults = filtered,
-            totalAggregatedCount = relevantPool.size,
-            siteStates = siteStates,
-            sortOption = sortOption,
-            sortAscending = sortAscending,
-            searchSessionId = searchSessionId,
-            minSizeFilter = minSizeFilter,
-            secondaryFilterQuery = secondaryFilterQuery,
-            selectedSiteName = selectedSiteName,
-            bookmarks = bookmarks,
-            bookmarkedKeys = bookmarkedKeySet,
-            showBookmarksSheet = showBookmarksSheet,
-            history = historyEntities.map { it.keyword },
-            incognitoMode = settings.incognitoMode,
-            defaultAction = settings.defaultAction,
-            dohProvider = settings.dohProvider,
+        SiteOverviewSnapshot(
             totalSiteCount = allRules.size,
             enabledSiteCount = allRules.count { it.enabled },
             healthySiteCount = allRules.count { it.healthStatus == SiteHealthStatus.OK },
             signalBars = signalSample,
-            sheetItem = sheetItem,
-            cfChallengeTarget = cfTarget,
+        )
+    }.flowOn(computeDispatcher)
+
+    private val userDataFlow = combine(
+        bookmarksFlow,
+        historyFlow,
+        settingsFlow,
+    ) { bookmarks, history, settings ->
+        SearchUserData(
+            bookmarks = bookmarks,
+            bookmarkedKeys = bookmarks.mapTo(LinkedHashSet(bookmarks.size)) { it.dedupKey },
+            history = history,
+            settings = settings,
+        )
+    }
+
+    val uiState: StateFlow<SearchUiState> = combine(
+        _shellState,
+        _filterCriteria,
+        computedResultsFlow,
+        siteOverviewFlow,
+        userDataFlow,
+    ) { shell, criteria, results, siteOverview, userData ->
+        SearchUiState(
+            query = shell.query,
+            activeKeyword = criteria.activeKeyword,
+            currentPage = shell.currentPage,
+            isSearching = shell.isSearching,
+            isLoadingMore = shell.isLoadingMore,
+            resolvingDedupKey = shell.resolvingDedupKey,
+            displayedResults = results.displayed,
+            totalAggregatedCount = results.totalRelevantCount,
+            siteStates = shell.siteStates,
+            sortOption = criteria.sortOption,
+            sortAscending = criteria.sortAscending,
+            searchSessionId = shell.searchSessionId,
+            minSizeFilter = criteria.minSizeFilter,
+            secondaryFilterQuery = criteria.secondaryFilterQuery,
+            selectedSiteName = criteria.selectedSiteName,
+            bookmarks = userData.bookmarks,
+            bookmarkedKeys = userData.bookmarkedKeys,
+            showBookmarksSheet = shell.showBookmarksSheet,
+            history = userData.history,
+            incognitoMode = userData.settings.incognitoMode,
+            defaultAction = userData.settings.defaultAction,
+            dohProvider = userData.settings.dohProvider,
+            totalSiteCount = siteOverview.totalSiteCount,
+            enabledSiteCount = siteOverview.enabledSiteCount,
+            healthySiteCount = siteOverview.healthySiteCount,
+            signalBars = siteOverview.signalBars,
+            sheetItem = shell.sheetItem,
+            cfChallengeTarget = shell.cfChallengeTarget,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchUiState())
 
     fun onQueryChange(newValue: String) {
-        _query.value = newValue
+        _shellState.update { it.copy(query = newValue) }
     }
 
     fun onSecondaryFilterChange(newValue: String) {
-        _secondaryFilterQuery.value = newValue
+        _filterCriteria.update { it.copy(secondaryFilterQuery = newValue) }
     }
 
     fun toggleSiteFilter(siteName: String?) {
-        _selectedSiteName.update { current ->
-            if (siteName == null || current == siteName) null else siteName
+        _filterCriteria.update { current ->
+            val next = if (siteName == null || current.selectedSiteName == siteName) null else siteName
+            current.copy(selectedSiteName = next)
         }
     }
 
     fun clearSecondaryFilters() {
-        _secondaryFilterQuery.value = ""
-        _selectedSiteName.value = null
-        _minSizeFilter.value = MinSizeFilter.ALL
+        _filterCriteria.update {
+            it.copy(
+                secondaryFilterQuery = "",
+                selectedSiteName = null,
+                minSizeFilter = MinSizeFilter.ALL,
+            )
+        }
     }
 
     fun submitSearch(keywordOverride: String? = null) {
-        val keyword = (keywordOverride ?: _query.value).trim()
+        val keyword = (keywordOverride ?: _shellState.value.query).trim()
         if (keyword.isEmpty()) return
-        if (keywordOverride != null) _query.value = keyword
 
         val sites = enabledRulesFlow.value
         if (sites.isEmpty()) {
@@ -279,28 +271,35 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         searchJob?.cancel()
-        _searchSessionId.update { it + 1L }
-        _activeKeyword.value = keyword
-        _currentPage.value = 1
         _rawResults.value = emptyList()
-        _secondaryFilterQuery.value = ""
-        _selectedSiteName.value = null
-        _siteStates.value = sites.map { SiteExecutionState(it, SiteSearchStatus.Pending) }
-        _isSearching.value = true
-        _isLoadingMore.value = false
+        _filterCriteria.update {
+            it.copy(
+                activeKeyword = keyword,
+                secondaryFilterQuery = "",
+                selectedSiteName = null,
+            )
+        }
+        _shellState.update {
+            it.copy(
+                query = if (keywordOverride != null) keyword else it.query,
+                currentPage = 1,
+                isSearching = true,
+                isLoadingMore = false,
+                searchSessionId = it.searchSessionId + 1L,
+                siteStates = sites.map { site -> SiteExecutionState(site, SiteSearchStatus.Pending) },
+            )
+        }
 
         val settings = settingsFlow.value
         if (!settings.incognitoMode) {
             viewModelScope.launch {
-                container.searchHistoryDao.upsert(
-                    SearchHistoryEntity(keyword = keyword, searchedAt = System.currentTimeMillis()),
-                )
+                searchHistoryStore.record(keyword)
             }
         }
 
         searchJob = viewModelScope.launch {
             try {
-                container.searchOrchestrator.searchStreaming(
+                searchOrchestrator.searchStreaming(
                     keyword = keyword,
                     page = 1,
                     sites = sites,
@@ -309,24 +308,24 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                     handleStreamEvent(event)
                 }
             } finally {
-                _isSearching.value = false
+                _shellState.update { it.copy(isSearching = false) }
             }
         }
     }
 
     fun loadNextPage() {
-        val keyword = _activeKeyword.value
-        if (keyword.isBlank() || _isSearching.value || _isLoadingMore.value) return
+        val keyword = _filterCriteria.value.activeKeyword
+        val shell = _shellState.value
+        if (keyword.isBlank() || shell.isSearching || shell.isLoadingMore) return
         val sites = enabledRulesFlow.value
         if (sites.isEmpty()) return
 
-        val nextPage = _currentPage.value + 1
-        _currentPage.value = nextPage
-        _isLoadingMore.value = true
+        val nextPage = shell.currentPage + 1
+        _shellState.update { it.copy(currentPage = nextPage, isLoadingMore = true) }
 
         searchJob = viewModelScope.launch {
             try {
-                container.searchOrchestrator.searchStreaming(
+                searchOrchestrator.searchStreaming(
                     keyword = keyword,
                     page = nextPage,
                     sites = sites,
@@ -335,78 +334,85 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                     handleStreamEvent(event)
                 }
             } finally {
-                _isLoadingMore.value = false
+                _shellState.update { it.copy(isLoadingMore = false) }
             }
         }
     }
 
     fun cancelSearch() {
         searchJob?.cancel()
-        _isSearching.value = false
-        _isLoadingMore.value = false
+        _shellState.update { it.copy(isSearching = false, isLoadingMore = false) }
     }
 
     fun setSortOption(option: SortOption) {
-        _sortOption.value = option
-        _sortAscending.value = false
+        _filterCriteria.update { it.copy(sortOption = option, sortAscending = false) }
     }
 
     fun selectOrToggleSort(option: SortOption) {
-        if (option == _sortOption.value && option.supportsDirection) {
-            _sortAscending.update { !it }
-        } else {
-            _sortOption.value = option
-            _sortAscending.value = false
+        _filterCriteria.update { current ->
+            if (option == current.sortOption && option.supportsDirection) {
+                current.copy(sortAscending = !current.sortAscending)
+            } else {
+                current.copy(sortOption = option, sortAscending = false)
+            }
         }
     }
 
     fun setMinSizeFilter(filter: MinSizeFilter) {
-        _minSizeFilter.value = filter
+        _filterCriteria.update { it.copy(minSizeFilter = filter) }
     }
 
     fun toggleIncognito() {
         viewModelScope.launch {
-            container.settingsRepository.setIncognitoMode(!settingsFlow.value.incognitoMode)
+            settingsStore.setIncognitoMode(!settingsFlow.value.incognitoMode)
         }
     }
 
     fun clearSearch() {
         searchJob?.cancel()
-        _query.value = ""
-        _activeKeyword.value = ""
-        _currentPage.value = 1
         _rawResults.value = emptyList()
-        _siteStates.value = emptyList()
-        _secondaryFilterQuery.value = ""
-        _selectedSiteName.value = null
-        _isSearching.value = false
-        _isLoadingMore.value = false
+        _filterCriteria.update {
+            it.copy(
+                activeKeyword = "",
+                secondaryFilterQuery = "",
+                selectedSiteName = null,
+            )
+        }
+        _shellState.update {
+            it.copy(
+                query = "",
+                currentPage = 1,
+                isSearching = false,
+                isLoadingMore = false,
+                siteStates = emptyList(),
+            )
+        }
     }
 
     fun deleteHistoryItem(keyword: String) {
         viewModelScope.launch {
-            container.searchHistoryDao.delete(keyword)
+            searchHistoryStore.delete(keyword)
         }
     }
 
     fun clearHistory() {
         viewModelScope.launch {
-            container.searchHistoryDao.clearAll()
+            searchHistoryStore.clearAll()
         }
     }
 
     fun setShowBookmarksSheet(show: Boolean) {
-        _showBookmarksSheet.value = show
+        _shellState.update { it.copy(showBookmarksSheet = show) }
     }
 
     fun toggleBookmark(item: AggregatedMagnetItem) {
         viewModelScope.launch {
             val isAlreadyBookmarked = bookmarksFlow.value.any { it.dedupKey == item.dedupKey }
             if (isAlreadyBookmarked) {
-                bookmarkDao.deleteByKey(item.dedupKey)
+                bookmarkStore.deleteByKey(item.dedupKey)
                 _effects.send(SearchEffect.Message("已从收藏夹移除"))
             } else {
-                bookmarkDao.upsert(item.toBookmarkEntity())
+                bookmarkStore.upsert(item.toBookmark())
                 if (settingsFlow.value.incognitoMode) {
                     _effects.send(SearchEffect.Message("无痕模式下已暂存至本地收藏夹，用完可一键清空"))
                 } else {
@@ -418,13 +424,13 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     fun removeBookmark(dedupKey: String) {
         viewModelScope.launch {
-            bookmarkDao.deleteByKey(dedupKey)
+            bookmarkStore.deleteByKey(dedupKey)
         }
     }
 
     fun clearAllBookmarks() {
         viewModelScope.launch {
-            bookmarkDao.clearAll()
+            bookmarkStore.clearAll()
             _effects.send(SearchEffect.Message("已清空本地收藏夹"))
         }
     }
@@ -436,9 +442,9 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                 _effects.send(SearchEffect.Message("收藏夹为空"))
                 return@launch
             }
-            val magnets = current.mapNotNull { entity ->
-                entity.magnetUri?.takeIf { it.isNotBlank() }
-                    ?: entity.infoHash?.takeIf { it.isNotBlank() }?.let { "magnet:?xt=urn:btih:$it" }
+            val magnets = current.mapNotNull { bookmark ->
+                bookmark.magnetUri?.takeIf { it.isNotBlank() }
+                    ?: bookmark.infoHash?.takeIf { it.isNotBlank() }?.let { "magnet:?xt=urn:btih:$it" }
             }.distinct()
             if (magnets.isEmpty()) {
                 _effects.send(SearchEffect.Message("收藏项需先点击单条「复制/下载」解析磁力链接"))
@@ -454,37 +460,36 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun executeBookmarkAction(bookmark: BookmarkEntity, action: MagnetIntentAction) {
+    fun executeBookmarkAction(bookmark: Bookmark, action: MagnetIntentAction) {
         executeMagnetAction(bookmark.toAggregatedMagnetItem(), action)
     }
 
     fun onResultClicked(item: AggregatedMagnetItem) {
         when (settingsFlow.value.defaultAction) {
-            DefaultResultAction.ASK -> _sheetItem.value = item
+            DefaultResultAction.ASK -> _shellState.update { it.copy(sheetItem = item) }
             DefaultResultAction.COPY -> executeMagnetAction(item, MagnetIntentAction.COPY)
             DefaultResultAction.OPEN_DOWNLOADER -> executeMagnetAction(item, MagnetIntentAction.OPEN_DOWNLOADER)
         }
     }
 
     fun dismissSheet() {
-        _sheetItem.value = null
+        _shellState.update { it.copy(sheetItem = null) }
     }
 
     fun executeMagnetAction(item: AggregatedMagnetItem, action: MagnetIntentAction) {
-        _sheetItem.value = null
+        _shellState.update { it.copy(sheetItem = null) }
         if (!item.magnetUri.isNullOrBlank()) {
             dispatchResolvedMagnet(item.magnetUri, action)
             return
         }
         viewModelScope.launch {
-            _resolvingKey.value = item.dedupKey
+            _shellState.update { it.copy(resolvingDedupKey = item.dedupKey) }
             val rulesById = allRulesFlow.value.associateBy { it.id }
-            val result = container.searchOrchestrator.resolveMagnet(item, rulesById)
-            _resolvingKey.value = null
+            val result = searchOrchestrator.resolveMagnet(item, rulesById)
+            _shellState.update { it.copy(resolvingDedupKey = null) }
 
             when (result) {
                 is DetailResolveResult.Success -> {
-                    // Cache resolved magnet in rawResults so UI shows it immediately
                     _rawResults.update { list ->
                         list.map { raw ->
                             if (raw.dedupKey == item.dedupKey) {
@@ -494,10 +499,9 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                             }
                         }
                     }
-                    // Sync resolved magnetUri back into bookmarks if this item is bookmarked
                     val existingBookmark = bookmarksFlow.value.firstOrNull { it.dedupKey == item.dedupKey }
                     if (existingBookmark != null) {
-                        bookmarkDao.upsert(
+                        bookmarkStore.upsert(
                             existingBookmark.copy(
                                 magnetUri = result.magnetUri,
                                 infoHash = result.infoHash ?: existingBookmark.infoHash,
@@ -508,13 +512,17 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 is DetailResolveResult.ChallengeRequired -> {
                     val primary = item.primarySource
-                    _cfTarget.value = CfChallengeTarget(
-                        siteId = primary.siteId,
-                        siteName = primary.siteName,
-                        challengeUrl = result.challengeUrl,
-                        retryItem = item,
-                        retryAction = action,
-                    )
+                    _shellState.update {
+                        it.copy(
+                            cfChallengeTarget = CfChallengeTarget(
+                                siteId = primary.siteId,
+                                siteName = primary.siteName,
+                                challengeUrl = result.challengeUrl,
+                                retryItem = item,
+                                retryAction = action,
+                            ),
+                        )
+                    }
                 }
                 is DetailResolveResult.Failed -> {
                     _effects.send(SearchEffect.Message("提取磁力失败: ${result.reason}"))
@@ -524,35 +532,38 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun openCfChallengeForSite(site: SiteRule, challengeUrl: String) {
-        _cfTarget.value = CfChallengeTarget(
-            siteId = site.id,
-            siteName = site.name,
-            challengeUrl = challengeUrl,
-        )
+        _shellState.update {
+            it.copy(
+                cfChallengeTarget = CfChallengeTarget(
+                    siteId = site.id,
+                    siteName = site.name,
+                    challengeUrl = challengeUrl,
+                ),
+            )
+        }
     }
 
     fun dismissCfChallenge() {
-        _cfTarget.value = null
+        _shellState.update { it.copy(cfChallengeTarget = null) }
     }
 
     fun onCfVerified(host: String, cookieHeader: String, userAgent: String) {
-        val target = _cfTarget.value ?: return
-        _cfTarget.value = null
-        container.sessionStore.save(host, cookieHeader, userAgent)
+        val target = _shellState.value.cfChallengeTarget ?: return
+        _shellState.update { it.copy(cfChallengeTarget = null) }
+        sessionStore.save(host, cookieHeader, userAgent)
 
         if (target.retryItem != null && target.retryAction != null) {
             executeMagnetAction(target.retryItem, target.retryAction)
             return
         }
 
-        // Retry that single site's search with the new CF session
         val site = allRulesFlow.value.firstOrNull { it.id == target.siteId } ?: return
-        val keyword = _activeKeyword.value
+        val keyword = _filterCriteria.value.activeKeyword
         if (keyword.isBlank()) return
 
         viewModelScope.launch {
             updateSiteState(site, SiteSearchStatus.Running)
-            val (status, items) = container.searchOrchestrator.searchSingleSite(site, keyword, _currentPage.value)
+            val (status, items) = searchOrchestrator.searchSingleSite(site, keyword, _shellState.value.currentPage)
             if (items.isNotEmpty()) {
                 _rawResults.update { it + items }
             }
@@ -582,101 +593,23 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun updateSiteState(site: SiteRule, status: SiteSearchStatus) {
-        _siteStates.update { list ->
+        _shellState.update { shell ->
+            val list = shell.siteStates
             val idx = list.indexOfFirst { it.site.id == site.id }
-            if (idx >= 0) {
+            val updated = if (idx >= 0) {
                 list.toMutableList().apply { this[idx] = SiteExecutionState(site, status) }
             } else {
                 list + SiteExecutionState(site, status)
             }
+            shell.copy(siteStates = updated)
         }
     }
 
     companion object {
-        private val WHITESPACE_REGEX = Regex("\\s+")
-        private val HASH_QUERY_REGEX = Regex("^[0-9a-fA-F]{32,40}$")
-        private val BTIH_IN_MAGNET_REGEX = Regex("btih:([0-9a-fA-F]{32,40})", RegexOption.IGNORE_CASE)
-        private val ASCII_TOKEN_REGEX = Regex("[a-z0-9]+")
-        private val CJK_RUN_REGEX = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]+")
-        private val SEPARATOR_STRIP_REGEX = Regex("[\\s._\\-\\[\\]()【】（）:：,，/\\\\·+]+")
+        const val DEFAULT_BATCH_COALESCE_MS = 60L
 
-        /**
-         * Computes a relevance score for [item] against [activeKeyword].
-         * Returns `0` when the item does not match the query at all (filtering out fallback
-         * "top 100" noise returned by APIs like apibay.org on unsupported CJK keywords).
-         */
-        fun computeRelevanceScore(item: AggregatedMagnetItem, activeKeyword: String): Int {
-            val rawKw = activeKeyword.trim()
-            if (rawKw.isEmpty()) return 1
-
-            val lowerKw = rawKw.lowercase()
-            val titleLower = item.title.lowercase()
-
-            // Direct InfoHash / magnet search
-            val magnetHash = BTIH_IN_MAGNET_REGEX.find(rawKw)?.groupValues?.getOrNull(1)?.lowercase()
-            val exactHash = when {
-                magnetHash != null -> magnetHash
-                HASH_QUERY_REGEX.matches(lowerKw) -> lowerKw
-                else -> null
-            }
-            if (exactHash != null) {
-                val itemHash = item.infoHash?.lowercase().orEmpty()
-                val itemMagnet = item.magnetUri?.lowercase().orEmpty()
-                return if (itemHash.contains(exactHash) || itemMagnet.contains(exactHash) || titleLower.contains(exactHash)) {
-                    2000
-                } else {
-                    0
-                }
-            }
-
-            val titleCompact = SEPARATOR_STRIP_REGEX.replace(titleLower, "")
-            val kwCompact = SEPARATOR_STRIP_REGEX.replace(lowerKw, "")
-            val exactMatch = kwCompact.isNotEmpty() && titleCompact.contains(kwCompact)
-
-            val tokens = extractQueryTokens(lowerKw)
-            if (tokens.isEmpty()) return 1
-
-            val matchedCount = tokens.count { token ->
-                titleLower.contains(token) || titleCompact.contains(token)
-            }
-            if (!exactMatch && matchedCount == 0) {
-                return 0
-            }
-
-            var score = 0
-            if (exactMatch) {
-                score += 1000
-                val idx = titleCompact.indexOf(kwCompact)
-                if (idx in 0..8) score += 80
-            }
-            score += (matchedCount * 400) / tokens.size
-            score += minOf((item.sources.size - 1).coerceAtLeast(0), 5) * 60
-            score += minOf((item.seeders ?: 0).coerceAtLeast(0), 200)
-            if (item.sizeBytes > 0L) score += 40
-            if (item.dateText.isNotBlank()) score += 20
-            return score
-        }
-
-        private fun extractQueryTokens(lowerKeyword: String): List<String> {
-            val result = LinkedHashSet<String>()
-            ASCII_TOKEN_REGEX.findAll(lowerKeyword).forEach { match ->
-                val tok = match.value
-                if (tok.isNotEmpty()) result.add(tok)
-            }
-            CJK_RUN_REGEX.findAll(lowerKeyword).forEach { match ->
-                val run = match.value
-                if (run.isNotEmpty()) {
-                    result.add(run)
-                    // Add 2-char bigrams for partial CJK title matching (e.g. "蜘蛛侠" -> "蜘蛛", "蛛侠")
-                    if (run.length >= 3) {
-                        for (i in 0..run.length - 2) {
-                            result.add(run.substring(i, i + 2))
-                        }
-                    }
-                }
-            }
-            return result.toList()
-        }
+        fun computeRelevanceScore(item: AggregatedMagnetItem, activeKeyword: String): Int =
+            SearchRankingEngine.computeRelevanceScore(item, activeKeyword)
 
         fun filterAndSortResults(
             items: List<AggregatedMagnetItem>,
@@ -686,88 +619,14 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
             selectedSiteName: String? = null,
             activeKeyword: String = "",
             sortAscending: Boolean = false,
-        ): List<AggregatedMagnetItem> {
-            val tokens = secondaryQuery
-                .trim()
-                .split(WHITESPACE_REGEX)
-                .filter { it.isNotBlank() }
-
-            val includeTerms = mutableListOf<String>()
-            val excludeTerms = mutableListOf<String>()
-            for (token in tokens) {
-                if (token.startsWith("-") || token.startsWith("!")) {
-                    val term = token.substring(1).trim()
-                    if (term.isNotEmpty()) {
-                        excludeTerms.add(term)
-                    }
-                } else {
-                    includeTerms.add(token)
-                }
-            }
-
-            val siteFilter = selectedSiteName?.takeIf { it.isNotBlank() }
-            val scored = ArrayList<Pair<AggregatedMagnetItem, Int>>(items.size)
-
-            for (item in items) {
-                val relevance = if (activeKeyword.isBlank()) 1 else computeRelevanceScore(item, activeKeyword)
-                if (relevance <= 0) continue
-
-                if (minSizeFilter.minBytes > 0 && item.sizeBytes < minSizeFilter.minBytes) continue
-                if (siteFilter != null && item.sources.none { it.siteName == siteFilter }) continue
-                if (excludeTerms.isNotEmpty() && excludeTerms.any { term -> item.title.contains(term, ignoreCase = true) }) {
-                    continue
-                }
-                if (includeTerms.isNotEmpty()) {
-                    val allMatched = includeTerms.all { term ->
-                        item.title.contains(term, ignoreCase = true) ||
-                            item.sources.any { src -> src.siteName.contains(term, ignoreCase = true) }
-                    }
-                    if (!allMatched) continue
-                }
-                scored.add(item to relevance)
-            }
-
-            return when (sortOption) {
-                SortOption.RELEVANCE -> scored
-                    .sortedByDescending { it.second }
-                    .map { it.first }
-
-                SortOption.SEEDERS_DESC -> if (sortAscending) {
-                    scored.map { it.first }.sortedWith(
-                        compareBy<AggregatedMagnetItem> { it.seeders == null }
-                            .thenBy { it.seeders ?: Int.MAX_VALUE },
-                    )
-                } else {
-                    scored.map { it.first }.sortedByDescending { it.seeders ?: -1 }
-                }
-
-                SortOption.SIZE_DESC -> if (sortAscending) {
-                    scored.map { it.first }.sortedWith(
-                        compareBy<AggregatedMagnetItem> { it.sizeBytes <= 0L }
-                            .thenBy { it.sizeBytes },
-                    )
-                } else {
-                    scored.map { it.first }.sortedByDescending { it.sizeBytes }
-                }
-
-                SortOption.DATE_DESC -> if (sortAscending) {
-                    scored.map { it.first }.sortedWith(
-                        compareBy<AggregatedMagnetItem> { it.dateText.isBlank() }
-                            .thenBy { it.dateText },
-                    )
-                } else {
-                    scored.map { it.first }.sortedWith(
-                        compareBy<AggregatedMagnetItem> { it.dateText.isBlank() }
-                            .thenByDescending { it.dateText },
-                    )
-                }
-            }
-        }
-    }
-
-    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            SearchViewModel(container) as T
+        ): List<AggregatedMagnetItem> = SearchRankingEngine.filterAndSortResults(
+            items = items,
+            minSizeFilter = minSizeFilter,
+            sortOption = sortOption,
+            secondaryQuery = secondaryQuery,
+            selectedSiteName = selectedSiteName,
+            activeKeyword = activeKeyword,
+            sortAscending = sortAscending,
+        )
     }
 }

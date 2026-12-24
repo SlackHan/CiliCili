@@ -9,8 +9,11 @@ import com.lanhan.cilicili.domain.model.SiteRequestDto
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteRuleDto
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -242,5 +245,39 @@ class SearchOrchestratorTest {
         assertTrue(resolved is DetailResolveResult.Success)
         val success = resolved as DetailResolveResult.Success
         assertEquals("dddddddddddddddddddddddddddddddddddddddd", success.infoHash)
+    }
+
+    @Test
+    fun `cancelling search cancels underlying okhttp call promptly`() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("<html><body>slow</body></html>")
+                    .setBodyDelay(5, TimeUnit.SECONDS)
+        }
+
+        val slowSite = SiteRule.fromDto(
+            SiteRuleDto(
+                id = 999,
+                name = "SlowSite",
+                request = SiteRequestDto(mainUrl = baseUrl, searchUrl = "$baseUrl/slow?q=[keyword]"),
+                expressionModel = ExpressionModelDto(group = "//div", title = "./a"),
+            ),
+            0,
+        )
+        val client = HttpClientFactory.create(timeoutSeconds = 15)
+        val orchestrator = SearchOrchestrator(SiteHttpFetcher({ client }, SiteSessionStore()))
+
+        val startMs = System.currentTimeMillis()
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            orchestrator.searchSingleSite(slowSite, "slow")
+        }
+        Thread.sleep(150)
+        job.cancelAndJoin()
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        assertTrue("Expected fast cancellation (<1500ms), actual=${elapsedMs}ms", elapsedMs < 1500L)
     }
 }

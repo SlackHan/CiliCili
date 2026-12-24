@@ -10,9 +10,11 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Builds [OkHttpClient] instances with configurable timeout and optional DoH resolution.
+ * All derived clients share the same underlying [OkHttpClient] connection pool and dispatcher.
  */
 object HttpClientFactory {
 
+    private val sharedBaseClient: OkHttpClient by lazy { OkHttpClient() }
     private val PRIVATE_HOST_SUFFIXES = listOf(".ts.net", ".local", ".lan", ".internal", ".arpa")
     private val IPV4_LITERAL_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
 
@@ -21,7 +23,7 @@ object HttpClientFactory {
         timeoutSeconds: Int = 12,
     ): OkHttpClient {
         val timeout = timeoutSeconds.coerceIn(5, 60).toLong()
-        val bootstrapClient = OkHttpClient.Builder()
+        val bootstrapClient = sharedBaseClient.newBuilder()
             .connectTimeout(timeout, TimeUnit.SECONDS)
             .readTimeout(timeout, TimeUnit.SECONDS)
             .writeTimeout(timeout, TimeUnit.SECONDS)

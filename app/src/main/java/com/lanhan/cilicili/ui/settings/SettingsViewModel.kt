@@ -1,15 +1,17 @@
 package com.lanhan.cilicili.ui.settings
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.lanhan.cilicili.AppContainer
 import com.lanhan.cilicili.BuildConfig
-import com.lanhan.cilicili.data.local.AppSettings
+import com.lanhan.cilicili.domain.model.AppSettings
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ThemeMode
+import com.lanhan.cilicili.domain.port.SearchHistoryStore
+import com.lanhan.cilicili.domain.port.SessionStore
+import com.lanhan.cilicili.domain.port.SettingsStore
 import com.lanhan.cilicili.domain.update.AppUpdateChecker
 import com.lanhan.cilicili.domain.update.ReleaseInfo
 import kotlinx.coroutines.channels.Channel
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val verifiedCfHostCount: Int = 0,
@@ -30,8 +33,11 @@ data class SettingsUiState(
 )
 
 class SettingsViewModel(
-    private val container: AppContainer,
-    private val updateChecker: AppUpdateChecker = AppUpdateChecker(container.fetcher),
+    private val settingsStore: SettingsStore,
+    private val sessionStore: SessionStore,
+    private val searchHistoryStore: SearchHistoryStore,
+    private val updateChecker: AppUpdateChecker,
+    private val currentVersionProvider: () -> String = { BuildConfig.VERSION_NAME },
 ) : ViewModel() {
 
     private val _messages = Channel<String>(Channel.BUFFERED)
@@ -41,9 +47,9 @@ class SettingsViewModel(
     private val _latestRelease = MutableStateFlow<ReleaseInfo?>(null)
 
     val uiState: StateFlow<SettingsUiState> = combine(
-        container.settingsRepository.settingsFlow,
-        container.sessionStore.verifiedHostsFlow,
-        container.searchHistoryDao.observeRecent(),
+        settingsStore.settingsFlow,
+        sessionStore.verifiedHostsFlow,
+        searchHistoryStore.recentKeywordsFlow,
         _isCheckingUpdate,
         _latestRelease,
     ) { settings, hosts, history, isCheckingUpdate, latestRelease ->
@@ -57,57 +63,57 @@ class SettingsViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
     fun setDohProvider(provider: DohProvider) {
-        viewModelScope.launch { container.settingsRepository.setDohProvider(provider) }
+        viewModelScope.launch { settingsStore.setDohProvider(provider) }
     }
 
     fun setMaxConcurrency(value: Int) {
-        viewModelScope.launch { container.settingsRepository.setMaxConcurrency(value) }
+        viewModelScope.launch { settingsStore.setMaxConcurrency(value) }
     }
 
     fun setTimeoutSeconds(value: Int) {
-        viewModelScope.launch { container.settingsRepository.setTimeoutSeconds(value) }
+        viewModelScope.launch { settingsStore.setTimeoutSeconds(value) }
     }
 
     fun setIncognitoMode(enabled: Boolean) {
-        viewModelScope.launch { container.settingsRepository.setIncognitoMode(enabled) }
+        viewModelScope.launch { settingsStore.setIncognitoMode(enabled) }
     }
 
     fun setDefaultAction(action: DefaultResultAction) {
-        viewModelScope.launch { container.settingsRepository.setDefaultAction(action) }
+        viewModelScope.launch { settingsStore.setDefaultAction(action) }
     }
 
     fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { container.settingsRepository.setThemeMode(mode) }
+        viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
     fun setColorStyle(style: ColorStyle) {
-        viewModelScope.launch { container.settingsRepository.setColorStyle(style) }
+        viewModelScope.launch { settingsStore.setColorStyle(style) }
     }
 
     fun setSeedColorArgb(argb: Long) {
-        viewModelScope.launch { container.settingsRepository.setSeedColorArgb(argb) }
+        viewModelScope.launch { settingsStore.setSeedColorArgb(argb) }
     }
 
     fun setPureBlack(enabled: Boolean) {
-        viewModelScope.launch { container.settingsRepository.setPureBlack(enabled) }
+        viewModelScope.launch { settingsStore.setPureBlack(enabled) }
     }
 
     fun setLiquidGlass(enabled: Boolean) {
-        viewModelScope.launch { container.settingsRepository.setLiquidGlass(enabled) }
+        viewModelScope.launch { settingsStore.setLiquidGlass(enabled) }
     }
 
     fun setDynamicColor(enabled: Boolean) {
-        viewModelScope.launch { container.settingsRepository.setDynamicColor(enabled) }
+        viewModelScope.launch { settingsStore.setDynamicColor(enabled) }
     }
 
     fun clearCfSessions() {
-        container.sessionStore.clearAll()
+        sessionStore.clearAll()
         viewModelScope.launch { _messages.send("已清除全部站点过盾 Cookie 缓存") }
     }
 
     fun clearSearchHistory() {
         viewModelScope.launch {
-            container.searchHistoryDao.clearAll()
+            searchHistoryStore.clearAll()
             _messages.send("已清空本地搜索历史")
         }
     }
@@ -117,7 +123,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             _isCheckingUpdate.value = true
             try {
-                val currentVersion = BuildConfig.VERSION_NAME
+                val currentVersion = currentVersionProvider()
                 updateChecker.checkForUpdate(currentVersion)
                     .onSuccess { release ->
                         if (release.hasUpdate) {
@@ -137,11 +143,5 @@ class SettingsViewModel(
 
     fun dismissUpdateDialog() {
         _latestRelease.value = null
-    }
-
-    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            SettingsViewModel(container) as T
     }
 }

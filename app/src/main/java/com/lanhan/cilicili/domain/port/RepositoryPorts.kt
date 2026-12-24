@@ -1,0 +1,77 @@
+package com.lanhan.cilicili.domain.port
+
+import com.lanhan.cilicili.domain.model.AppSettings
+import com.lanhan.cilicili.domain.model.Bookmark
+import com.lanhan.cilicili.domain.model.ColorStyle
+import com.lanhan.cilicili.domain.model.DefaultResultAction
+import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.SiteHealthStatus
+import com.lanhan.cilicili.domain.model.SiteRule
+import com.lanhan.cilicili.domain.model.ThemeMode
+import kotlinx.coroutines.flow.Flow
+
+interface SiteRuleStore {
+    val allRulesFlow: Flow<List<SiteRule>>
+    val enabledRulesFlow: Flow<List<SiteRule>>
+
+    suspend fun ensureSeeded()
+    suspend fun seedMissingPublicSources(): Int
+    suspend fun resetToDefaults(preserveApiSources: Boolean = true): Int
+    suspend fun importFromJson(
+        rawJson: String,
+        replaceAll: Boolean = false,
+        preserveApiSources: Boolean = true,
+        deactivateMissingPublicSites: Boolean = false,
+    ): Int
+    suspend fun exportToJson(): String
+    suspend fun setEnabled(id: Long, enabled: Boolean)
+    suspend fun upsertRule(rule: SiteRule)
+    suspend fun deleteRule(id: Long)
+    suspend fun nextCustomRuleId(): Long
+    suspend fun nextSortOrder(): Int
+    suspend fun updateHealth(
+        id: Long,
+        status: SiteHealthStatus,
+        latencyMs: Long?,
+        errorMessage: String?,
+    )
+    suspend fun enableOnlyHealthy()
+    suspend fun enableAll()
+}
+
+interface SettingsStore {
+    val settingsFlow: Flow<AppSettings>
+
+    suspend fun setDohProvider(provider: DohProvider)
+    suspend fun setMaxConcurrency(value: Int)
+    suspend fun setTimeoutSeconds(value: Int)
+    suspend fun setIncognitoMode(enabled: Boolean)
+    suspend fun setDefaultAction(action: DefaultResultAction)
+    suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun setColorStyle(style: ColorStyle)
+    suspend fun setSeedColorArgb(argb: Long)
+    suspend fun setPureBlack(enabled: Boolean)
+    suspend fun setLiquidGlass(enabled: Boolean)
+    suspend fun setDynamicColor(enabled: Boolean)
+    suspend fun setSubscriptionUrl(url: String)
+    suspend fun setAutoSyncSubscription(enabled: Boolean)
+    suspend fun recordSubscriptionSync(timestampMs: Long, summary: String)
+    suspend fun recordSubscriptionSyncFailure(summary: String)
+    suspend fun markBuiltInPublicSourcesSeeded()
+}
+
+interface BookmarkStore {
+    val bookmarksFlow: Flow<List<Bookmark>>
+
+    suspend fun upsert(bookmark: Bookmark)
+    suspend fun deleteByKey(dedupKey: String)
+    suspend fun clearAll()
+}
+
+interface SearchHistoryStore {
+    val recentKeywordsFlow: Flow<List<String>>
+
+    suspend fun record(keyword: String, searchedAt: Long = System.currentTimeMillis())
+    suspend fun delete(keyword: String)
+    suspend fun clearAll()
+}

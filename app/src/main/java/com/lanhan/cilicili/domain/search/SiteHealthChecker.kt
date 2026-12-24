@@ -1,16 +1,18 @@
 package com.lanhan.cilicili.domain.search
 
-import com.lanhan.cilicili.data.local.SiteRuleRepository
-import com.lanhan.cilicili.data.network.FetchResult
-import com.lanhan.cilicili.data.network.SiteHttpFetcher
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.parser.RuleExtractor
+import com.lanhan.cilicili.domain.parser.SiteParserRegistry
+import com.lanhan.cilicili.domain.port.FetchResult
+import com.lanhan.cilicili.domain.port.SiteFetcher
+import com.lanhan.cilicili.domain.port.SiteRuleStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class HealthCheckProgress(
     val completed: Int,
@@ -22,8 +24,9 @@ data class HealthCheckProgress(
  * Concurrently probes configured sites with a test keyword and persists health status & latency.
  */
 class SiteHealthChecker(
-    private val fetcher: SiteHttpFetcher,
-    private val ruleRepository: SiteRuleRepository,
+    private val fetcher: SiteFetcher,
+    private val ruleStore: SiteRuleStore,
+    private val parserRegistry: SiteParserRegistry = SiteParserRegistry.default(),
 ) {
     fun checkAll(
         sites: List<SiteRule>,
@@ -33,25 +36,20 @@ class SiteHealthChecker(
         val total = sites.size
         if (total == 0) return@channelFlow
         val semaphore = Semaphore(maxConcurrency.coerceIn(1, 12))
-        var completed = 0
-        val lock = Any()
+        val completed = AtomicInteger(0)
 
         sites.forEach { site ->
             launch {
                 val (status, latency, errorMsg) = semaphore.withPermit {
                     probeSingleSite(site, probeKeyword)
                 }
-                ruleRepository.updateHealth(
+                ruleStore.updateHealth(
                     id = site.id,
                     status = status,
                     latencyMs = latency,
                     errorMessage = errorMsg,
                 )
-                val progress = synchronized(lock) {
-                    completed += 1
-                    HealthCheckProgress(completed, total, site.name)
-                }
-                send(progress)
+                send(HealthCheckProgress(completed.incrementAndGet(), total, site.name))
             }
         }
     }
@@ -64,7 +62,7 @@ class SiteHealthChecker(
         return when (val res = fetcher.fetch(site, url)) {
             is FetchResult.Success -> {
                 val parsed = runCatching {
-                    RuleExtractor.parseSearchResponse(site, res.html, res.finalUrl)
+                    parserRegistry.parseSearch(site, res.html, res.finalUrl)
                 }
                 parsed.fold(
                     onSuccess = { items ->

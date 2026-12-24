@@ -91,13 +91,14 @@ data class SiteRule(
     val lastCheckedAt: Long? = null,
     val lastErrorMessage: String? = null,
 ) {
-    val host: String
-        get() = runCatching {
+    val host: String by lazy(LazyThreadSafetyMode.NONE) {
+        runCatching {
             val candidate = searchUrl.ifBlank { mainUrl }
-                .replace(Regex("\\[[^\\]]*]"), "x")
-                .replace(Regex("\\{[^}]*}"), "x")
+                .replace(BRACKET_PLACEHOLDER_REGEX, "x")
+                .replace(BRACE_PLACEHOLDER_REGEX, "x")
             java.net.URI(candidate).host.orEmpty()
         }.getOrDefault("")
+    }
 
     fun toDto(): SiteRuleDto = SiteRuleDto(
         id = id,
@@ -124,6 +125,9 @@ data class SiteRule(
     )
 
     companion object {
+        private val BRACKET_PLACEHOLDER_REGEX = Regex("\\[[^\\]]*\\]")
+        private val BRACE_PLACEHOLDER_REGEX = Regex("\\{[^}]*\\}")
+
         fun fromDto(dto: SiteRuleDto, sortOrder: Int): SiteRule = SiteRule(
             id = dto.id,
             name = dto.name.trim(),

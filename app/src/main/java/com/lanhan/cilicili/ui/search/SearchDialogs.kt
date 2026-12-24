@@ -27,7 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.lanhan.cilicili.data.local.BookmarkEntity
+import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
 import com.lanhan.cilicili.domain.model.SiteExecutionState
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
@@ -343,14 +343,14 @@ internal fun SiteExecutionRow(
 
 @Composable
 internal fun BookmarksBottomSheet(
-    bookmarks: List<BookmarkEntity>,
+    bookmarks: List<Bookmark>,
     incognitoMode: Boolean,
     resolvingDedupKey: String?,
     onDismiss: () -> Unit,
     onCopyAllMagnets: () -> Unit,
     onClearAll: () -> Unit,
-    onCopyBookmark: (BookmarkEntity) -> Unit,
-    onDownloadBookmark: (BookmarkEntity) -> Unit,
+    onCopyBookmark: (Bookmark) -> Unit,
+    onDownloadBookmark: (Bookmark) -> Unit,
     onRemoveBookmark: (String) -> Unit,
 ) {
     PrismBottomSheet(onDismissRequest = onDismiss) {
@@ -433,7 +433,7 @@ internal fun BookmarksBottomSheet(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BookmarkGroupedRow(
-    bookmark: BookmarkEntity,
+    bookmark: Bookmark,
     isResolving: Boolean,
     onCopyClick: () -> Unit,
     onDownloadClick: () -> Unit,
@@ -459,15 +459,7 @@ private fun BookmarkGroupedRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                val allSites = bookmark.sourceNames
-                    .split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                val siteLabel = when {
-                    allSites.size > 1 -> "${allSites.first()} +${allSites.size - 1}"
-                    allSites.size == 1 -> allSites.first()
-                    else -> bookmark.primarySiteName
-                }
+                val siteLabel = bookmark.displaySiteLabel
                 if (siteLabel.isNotBlank()) {
                     Box(
                         modifier = Modifier

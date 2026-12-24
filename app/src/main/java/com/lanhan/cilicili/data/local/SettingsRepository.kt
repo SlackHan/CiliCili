@@ -13,32 +13,16 @@ import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ThemeMode
+import com.lanhan.cilicili.domain.port.SettingsStore
+import com.lanhan.cilicili.domain.subscription.SubscriptionSources
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+typealias AppSettings = com.lanhan.cilicili.domain.model.AppSettings
+
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "cilicili_settings")
 
-data class AppSettings(
-    val dohProvider: DohProvider = DohProvider.SYSTEM,
-    val maxConcurrency: Int = 6,
-    val timeoutSeconds: Int = 12,
-    val incognitoMode: Boolean = false,
-    val defaultAction: DefaultResultAction = DefaultResultAction.ASK,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val colorStyle: ColorStyle = ColorStyle.VIVID,
-    val seedColorArgb: Long = SettingsRepository.DEFAULT_SEED_COLOR_ARGB,
-    val pureBlack: Boolean = false,
-    val liquidGlass: Boolean = true,
-    val dynamicColor: Boolean = false,
-    val subscriptionUrl: String = SettingsRepository.DEFAULT_SUBSCRIPTION_URL,
-    val autoSyncSubscription: Boolean = true,
-    val subscriptionSyncIntervalHours: Int = 24,
-    val lastSubscriptionSyncAt: Long = 0L,
-    val lastSubscriptionSyncSummary: String = "",
-    val builtInPublicSourcesSeeded: Boolean = false,
-)
-
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(private val context: Context) : SettingsStore {
 
     private object Keys {
         val DOH_PROVIDER = stringPreferencesKey("doh_provider")
@@ -59,7 +43,7 @@ class SettingsRepository(private val context: Context) {
         val BUILT_IN_PUBLIC_SOURCES_SEEDED = booleanPreferencesKey("built_in_public_sources_seeded_v2")
     }
 
-    val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+    override val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
             dohProvider = prefs[Keys.DOH_PROVIDER]
                 ?.let { runCatching { DohProvider.valueOf(it) }.getOrNull() }
@@ -89,107 +73,83 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
-    suspend fun setDohProvider(provider: DohProvider) {
+    override suspend fun setDohProvider(provider: DohProvider) {
         context.dataStore.edit { it[Keys.DOH_PROVIDER] = provider.name }
     }
 
-    suspend fun setMaxConcurrency(value: Int) {
+    override suspend fun setMaxConcurrency(value: Int) {
         context.dataStore.edit { it[Keys.MAX_CONCURRENCY] = value.coerceIn(2, 12) }
     }
 
-    suspend fun setTimeoutSeconds(value: Int) {
+    override suspend fun setTimeoutSeconds(value: Int) {
         context.dataStore.edit { it[Keys.TIMEOUT_SECONDS] = value.coerceIn(5, 30) }
     }
 
-    suspend fun setIncognitoMode(enabled: Boolean) {
+    override suspend fun setIncognitoMode(enabled: Boolean) {
         context.dataStore.edit { it[Keys.INCOGNITO_MODE] = enabled }
     }
 
-    suspend fun setDefaultAction(action: DefaultResultAction) {
+    override suspend fun setDefaultAction(action: DefaultResultAction) {
         context.dataStore.edit { it[Keys.DEFAULT_ACTION] = action.name }
     }
 
-    suspend fun setThemeMode(mode: ThemeMode) {
+    override suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
-    suspend fun setColorStyle(style: ColorStyle) {
+    override suspend fun setColorStyle(style: ColorStyle) {
         context.dataStore.edit { it[Keys.COLOR_STYLE] = style.name }
     }
 
-    suspend fun setSeedColorArgb(argb: Long) {
+    override suspend fun setSeedColorArgb(argb: Long) {
         context.dataStore.edit { it[Keys.SEED_COLOR_ARGB] = argb or 0xFF000000L }
     }
 
-    suspend fun setPureBlack(enabled: Boolean) {
+    override suspend fun setPureBlack(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PURE_BLACK] = enabled }
     }
 
-    suspend fun setLiquidGlass(enabled: Boolean) {
+    override suspend fun setLiquidGlass(enabled: Boolean) {
         context.dataStore.edit { it[Keys.LIQUID_GLASS] = enabled }
     }
 
-    suspend fun setDynamicColor(enabled: Boolean) {
+    override suspend fun setDynamicColor(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
     }
 
-    suspend fun setSubscriptionUrl(url: String) {
+    override suspend fun setSubscriptionUrl(url: String) {
         context.dataStore.edit { it[Keys.SUBSCRIPTION_URL] = url.trim() }
     }
 
-    suspend fun setAutoSyncSubscription(enabled: Boolean) {
+    override suspend fun setAutoSyncSubscription(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_SYNC_SUBSCRIPTION] = enabled }
     }
 
-    suspend fun recordSubscriptionSync(timestampMs: Long, summary: String) {
+    override suspend fun recordSubscriptionSync(timestampMs: Long, summary: String) {
         context.dataStore.edit {
             it[Keys.LAST_SUBSCRIPTION_SYNC_AT] = timestampMs
             it[Keys.LAST_SUBSCRIPTION_SYNC_SUMMARY] = summary
         }
     }
 
-    suspend fun recordSubscriptionSyncFailure(summary: String) {
+    override suspend fun recordSubscriptionSyncFailure(summary: String) {
         context.dataStore.edit {
             it[Keys.LAST_SUBSCRIPTION_SYNC_SUMMARY] = summary
         }
     }
 
-    suspend fun markBuiltInPublicSourcesSeeded() {
+    override suspend fun markBuiltInPublicSourcesSeeded() {
         context.dataStore.edit { it[Keys.BUILT_IN_PUBLIC_SOURCES_SEEDED] = true }
     }
 
     companion object {
-        const val DEFAULT_SEED_COLOR_ARGB = 0xFF007AFFL
-        const val OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL =
-            "https://raw.githubusercontent.com/SlackHan/CiliCili/main/rules/sites_live.json"
-        const val OFFICIAL_CDN_SUBSCRIPTION_URL =
-            "https://fastly.jsdelivr.net/gh/SlackHan/CiliCili@main/rules/sites_live.json"
-        const val DEFAULT_SUBSCRIPTION_URL = OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL
+        const val DEFAULT_SEED_COLOR_ARGB = AppSettings.DEFAULT_SEED_COLOR_ARGB
+        const val OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL = SubscriptionSources.OFFICIAL_GITHUB_RAW_URL
+        const val OFFICIAL_CDN_SUBSCRIPTION_URL = SubscriptionSources.OFFICIAL_CDN_URL
+        const val DEFAULT_SUBSCRIPTION_URL = SubscriptionSources.DEFAULT_URL
+        val OFFICIAL_SUBSCRIPTION_PRESETS: List<Pair<String, String>> = SubscriptionSources.OFFICIAL_PRESETS
 
-        val OFFICIAL_SUBSCRIPTION_PRESETS: List<Pair<String, String>> = listOf(
-            "填入官方源 (GitHub Raw)" to OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL,
-            "填入官方源 (CDN 镜像)" to OFFICIAL_CDN_SUBSCRIPTION_URL,
-        )
-
-        /**
-         * Returns candidate URLs to attempt when syncing [primaryUrl]. For official CiliCili
-         * subscription endpoints, automatically appends the alternate official mirror as fallback
-         * without altering user-configured third-party subscription URLs.
-         */
-        fun subscriptionCandidateUrls(primaryUrl: String): List<String> {
-            val clean = primaryUrl.trim()
-            if (clean.isEmpty()) return emptyList()
-            return when (clean) {
-                OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL -> listOf(
-                    OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL,
-                    OFFICIAL_CDN_SUBSCRIPTION_URL,
-                )
-                OFFICIAL_CDN_SUBSCRIPTION_URL -> listOf(
-                    OFFICIAL_CDN_SUBSCRIPTION_URL,
-                    OFFICIAL_GITHUB_RAW_SUBSCRIPTION_URL,
-                )
-                else -> listOf(clean)
-            }
-        }
+        fun subscriptionCandidateUrls(primaryUrl: String): List<String> =
+            SubscriptionSources.candidateUrls(primaryUrl)
     }
 }

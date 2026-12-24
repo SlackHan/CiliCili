@@ -2,8 +2,21 @@ package com.lanhan.cilicili.data.network
 
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
+import com.lanhan.cilicili.domain.port.FetchResult
+import com.lanhan.cilicili.domain.port.RemoteTextFetcher
+import com.lanhan.cilicili.domain.port.SessionStore
+import com.lanhan.cilicili.domain.port.SiteFetcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -11,47 +24,76 @@ import okhttp3.Response
 import java.io.IOException
 import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
-
-sealed interface FetchResult {
-    data class Success(
-        val html: String,
-        val finalUrl: String,
-        val latencyMs: Long,
-    ) : FetchResult
-
-    data class RedirectToMagnet(
-        val magnetUri: String,
-        val latencyMs: Long,
-    ) : FetchResult
-
-    data class ChallengeRequired(
-        val url: String,
-        val statusCode: Int,
-        val latencyMs: Long,
-    ) : FetchResult
-
-    data class HttpFailure(
-        val statusCode: Int,
-        val message: String,
-        val latencyMs: Long,
-    ) : FetchResult
-
-    data class NetworkFailure(
-        val message: String,
-        val latencyMs: Long,
-    ) : FetchResult
-}
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
- * Executes HTTP requests for [SiteRule] search and detail pages using [OkHttpClient],
- * injecting rule headers and any verified Cloudflare session credentials from [SiteSessionStore].
+ * Executes HTTP requests for [SiteRule] search/detail pages and generic remote text endpoints
+ * using [OkHttpClient], injecting rule headers and verified Cloudflare session credentials.
  */
 class SiteHttpFetcher(
     private val clientProvider: () -> OkHttpClient,
-    private val sessionStore: SiteSessionStore,
-) {
+    private val sessionStore: SessionStore,
+) : SiteFetcher, RemoteTextFetcher {
 
-    suspend fun fetch(rule: SiteRule, targetUrl: String): FetchResult = withContext(Dispatchers.IO) {
+    @Volatile
+    private var cachedApiClientPair: Pair<OkHttpClient, OkHttpClient>? = null
+
+    override suspend fun fetch(rule: SiteRule, targetUrl: String): FetchResult =
+        executeRequest(
+            targetUrl = targetUrl,
+            headers = rule.headers,
+            sourceType = rule.sourceType,
+            applySessionStore = true,
+            isSelfHostedApi = rule.sourceType.isSelfHostedApi,
+        )
+
+    override suspend fun fetchText(
+        url: String,
+        headers: Map<String, String>,
+    ): Result<String> {
+        return when (
+            val res = executeRequest(
+                targetUrl = url,
+                headers = headers,
+                sourceType = SiteSourceType.JSON_API,
+                applySessionStore = true,
+                isSelfHostedApi = false,
+            )
+        ) {
+            is FetchResult.Success -> Result.success(res.html)
+            is FetchResult.RedirectToMagnet -> Result.failure(IllegalStateException("链接返回非预期磁力重定向"))
+            is FetchResult.ChallengeRequired -> Result.failure(IllegalStateException("访问触发反爬验证 (HTTP ${res.statusCode})"))
+            is FetchResult.HttpFailure -> Result.failure(IllegalStateException(res.message))
+            is FetchResult.NetworkFailure -> Result.failure(IllegalStateException(res.message))
+        }
+    }
+
+    override suspend fun fetchTextWithFallback(
+        urls: List<String>,
+        headers: Map<String, String>,
+    ): Result<String> {
+        val candidates = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (candidates.isEmpty()) {
+            return Result.failure(IllegalArgumentException("订阅链接为空"))
+        }
+        var lastError: Throwable? = null
+        for (candidate in candidates) {
+            val res = fetchText(candidate, headers)
+            if (res.isSuccess) return res
+            lastError = res.exceptionOrNull()
+        }
+        return Result.failure(lastError ?: IllegalStateException("所有候选链接均拉取失败"))
+    }
+
+    private suspend fun executeRequest(
+        targetUrl: String,
+        headers: Map<String, String>,
+        sourceType: SiteSourceType,
+        applySessionStore: Boolean,
+        isSelfHostedApi: Boolean,
+    ): FetchResult = withContext(Dispatchers.IO) {
         val startNanos = System.nanoTime()
         val parsedUrl = targetUrl.toHttpUrlOrNull()
             ?: return@withContext FetchResult.NetworkFailure("无效 URL: $targetUrl", 0L)
@@ -59,23 +101,18 @@ class SiteHttpFetcher(
         val requestBuilder = Request.Builder().url(parsedUrl)
         var hasUserAgent = false
         var hasAccept = false
+        val cfSession = if (applySessionStore) sessionStore.get(parsedUrl.host) else null
 
-        for ((rawKey, rawVal) in rule.headers) {
+        for ((rawKey, rawVal) in headers) {
             val key = rawKey.trim()
             if (key.isEmpty()) continue
-            // Skip stale Host header if searchUrl host differs or let OkHttp set Host automatically
             if (key.equals("Host", ignoreCase = true)) continue
-            // Skip stale hardcoded cf_clearance cookies from static JSON if we have a fresh session
-            if (key.equals("Cookie", ignoreCase = true) && sessionStore.get(parsedUrl.host) != null) {
-                continue
-            }
+            if (key.equals("Cookie", ignoreCase = true) && cfSession != null) continue
             if (key.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
             if (key.equals("Accept", ignoreCase = true)) hasAccept = true
             runCatching { requestBuilder.header(key, rawVal) }
         }
 
-        // Apply WebView-acquired CF session (both Cookie AND matching User-Agent!)
-        val cfSession = sessionStore.get(parsedUrl.host)
         if (cfSession != null) {
             requestBuilder.header("Cookie", cfSession.cookieHeader)
             if (cfSession.userAgent.isNotBlank()) {
@@ -88,7 +125,7 @@ class SiteHttpFetcher(
             requestBuilder.header("User-Agent", DEFAULT_USER_AGENT)
         }
         if (!hasAccept) {
-            val defaultAccept = when (rule.sourceType) {
+            val defaultAccept = when (sourceType) {
                 SiteSourceType.PROWLARR, SiteSourceType.JSON_API -> "application/json, */*;q=0.8"
                 SiteSourceType.TORZNAB, SiteSourceType.RSS -> "application/xml, application/rss+xml, text/xml;q=0.9, */*;q=0.8"
                 SiteSourceType.HTML -> "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -97,56 +134,79 @@ class SiteHttpFetcher(
         }
         requestBuilder.header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 
-        try {
+        val call = try {
             val baseClient = clientProvider()
-            val effectiveClient = if (rule.sourceType.isSelfHostedApi) {
-                val minApiReadMs = 45_000L
-                if (baseClient.readTimeoutMillis < minApiReadMs) {
-                    baseClient.newBuilder()
-                        .readTimeout(minApiReadMs, TimeUnit.MILLISECONDS)
-                        .build()
-                } else {
-                    baseClient
-                }
+            val effectiveClient = if (isSelfHostedApi) {
+                resolveApiClient(baseClient)
             } else {
                 baseClient
             }
-            val call = effectiveClient.newCall(requestBuilder.build())
-            call.execute().use { response ->
-                val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
-                val location = response.header("Location")?.trim()
-                if (response.code in 300..399 && location?.startsWith("magnet:", ignoreCase = true) == true) {
-                    return@withContext FetchResult.RedirectToMagnet(
-                        magnetUri = location,
-                        latencyMs = latencyMs,
-                    )
-                }
-                val body = decodeBody(response)
-                if (isCloudflareChallenge(response, body)) {
-                    return@withContext FetchResult.ChallengeRequired(
-                        url = response.request.url.toString(),
-                        statusCode = response.code,
-                        latencyMs = latencyMs,
-                    )
-                }
-                if (!response.isSuccessful) {
-                    val detail = when (response.code) {
-                        401, 403 -> if (rule.sourceType.isSelfHostedApi) "鉴权失败 (HTTP ${response.code})" else "HTTP ${response.code}"
-                        else -> "HTTP ${response.code}"
+            effectiveClient.newCall(requestBuilder.build())
+        } catch (e: Exception) {
+            val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
+            return@withContext FetchResult.NetworkFailure(
+                message = e.message ?: "请求异常",
+                latencyMs = latencyMs,
+            )
+        }
+        try {
+            coroutineScope {
+                val completed = AtomicBoolean(false)
+                val watcher = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        if (!completed.get()) {
+                            runCatching { call.cancel() }
+                        }
                     }
-                    return@withContext FetchResult.HttpFailure(
-                        statusCode = response.code,
-                        message = detail,
-                        latencyMs = latencyMs,
-                    )
                 }
-                FetchResult.Success(
-                    html = body,
-                    finalUrl = response.request.url.toString(),
-                    latencyMs = latencyMs,
-                )
+                try {
+                    call.awaitResponse().use { response ->
+                        val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
+                        val location = response.header("Location")?.trim()
+                        if (response.code in 300..399 && location?.startsWith("magnet:", ignoreCase = true) == true) {
+                            return@coroutineScope FetchResult.RedirectToMagnet(
+                                magnetUri = location,
+                                latencyMs = latencyMs,
+                            )
+                        }
+                        val body = decodeBody(response)
+                        if (isCloudflareChallenge(response, body)) {
+                            return@coroutineScope FetchResult.ChallengeRequired(
+                                url = response.request.url.toString(),
+                                statusCode = response.code,
+                                latencyMs = latencyMs,
+                            )
+                        }
+                        if (!response.isSuccessful) {
+                            val detail = when (response.code) {
+                                401, 403 -> if (isSelfHostedApi) "鉴权失败 (HTTP ${response.code})" else "HTTP ${response.code}"
+                                else -> "HTTP ${response.code}"
+                            }
+                            return@coroutineScope FetchResult.HttpFailure(
+                                statusCode = response.code,
+                                message = detail,
+                                latencyMs = latencyMs,
+                            )
+                        }
+                        FetchResult.Success(
+                            html = body,
+                            finalUrl = response.request.url.toString(),
+                            latencyMs = latencyMs,
+                        )
+                    }
+                } finally {
+                    completed.set(true)
+                    watcher.cancel()
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
+            if (!coroutineContext.isActive) {
+                throw CancellationException("Canceled", e)
+            }
             val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
             FetchResult.NetworkFailure(
                 message = simplifyNetworkError(e),
@@ -161,6 +221,45 @@ class SiteHttpFetcher(
         }
     }
 
+    private suspend fun Call.awaitResponse(): Response =
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { runCatching { cancel() } }
+            enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) {
+                            cont.resumeWithException(e)
+                        }
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        if (cont.isActive) {
+                            cont.resume(response) { _, res, _ ->
+                                runCatching { res.close() }
+                            }
+                        } else {
+                            runCatching { response.close() }
+                        }
+                    }
+                },
+            )
+        }
+
+    private fun resolveApiClient(baseClient: OkHttpClient): OkHttpClient {
+        if (baseClient.readTimeoutMillis >= MIN_API_READ_TIMEOUT_MS) {
+            return baseClient
+        }
+        val cached = cachedApiClientPair
+        if (cached != null && cached.first === baseClient) {
+            return cached.second
+        }
+        val derived = baseClient.newBuilder()
+            .readTimeout(MIN_API_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+        cachedApiClientPair = baseClient to derived
+        return derived
+    }
+
     private fun decodeBody(response: Response): String {
         val rawBody = response.body ?: return ""
         val bytes = rawBody.bytes()
@@ -169,7 +268,6 @@ class SiteHttpFetcher(
         if (headerCharset != null) {
             return String(bytes, headerCharset)
         }
-        // Sniff <meta charset="..."> from the first 2 KB before decoding full document
         val preview = String(bytes, 0, minOf(bytes.size, 2048), Charsets.ISO_8859_1)
         val metaCharset = META_CHARSET_REGEX.find(preview)?.groupValues?.getOrNull(1)
             ?.let { name -> runCatching { Charset.forName(name) }.getOrNull() }
@@ -199,6 +297,7 @@ class SiteHttpFetcher(
     }
 
     companion object {
+        private const val MIN_API_READ_TIMEOUT_MS = 45_000L
         private val META_CHARSET_REGEX = Regex("(?i)charset=[\"']?([a-zA-Z0-9\\-_]+)")
         private const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
