@@ -1,6 +1,5 @@
 package com.lanhan.cilicili.ui.sites
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import com.lanhan.cilicili.domain.subscription.SubscriptionSources
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
-import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismAlertDialog
 import com.lanhan.cilicili.ui.prism.PrismBottomSheet
 import com.lanhan.cilicili.ui.prism.PrismCard

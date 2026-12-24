@@ -133,24 +133,74 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    fun noUnusedExplicitImportsInMainSources() {
+        val root = mainSourceRoot()
+        val allowedImplicitNames = setOf(
+            "getValue",
+            "setValue",
+            "provideDelegate",
+            "plus",
+            "minus",
+            "times",
+            "div",
+            "rem",
+            "iterator",
+            "contains",
+            "get",
+            "set",
+            "invoke",
+            "compareTo",
+            "rangeTo",
+            "inc",
+            "dec",
+            "unaryMinus",
+            "unaryPlus",
+            "not",
+        )
+        val componentRegex = Regex("component\\d+")
+        val violations = mutableListOf<String>()
+
+        root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .forEach { file ->
+                val lines = file.readLines(Charsets.UTF_8)
+                val body = lines.filterNot { it.trim().startsWith("import ") }.joinToString("\n")
+                lines.forEachIndexed { idx, line ->
+                    val trimmed = line.trim()
+                    if (!trimmed.startsWith("import ")) return@forEachIndexed
+                    val spec = trimmed.removePrefix("import ").trim()
+                    if (spec.endsWith(".*")) return@forEachIndexed
+                    val symbol = if (" as " in spec) {
+                        spec.substringAfter(" as ").trim()
+                    } else {
+                        spec.substringAfterLast('.').trim()
+                    }
+                    if (symbol in allowedImplicitNames || componentRegex.matches(symbol)) {
+                        return@forEachIndexed
+                    }
+                    if (!Regex("\\b${Regex.escape(symbol)}\\b").containsMatchIn(body)) {
+                        violations += "${file.path}:${idx + 1}: unused import `$trimmed`"
+                    }
+                }
+            }
+
+        assertTrue(
+            "Found unused explicit imports (clean up after file splits/refactors):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
     fun regexPatternsAreAndroidIcuSafe() {
         val root = mainSourceRoot()
-        val regexLiteral = Regex("""Regex\("((?:\\.|[^"\\])*)"(?:,|\))""")
         val violations = mutableListOf<String>()
 
         root.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .forEach { file ->
                 val content = file.readText(Charsets.UTF_8)
-                regexLiteral.findAll(content).forEach { match ->
-                    val kotlinEscaped = match.groupValues[1]
-                    val pattern = kotlinEscaped
-                        .replace("\\\\", "\u0000")
-                        .replace("\\\"", "\"")
-                        .replace("\u0000", "\\")
-                    findUnescapedClosingBraceOutsideQuantifier(pattern)?.let { idx ->
-                        violations += "${file.path}: unescaped '}' at index $idx in Regex(\"$pattern\")"
-                    }
+                findAndroidIcuRegexViolations(content).forEach { msg ->
+                    violations += "${file.path}: $msg"
                 }
             }
 
@@ -160,7 +210,81 @@ class ArchitectureGuardTest {
         )
     }
 
-    private fun findUnescapedClosingBraceOutsideQuantifier(pattern: String): Int? {
+    @Test
+    fun regexGuardCatchesKnownAndroidIcuFailures() {
+        assertTrue(findAndroidIcuRegexViolations("""val r = Regex("\\{[^}]*}")""").isNotEmpty())
+        assertTrue(
+            findAndroidIcuRegexViolations(
+                """
+                val r = Regex(
+                    "(foo{bar)",
+                    RegexOption.IGNORE_CASE,
+                )
+                """.trimIndent(),
+            ).isNotEmpty(),
+        )
+        assertTrue(findAndroidIcuRegexViolations("val r = Regex(\"\"\"\\{a}\"\"\")").isNotEmpty())
+        assertTrue(findAndroidIcuRegexViolations("""val p = Pattern.compile("\\{[^}]*}")""").isNotEmpty())
+        assertTrue(
+            findAndroidIcuRegexViolations(
+                """
+                val a = Regex("\\[[^\\]]*\\]")
+                val b = Regex("\\{[^}]*\\}")
+                val c = Regex("[a-f0-9]{32,40}")
+                """.trimIndent(),
+            ).isEmpty(),
+        )
+    }
+
+    private fun findAndroidIcuRegexViolations(source: String): List<String> {
+        val regexCall = Regex(
+            """(?:Regex|Pattern\.compile)\(\s*(?:\"\"\"([\s\S]*?)\"\"\"|"((?:\\.|[^"\\])*)")\s*[,)]""",
+        )
+        val violations = mutableListOf<String>()
+        regexCall.findAll(source).forEach { match ->
+            val rawTriple = match.groupValues[1]
+            val pattern = if (rawTriple.isNotEmpty() || match.value.contains("\"\"\"")) {
+                rawTriple
+            } else {
+                unescapeKotlinStringLiteral(match.groupValues[2])
+            }
+            findUnescapedBraceOutsideQuantifier(pattern)?.let { (brace, idx) ->
+                violations += "unescaped '$brace' at index $idx in pattern \"$pattern\""
+            }
+            try {
+                java.util.regex.Pattern.compile(pattern)
+            } catch (e: java.util.regex.PatternSyntaxException) {
+                violations += "invalid regex syntax in pattern \"$pattern\": ${e.description}"
+            }
+        }
+        return violations
+    }
+
+    private fun unescapeKotlinStringLiteral(escaped: String): String {
+        val out = StringBuilder(escaped.length)
+        var i = 0
+        while (i < escaped.length) {
+            val ch = escaped[i]
+            if (ch == '\\' && i + 1 < escaped.length) {
+                val next = escaped[i + 1]
+                when (next) {
+                    '\\' -> out.append('\\')
+                    '"' -> out.append('"')
+                    'n' -> out.append('\n')
+                    'r' -> out.append('\r')
+                    't' -> out.append('\t')
+                    else -> out.append('\\').append(next)
+                }
+                i += 2
+            } else {
+                out.append(ch)
+                i += 1
+            }
+        }
+        return out.toString()
+    }
+
+    private fun findUnescapedBraceOutsideQuantifier(pattern: String): Pair<Char, Int>? {
         var inCharClass = false
         var i = 0
         while (i < pattern.length) {
@@ -188,9 +312,10 @@ class ArchitectureGuardTest {
                         continue
                     }
                 }
+                return '{' to i
             }
             if (!inCharClass && ch == '}') {
-                return i
+                return '}' to i
             }
             i += 1
         }

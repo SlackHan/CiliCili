@@ -14,8 +14,8 @@ This file is automatically loaded by coding agents (both local and Remote Agents
   - `ui/prism/` — Prism / FlClash design system (`PrismColor`, `PrismSurface`, `PrismShape`, `PrismLiquidGlass`, `PrismTypography`, `PrismMotion`, `PrismGoo`, `PrismOverlayHost`, `PrismComponents`).
   - `ui/{search,sites,settings,components}/` — Compose screens, ViewModels, dialogs, Cloudflare verification dialog.
 - `app/src/main/assets/sites_default.json` — Bundled default site rules seeded into Room on first launch.
-- `app/src/test/` — Kotlin JUnit tests (parsers, relevance filter, color engine, `ContinuousSpringTest`, repository logic, `DesignSystemLintTest`).
-- `scripts/` — `sync_rules.py` (domain discovery, Prowlarr public Cardigann YAML conversion, live probing), `domain_sources.json`, `test_sync_rules.py`.
+- `app/src/test/` — Kotlin JUnit tests (parsers, relevance filter, color engine, `ContinuousSpringTest`, `PrismPopupMotionTest`, repository logic, `ArchitectureGuardTest`, `DesignSystemLintTest`).
+- `scripts/` — `sync_rules.py` compatibility facade over `scripts/rule_sync/` (domain discovery, Prowlarr public Cardigann YAML conversion, live probing), `domain_sources.json`, `test_sync_rules.py`.
 - `rules/` — CI-generated subscription output (`sites_live.json`) and daily probe report (`sync_report.md`).
 - `.agents/design-system.md` — Authoritative UI/UX design specification.
 - `.github/workflows/` — `sync-rules.yml` (daily rule sync to `main`) and `release.yml` (tag `v*` APK build & GitHub Release).
@@ -79,7 +79,7 @@ When asked to build, install, or verify on a local MuMu Android emulator:
 - **Icons & launcher icon:**
   - Use `CiliIcons` cohesive SF-style `24×24` vector icons across business UI, and `PrismGlyphBadge` pure **two-tier inverted** icons (`24.dp` slot, `21.dp` `onSurface` glyph directly on the card surface with zero extra background plate) as settings item prefixes.
   - The launcher icon follows a minimal black / white / orange geometric design; when modifying it, keep `app/src/main/res/values/colors.xml`, `app/src/main/res/values-night/colors.xml`, and `app/src/main/res/drawable/ic_launcher_monochrome.xml` in sync.
-- **Automated guardrail:** Never introduce or reference legacy `Instrument*` symbols; `DesignSystemLintTest` enforces zero occurrences across all `.kt` files.
+- **Automated guardrails:** `DesignSystemLintTest` enforces zero legacy `Instrument*` references, explicit `bounds`/`PorterDuff.Mode.ADD` on `drawFlClashOverlayRim`, `PrismDropdownMenu` unmount/anchor-measure guards, no `load_more_footer` while search results are empty, and shared `frameDeltaSec(...)` clamping; `ArchitectureGuardTest` enforces layering, `650`-line budget, zero unused explicit imports, and Android ICU-safe regexes.
 
 ## Site Rules & Subscription Pipeline Conventions
 
@@ -112,11 +112,11 @@ Maintain `defaultConfig.versionCode` (positive integer, `+1` per bump) and `defa
 - **Branch + PR & human-triggered Git:**
   - Remote Agents must always work via a descriptive branch (`feat/...`, `fix/...`, `chore/...`, `docs/...`), run tests, and open a Pull Request—never push directly to `main`.
   - Local agents must only execute `git commit`, `git tag`, or `git push` when explicitly requested by the user.
-- **Rebase awareness:** Because `sync-rules.yml` commits to `main` daily, keep branches focused and rebase onto `origin/main` if needed before merging.
+- **Start-of-session sync & rebase awareness:** Both `sync-rules.yml` and remote PRs advance `origin/main` independently. Run `git fetch origin` and check `git status -sb` before starting feature work on `main`, and keep branches focused (rebased onto `origin/main` when needed) to avoid duplicate version numbers and diverged merges.
 - **Secrets & pre-push hygiene:**
   - Never commit release keystores (`*.jks`, `*.keystore`), signing passwords, `local.properties`, private Prowlarr/Torznab URLs or API keys, or temporary captured `Cookie`, `cf_clearance`, `JSESSIONID`, or `Referer` headers containing sensitive search queries in site rule JSONs.
   - Store the release keystore outside the repository; inject it locally via ignored `local.properties` or environment variables (`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`), and in CI via GitHub Repository Secrets.
   - Before every `git push`, inspect `git status` and the outgoing diff to ensure no sensitive files, session cookies, or machine-specific local paths are leaked.
 - **Releases & Git Tag sync:**
   - Do not create or push `v*` tags unless explicitly requested—pushing a `v*` tag triggers `.github/workflows/release.yml` and publishes a GitHub Release.
-  - When the user explicitly requests a release after bumping `versionName`, create an annotated tag `v<versionName>` matching `versionName` and push it (e.g. `git push origin main v<versionName>` when releasing from `main`, or push the tag after PR merge) so the built APK version and GitHub Release tag stay in sync.
+  - When the user explicitly requests a release after bumping `versionName`, create an annotated tag `v<versionName>` matching `versionName` and push it (e.g. `git push origin main v<versionName>` when releasing from `main`, or push the tag after PR merge); `.github/workflows/release.yml` fails fast if the tag does not match `app/build.gradle.kts`'s `versionName`.

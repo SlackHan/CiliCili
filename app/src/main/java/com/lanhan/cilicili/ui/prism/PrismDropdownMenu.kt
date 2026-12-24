@@ -47,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -221,11 +220,7 @@ fun PrismDropdownMenu(
                         return@withFrameNanos
                     }
                     hideAnchorIfReady()
-                    val dt = if (lastNs == 0L) {
-                        1.0 / 60.0
-                    } else {
-                        ((ns - lastNs) / 1_000_000_000.0).coerceIn(0.0, 1.0 / 30.0)
-                    }
+                    val dt = frameDeltaSec(lastNs, ns)
                     lastNs = ns
                     elapsedSec += dt.toFloat()
                     if (!cornerStarted && elapsedSec >= PrismPopupMotion.CornersDelay) {
@@ -265,11 +260,7 @@ fun PrismDropdownMenu(
             var lastNs = 0L
             while (isClosing && elapsedSec * 1000f < OverlaySprings.PopupDropletDismissMs) {
                 withFrameNanos { ns ->
-                    val dt = if (lastNs == 0L) {
-                        1.0 / 60.0
-                    } else {
-                        ((ns - lastNs) / 1_000_000_000.0).coerceIn(0.0, 1.0 / 30.0)
-                    }
+                    val dt = frameDeltaSec(lastNs, ns)
                     lastNs = ns
                     elapsedSec += dt.toFloat()
                     returnSpring.advance(dt)

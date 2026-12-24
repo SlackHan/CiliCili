@@ -101,6 +101,20 @@ internal fun riseAndFall(timeSec: Float, peakSec: Float, sharpness: Float): Floa
 }
 
 /**
+ * Computes a bounded frame delta in seconds from monotonic `withFrameNanos` timestamps.
+ * Uses `1/60s` on the first frame (`lastNs == 0L`), ignores negative clock skew, and clamps
+ * warm-up or GC stalls to [maxDtSec] so short springs and droplet openings never skip ahead.
+ */
+internal fun frameDeltaSec(
+    lastNs: Long,
+    currentNs: Long,
+    maxDtSec: Double = 1.0 / 30.0,
+): Double {
+    if (lastNs == 0L) return 1.0 / 60.0
+    return ((currentNs - lastNs) / 1_000_000_000.0).coerceIn(0.0, maxDtSec)
+}
+
+/**
  * Analytical damped harmonic oscillator matching Flutter `SpringSimulation`
  * (underdamped, critically damped, and overdamped closed-form solutions).
  *

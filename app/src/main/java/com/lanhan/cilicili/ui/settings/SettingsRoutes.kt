@@ -1,6 +1,5 @@
 package com.lanhan.cilicili.ui.settings
 
-import androidx.compose.ui.unit.dp
 
 object SettingsRoutes {
     const val APPEARANCE = "settings/appearance"

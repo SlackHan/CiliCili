@@ -77,4 +77,14 @@ class ContinuousSpringTest {
         assertEquals(1f, riseAndFall(0.098f, 0.098f, 3.3f), 0.01f)
         assertTrue(riseAndFall(0.6f, 0.098f, 3.3f) < 0.01f)
     }
+
+    @Test
+    fun frameDeltaSecClampsStallsAndHandlesFirstFrame() {
+        assertEquals(1.0 / 60.0, frameDeltaSec(lastNs = 0L, currentNs = 1_000_000_000L), 1e-6)
+        assertEquals(1.0 / 120.0, frameDeltaSec(lastNs = 1_000_000_000L, currentNs = 1_008_333_333L), 1e-6)
+        // Warm-up / shader stall (200ms) must clamp to 1/30s so short droplet openings are not skipped.
+        assertEquals(1.0 / 30.0, frameDeltaSec(lastNs = 1_000_000_000L, currentNs = 1_200_000_000L), 1e-6)
+        // Clock skew must not advance backwards.
+        assertEquals(0.0, frameDeltaSec(lastNs = 2_000_000_000L, currentNs = 1_500_000_000L), 1e-9)
+    }
 }

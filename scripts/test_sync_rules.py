@@ -720,6 +720,23 @@ search:
             with self.assertRaises(ValueError):
                 sync_rules.http_get_text("https://example.org/huge.bin", max_bytes=1024)
 
+    def test_sync_rules_facade_exports_all_public_rule_sync_functions(self) -> None:
+        from rule_sync import cardigann, cli, domain_discovery, http_utils, prober, validators, yaml_mini
+
+        missing: list[str] = []
+        for mod in (cardigann, cli, domain_discovery, http_utils, prober, validators, yaml_mini):
+            for name, obj in vars(mod).items():
+                if name.startswith("_"):
+                    continue
+                if callable(obj) and getattr(obj, "__module__", None) == mod.__name__:
+                    if not hasattr(sync_rules, name):
+                        missing.append(f"{mod.__name__}.{name}")
+        for patched_helper in ("_parse_html_response", "_probe_single_request"):
+            if not hasattr(sync_rules, patched_helper):
+                missing.append(patched_helper)
+
+        self.assertEqual([], missing, f"sync_rules.py facade missing symbols: {missing}")
+
 
 if __name__ == "__main__":
     unittest.main()

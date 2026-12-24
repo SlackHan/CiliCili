@@ -56,7 +56,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlinx.coroutines.launch
 
@@ -116,7 +115,7 @@ fun PrismAlertDialog(
             var lastNs = 0L
             while (anySpringActive()) {
                 withFrameNanos { ns ->
-                    val dt = if (lastNs == 0L) 1.0 / 60.0 else (ns - lastNs) / 1_000_000_000.0
+                    val dt = frameDeltaSec(lastNs, ns)
                     lastNs = ns
                     entrySpring.advance(dt)
                     pressSpring.advance(dt)

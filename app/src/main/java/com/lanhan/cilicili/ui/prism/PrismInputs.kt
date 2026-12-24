@@ -47,7 +47,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lanhan.cilicili.ui.components.CiliIcons
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlin.math.min

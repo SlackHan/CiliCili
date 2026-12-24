@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlin.math.abs
 
@@ -113,7 +112,7 @@ fun PrismBottomSheet(
             var lastNs = 0L
             while (offsetSpring.isActive || isClosing) {
                 withFrameNanos { ns ->
-                    val dt = if (lastNs == 0L) 1.0 / 60.0 else (ns - lastNs) / 1_000_000_000.0
+                    val dt = frameDeltaSec(lastNs, ns)
                     lastNs = ns
                     offsetSpring.advance(dt)
                     frameTick++

@@ -62,6 +62,35 @@ internal object PrismGoo {
         return -max(max(d1, d2), max(d3, d4)) - blend
     }
 
+    internal enum class GooBranch {
+        PLATTER_ONLY,
+        DOMINANT_DROPLET,
+        DOMINANT_PLATTER,
+        DROPLET_ABSORBS_PLATTER,
+        FUSED,
+    }
+
+    internal fun resolveOutlineBranch(
+        a: Rect,
+        radius: Float,
+        b: Rect?,
+        blend: Float,
+    ): GooBranch {
+        if (b == null || b.isEmpty) return GooBranch.PLATTER_ONLY
+        val clampedR = radius.coerceIn(0f, a.minDimension * 0.5f)
+        if (pairDepth(a, clampedR, b, blend) >= 0f) return GooBranch.PLATTER_ONLY
+        if (blend <= 0.5f) {
+            return if (b.width * b.height > a.width * a.height) {
+                GooBranch.DOMINANT_DROPLET
+            } else {
+                GooBranch.DOMINANT_PLATTER
+            }
+        }
+        val pillRadius = b.minDimension * 0.5f
+        if (pairDepth(b, pillRadius, a, blend) >= 0f) return GooBranch.DROPLET_ABSORBS_PLATTER
+        return GooBranch.FUSED
+    }
+
     fun pairResult(
         a: Rect,
         radius: Float,
@@ -72,32 +101,46 @@ internal object PrismGoo {
     ): GooOutlineResult {
         val clampedR = radius.coerceIn(0f, a.minDimension * 0.5f)
         val platter = buildSquircleOrRound(a, clampedR)
+        val branch = resolveOutlineBranch(a = a, radius = clampedR, b = b, blend = blend)
         if (b == null || b.isEmpty) {
             return GooOutlineResult(path = platter, platterPath = platter, merged = true, depth = Float.MAX_VALUE)
         }
         val depth = pairDepth(a, clampedR, b, blend)
-        if (depth >= 0f) {
-            return GooOutlineResult(path = platter, platterPath = platter, merged = true, depth = depth)
-        }
         val pillRadius = b.minDimension * 0.5f
-        val pill = buildSquircleOrRound(b, pillRadius)
-        if (blend <= 0.5f) {
-            val dominant = if (b.width * b.height > a.width * a.height) pill else platter
-            return GooOutlineResult(path = dominant, platterPath = platter, merged = false, depth = depth)
+        return when (branch) {
+            GooBranch.PLATTER_ONLY -> GooOutlineResult(
+                path = platter,
+                platterPath = platter,
+                merged = true,
+                depth = depth,
+            )
+            GooBranch.DOMINANT_PLATTER -> GooOutlineResult(
+                path = platter,
+                platterPath = platter,
+                merged = false,
+                depth = depth,
+            )
+            GooBranch.DOMINANT_DROPLET,
+            GooBranch.DROPLET_ABSORBS_PLATTER,
+            -> GooOutlineResult(
+                path = buildSquircleOrRound(b, pillRadius),
+                platterPath = platter,
+                merged = false,
+                depth = depth,
+            )
+            GooBranch.FUSED -> {
+                val pill = buildSquircleOrRound(b, pillRadius)
+                val bridge = traceBridge(a, clampedR, b, blend, turns = turns, tolerance = tolerance)
+                val merged = Path()
+                merged.op(platter, pill, PathOperation.Union)
+                val result = if (bridge == null) {
+                    merged
+                } else {
+                    Path().apply { op(merged, bridge, PathOperation.Union) }
+                }
+                GooOutlineResult(path = result, platterPath = platter, merged = false, depth = depth)
+            }
         }
-        if (pairDepth(b, pillRadius, a, blend) >= 0f) {
-            return GooOutlineResult(path = pill, platterPath = platter, merged = false, depth = depth)
-        }
-
-        val bridge = traceBridge(a, clampedR, b, blend, turns = turns, tolerance = tolerance)
-        val merged = Path()
-        merged.op(platter, pill, PathOperation.Union)
-        val result = if (bridge == null) {
-            merged
-        } else {
-            Path().apply { op(merged, bridge, PathOperation.Union) }
-        }
-        return GooOutlineResult(path = result, platterPath = platter, merged = false, depth = depth)
     }
 
     fun pairOutline(

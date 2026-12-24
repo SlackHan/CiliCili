@@ -151,4 +151,120 @@ class PrismPopupMotionTest {
         assertEquals(0f, retEnd.glassAlpha, 1e-4f)
         assertEquals(1f, retEnd.glyphAlpha, 1e-4f)
     }
+
+    @Test
+    fun gooBranchPrefersDominantDropletWhenUnblendedAndClosing() {
+        val anchor = Rect(left = 800f, top = 120f, right = 914f, bottom = 234f)
+        val shrunkenPlatter = Rect(left = 834f, top = 154f, right = 880f, bottom = 200f)
+
+        // Closing tail regression: blend <= 0.5f with droplet larger than shrunken platter
+        // must keep the droplet contour instead of snapping to the tiny dot.
+        assertEquals(
+            PrismGoo.GooBranch.DOMINANT_DROPLET,
+            PrismGoo.resolveOutlineBranch(a = shrunkenPlatter, radius = 23f, b = anchor, blend = 0.2f),
+        )
+        // Larger platter with a smaller droplet partially protruding outside hits DOMINANT_PLATTER.
+        val protrudingSmallDroplet = Rect(left = 890f, top = 154f, right = 940f, bottom = 200f)
+        assertEquals(
+            PrismGoo.GooBranch.DOMINANT_PLATTER,
+            PrismGoo.resolveOutlineBranch(a = anchor, radius = 57f, b = protrudingSmallDroplet, blend = 0.2f),
+        )
+        assertEquals(
+            PrismGoo.GooBranch.DROPLET_ABSORBS_PLATTER,
+            PrismGoo.resolveOutlineBranch(a = shrunkenPlatter, radius = 23f, b = anchor, blend = 20f),
+        )
+        assertEquals(
+            PrismGoo.GooBranch.PLATTER_ONLY,
+            PrismGoo.resolveOutlineBranch(a = anchor, radius = 20f, b = null, blend = 28f),
+        )
+
+        val largeCard = Rect(left = 314f, top = 96f, right = 914f, bottom = 816f)
+        val absorbedDot = Rect(left = 600f, top = 400f, right = 630f, bottom = 430f)
+        assertEquals(
+            PrismGoo.GooBranch.PLATTER_ONLY,
+            PrismGoo.resolveOutlineBranch(a = largeCard, radius = 60f, b = absorbedDot, blend = 28f),
+        )
+
+        val emergingCard = Rect(left = 740f, top = 180f, right = 940f, bottom = 420f)
+        assertEquals(
+            PrismGoo.GooBranch.FUSED,
+            PrismGoo.resolveOutlineBranch(a = emergingCard, radius = 60f, b = anchor, blend = 84f),
+        )
+    }
+
+    @Test
+    fun openingDropletTracksOpenProgressWithoutLagOrRebound() {
+        val anchor = Rect(left = 800f, top = 120f, right = 914f, bottom = 234f)
+        val card = Rect(left = 314f, top = 96f, right = 914f, bottom = 816f)
+        val samples = listOf(0f to 0f, 0.03f to 0.15f, 0.08f to 0.50f, 0.18f to 0.85f, 0.45f to 1f)
+
+        var prevDropWidth = Float.MAX_VALUE
+        var prevGlyphAlpha = Float.MAX_VALUE
+        var prevContentAlpha = -1f
+        samples.forEach { (elapsed, progress) ->
+            val frame = PrismPopupMotion.computeOpeningFrame(
+                elapsedSec = elapsed,
+                openProgress = progress,
+                cornerProgress = (1f - progress).coerceIn(0f, 1f),
+                anchorRect = anchor,
+                cardRect = card,
+                density = density,
+                placement = PopupPlacement.OverAnchor,
+            )
+            val dropWidth = frame.dropletRect!!.width
+            assertTrue(
+                "Opening droplet must shrink monotonically with openProgress (p=$progress): $dropWidth vs $prevDropWidth",
+                dropWidth < prevDropWidth,
+            )
+            assertTrue(
+                "Anchor glyph alpha must not rebound during open (p=$progress): ${frame.glyphAlpha} vs $prevGlyphAlpha",
+                frame.glyphAlpha <= prevGlyphAlpha + 1e-4f,
+            )
+            assertTrue(
+                "Content alpha must rise monotonically in [0, 1] (p=$progress): ${frame.contentAlpha}",
+                frame.contentAlpha in 0f..1f && frame.contentAlpha >= prevContentAlpha - 1e-4f,
+            )
+            assertEquals(progress.coerceIn(0f, 1f), frame.glassMix, 1e-4f)
+            assertEquals(progress.coerceIn(0f, 1f), frame.shadowStrength, 1e-4f)
+            prevDropWidth = dropWidth
+            prevGlyphAlpha = frame.glyphAlpha
+            prevContentAlpha = frame.contentAlpha
+        }
+    }
+
+    @Test
+    fun returnLifecycleDisablesRimAndFadesToAnchor() {
+        val anchor = Rect(left = 800f, top = 120f, right = 914f, bottom = 234f)
+        val card = Rect(left = 314f, top = 96f, right = 914f, bottom = 816f)
+        val snapshot = PopupClosingSnapshot(
+            platter = card,
+            radiusPx = 60f,
+            droplet = null,
+            progress = 1f,
+            openTimeSec = 0.45f,
+        )
+
+        var prevGlassAlpha = 1.01f
+        for (step in 0..10) {
+            val t = step * 0.05f
+            val p = (t / 0.50f).coerceIn(0f, 1f)
+            val frame = PrismPopupMotion.computeReturnFrame(
+                elapsedSec = t,
+                returnProgress = p,
+                start = snapshot,
+                anchorRect = anchor,
+                cardRect = card,
+                density = density,
+            )
+            assertFalse("Rim must never render during return at t=$t", frame.allowRim)
+            assertTrue("glassAlpha must not increase during return at t=$t", frame.glassAlpha <= prevGlassAlpha + 1e-4f)
+            prevGlassAlpha = frame.glassAlpha
+            if (step == 10) {
+                assertEquals(0f, frame.gooBlendPx, 1e-4f)
+                assertEquals(0f, frame.glassAlpha, 1e-4f)
+                assertEquals(1f, frame.glyphAlpha, 1e-4f)
+                assertEquals(anchor.width, frame.dropletRect!!.width, 1f)
+            }
+        }
+    }
 }

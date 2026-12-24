@@ -200,7 +200,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlClashOverlay
     isAlert: Boolean,
     intensity: Float,
     density: Density,
-    bounds: Rect = Rect(Offset.Zero, size),
+    bounds: Rect,
     cornerRadiusPx: Float = 0f,
 ) {
     val k = intensity.coerceIn(0f, 1.2f)

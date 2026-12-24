@@ -42,6 +42,16 @@ jobs:
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
           echo "Resolved release tag: ${TAG_NAME}"
 
+      - name: Verify release tag matches app versionName
+        run: |
+          GRADLE_VERSION="$(grep -m1 'versionName' app/build.gradle.kts | cut -d'"' -f2)"
+          EXPECTED_TAG="v${GRADLE_VERSION}"
+          if [ "${TAG_NAME}" != "${EXPECTED_TAG}" ]; then
+            echo "::error::Release tag '${TAG_NAME}' does not match app/build.gradle.kts versionName '${GRADLE_VERSION}' (expected '${EXPECTED_TAG}')."
+            exit 1
+          fi
+          echo "Verified release tag ${TAG_NAME} matches versionName ${GRADLE_VERSION}."
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

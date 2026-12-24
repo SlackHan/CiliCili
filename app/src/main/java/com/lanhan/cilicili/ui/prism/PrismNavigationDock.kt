@@ -225,7 +225,7 @@ fun PrismNavigationDock(
             var lastNs = 0L
             while (physics.anyActive) {
                 withFrameNanos { ns ->
-                    val dt = if (lastNs == 0L) 1.0 / 60.0 else (ns - lastNs) / 1_000_000_000.0
+                    val dt = frameDeltaSec(lastNs, ns)
                     lastNs = ns
                     physics.step(dt)
                 }
