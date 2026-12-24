@@ -1,5 +1,8 @@
 package com.lanhan.cilicili.ui.prism
 
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -18,7 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -30,10 +32,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,47 +44,44 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lanhan.cilicili.ui.theme.PrismTheme
-import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Same-window floating Prism dropdown menu ported directly from FlClash `prism_ui/lib/popup.dart`:
- * - Renders inside [LocalPrismOverlayHost] (same Window as `NavHost` + `Dock`) so live Android 13+
- *   AGSL refraction, Gaussian blur, and contrast softening apply seamlessly over real content.
- * - Opens on `OverlaySprings.PopupOpen` (`k=400, ζ=0.754`, ~2.8% overshoot) + delayed corner
- *   relaxation (`k=324, ζ=0.75`, capsule -> `20.dp` card) and subtle vertical `riseAndFall` dip.
- * - Closes bidirectionally via `OverlaySprings.PopupDroplet` (`k=165, ζ=0.80`), fading rows
- *   quickly while shrinking and gliding the frosted droplet right back into its trigger anchor.
+ * Same-window floating Prism dropdown menu ported faithfully from FlClash `prism_ui/lib/popup.dart`:
+ * - Places `overAnchor` (`anchor.top - 8.dp`) so the menu grows directly out of and replaces its control.
+ * - Hides the real anchor for the entire open/return lifecycle and carries a pristine [GraphicsLayer]
+ *   snapshot of the full button (background, icon, and label) inside the morphing droplet.
+ * - Drives both platter and droplet from one synchronized spring (`OverlaySprings.PopupOpen`),
+ *   scales content uniformly with root-space squircle clipping, handles mid-flight interruptions via
+ *   [PopupClosingSnapshot], and refracts with a dual-pill `smoothMin` AGSL shader.
  */
 @Composable
 fun PrismDropdownMenu(
@@ -118,61 +117,110 @@ fun PrismDropdownMenu(
     var isMounted by remember { mutableStateOf(expanded) }
     var isClosing by remember { mutableStateOf(false) }
     var measuredCardSize by remember { mutableStateOf(IntSize.Zero) }
-    var returnStartScale by remember { mutableFloatStateOf(1f) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    var closingSnapshot by remember { mutableStateOf<PopupClosingSnapshot?>(null) }
+
     val openSpring = remember { ContinuousSpring(0f, restTolerance = 1e-3) }
     val cornerSpring = remember { ContinuousSpring(1f, restTolerance = 1e-3) }
     val returnSpring = remember { ContinuousSpring(0f, restTolerance = 1e-3) }
     var elapsedSec by remember { mutableFloatStateOf(0f) }
-    var wakeSignal by remember { mutableIntStateOf(0) }
     var frameTick by remember { mutableLongStateOf(0L) }
-    var isLoopRunning by remember { mutableStateOf(false) }
     var cornerStarted by remember { mutableStateOf(false) }
 
-    androidx.compose.runtime.DisposableEffect(anchor) {
+    val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val config = LocalConfiguration.current
+    val fallbackWidthPx = with(density) { config.screenWidthDp.dp.toPx() }
+    val fallbackHeightPx = with(density) { config.screenHeightDp.dp.toPx() }
+    val rimDepthPx = with(density) { PrismPopupMotion.RimDepthDp.dp.toPx() }
+
+    fun releaseAnchor() {
+        val target = currentAnchor
+        if (target != null) {
+            target.freezeSnapshot = false
+            target.sourceAlpha = 1f
+        }
+    }
+
+    fun hideAnchorIfReady() {
+        val target = currentAnchor ?: return
+        if (target.hasSnapshot || anchorIcon != null) {
+            target.freezeSnapshot = true
+            target.sourceAlpha = 0f
+        }
+    }
+
+    fun currentPlacementRects(): Pair<Rect?, Rect> {
+        val aRect = (currentAnchor ?: fallbackAnchor).boundsInRoot
+        val rSize = Size(
+            width = if (rootSize.width > 0) rootSize.width.toFloat() else fallbackWidthPx,
+            height = if (rootSize.height > 0) rootSize.height.toFloat() else fallbackHeightPx,
+        )
+        val cSize = Size(
+            width = measuredCardSize.width.toFloat().coerceAtLeast(1f),
+            height = measuredCardSize.height.toFloat().coerceAtLeast(1f),
+        )
+        val topLeft = PrismPopupMotion.resolvePopupTopLeft(
+            anchorRect = aRect,
+            cardSize = cSize,
+            rootSize = rSize,
+            statusTopPx = statusTopPx,
+            navBottomPx = navBottomPx,
+            alignEnd = alignEnd,
+            placement = PopupPlacement.OverAnchor,
+            density = density,
+        )
+        return aRect to Rect(topLeft, cSize)
+    }
+
+    DisposableEffect(anchor) {
         onDispose {
+            anchor?.freezeSnapshot = false
             anchor?.sourceAlpha = 1f
         }
     }
 
-    fun wake() {
-        if (!isLoopRunning) wakeSignal++
-    }
-
+    // Drive open/close directly inside one coroutine per transition (zero extra wakeSignal hop).
     LaunchedEffect(expanded) {
         if (expanded) {
-            isClosing = false
-            returnStartScale = 1f
-            elapsedSec = 0f
-            cornerStarted = false
-            openSpring.jumpTo(0f)
-            cornerSpring.jumpTo(1f)
-            returnSpring.jumpTo(0f)
-            openSpring.springTo(1f, OverlaySprings.PopupOpen)
+            if (isClosing && isMounted) {
+                // Seamless mid-close reopen from the current return fraction.
+                val resumeP = (1f - returnSpring.value).coerceIn(0.05f, 0.90f)
+                isClosing = false
+                closingSnapshot = null
+                elapsedSec = resumeP * 0.14f
+                cornerStarted = elapsedSec >= PrismPopupMotion.CornersDelay
+                openSpring.jumpTo(resumeP)
+                openSpring.springTo(1f, OverlaySprings.PopupOpen)
+                cornerSpring.jumpTo((1f - resumeP).coerceIn(0f, 1f))
+                if (cornerStarted) {
+                    cornerSpring.springTo(0f, OverlaySprings.PopupCorners)
+                }
+            } else {
+                isClosing = false
+                closingSnapshot = null
+                elapsedSec = 0f
+                cornerStarted = false
+                openSpring.jumpTo(0f)
+                cornerSpring.jumpTo(1f)
+                returnSpring.jumpTo(0f)
+                openSpring.springTo(1f, OverlaySprings.PopupOpen)
+            }
             isMounted = true
-            wake()
-        } else if (isMounted && !isClosing) {
-            isClosing = true
-            returnStartScale = openSpring.value.coerceIn(0.20f, 1.04f)
-            elapsedSec = 0f
-            returnSpring.jumpTo(0f)
-            returnSpring.springTo(1f, OverlaySprings.PopupDroplet)
-            wake()
-        }
-    }
+            // Keep the real anchor visible until measuredCardSize != Zero and the overlay
+            // takes over on the same frame — eliminates any blank gap during measure / shader warm-up.
+            if (measuredCardSize != IntSize.Zero) {
+                hideAnchorIfReady()
+            }
 
-    LaunchedEffect(wakeSignal) {
-        if (!openSpring.isActive && !cornerSpring.isActive && !returnSpring.isActive && !(isClosing && isMounted)) {
-            return@LaunchedEffect
-        }
-        isLoopRunning = true
-        try {
             var lastNs = 0L
-            while (openSpring.isActive || cornerSpring.isActive || returnSpring.isActive || isClosing) {
+            while (openSpring.isActive || cornerSpring.isActive) {
                 withFrameNanos { ns ->
-                    if (!isClosing && measuredCardSize == IntSize.Zero) {
+                    if (measuredCardSize == IntSize.Zero) {
                         lastNs = 0L
                         return@withFrameNanos
                     }
+                    hideAnchorIfReady()
                     val dt = if (lastNs == 0L) {
                         1.0 / 60.0
                     } else {
@@ -180,41 +228,60 @@ fun PrismDropdownMenu(
                     }
                     lastNs = ns
                     elapsedSec += dt.toFloat()
-                    if (!isClosing && !cornerStarted && elapsedSec >= 0.07f) {
+                    if (!cornerStarted && elapsedSec >= PrismPopupMotion.CornersDelay) {
                         cornerStarted = true
                         cornerSpring.springTo(0f, OverlaySprings.PopupCorners)
                     }
-                    if (!isClosing) {
-                        openSpring.advance(dt)
-                        cornerSpring.advance(dt)
-                        if (anchorIcon != null) {
-                            val pullU = ((elapsedSec - 0.025f) / 0.175f).coerceIn(0f, 1f)
-                            val pullEase = pullU * pullU * (3f - 2f * pullU)
-                            currentAnchor?.sourceAlpha = ((pullEase - 0.30f) / 0.50f).coerceIn(0f, 1f)
-                        }
-                    } else {
-                        returnSpring.advance(dt)
-                        if (anchorIcon != null) {
-                            val fadeU = ((elapsedSec / 0.5f - 0.68f) / 0.32f).coerceIn(0f, 1f)
-                            currentAnchor?.sourceAlpha = fadeU * fadeU * (3f - 2f * fadeU)
-                        }
-                    }
+                    openSpring.advance(dt)
+                    cornerSpring.advance(dt)
                     frameTick++
                 }
-                if (isClosing && elapsedSec * 1000f >= OverlaySprings.PopupDropletDismissMs) {
-                    currentAnchor?.sourceAlpha = 1f
-                    isMounted = false
-                    host?.remove(overlayId)
-                    measuredCardSize = IntSize.Zero
-                    break
+            }
+            frameTick++
+        } else if (isMounted && !isClosing) {
+            val (aRect, cRect) = currentPlacementRects()
+            val openSnap = PrismPopupMotion.computeOpeningFrame(
+                elapsedSec = elapsedSec,
+                openProgress = openSpring.value,
+                cornerProgress = cornerSpring.value,
+                anchorRect = aRect,
+                cardRect = cRect,
+                density = density,
+                placement = PopupPlacement.OverAnchor,
+            )
+            closingSnapshot = PopupClosingSnapshot(
+                platter = openSnap.platterRect,
+                radiusPx = openSnap.platterRadiusPx,
+                droplet = openSnap.dropletRect,
+                progress = openSpring.value.coerceIn(0f, 1f),
+                openTimeSec = elapsedSec,
+            )
+            isClosing = true
+            elapsedSec = 0f
+            returnSpring.jumpTo(0f)
+            returnSpring.springTo(1f, OverlaySprings.PopupDroplet)
+            hideAnchorIfReady()
+
+            var lastNs = 0L
+            while (isClosing && elapsedSec * 1000f < OverlaySprings.PopupDropletDismissMs) {
+                withFrameNanos { ns ->
+                    val dt = if (lastNs == 0L) {
+                        1.0 / 60.0
+                    } else {
+                        ((ns - lastNs) / 1_000_000_000.0).coerceIn(0.0, 1.0 / 30.0)
+                    }
+                    lastNs = ns
+                    elapsedSec += dt.toFloat()
+                    returnSpring.advance(dt)
+                    frameTick++
                 }
             }
-        } finally {
-            isLoopRunning = false
-            if (!isMounted) {
-                currentAnchor?.sourceAlpha = 1f
-                measuredCardSize = IntSize.Zero
-            }
+            releaseAnchor()
+            isClosing = false
+            isMounted = false
+            closingSnapshot = null
+            measuredCardSize = IntSize.Zero
+            host?.remove(overlayId)
         }
     }
 
@@ -227,53 +294,12 @@ fun PrismDropdownMenu(
             if (!isMounted) return@RegisterPrismOverlay
             val scheme = PrismTheme.colors
             val overlayBackdrop = LocalOverlayGlassBackdrop.current
-            val screenMarginPx = with(density) { 16.dp.toPx() }
-            // Exact FlClash `_anchorOverlap = 8.0` so the droplet flows directly out of its control.
-            val anchorOverlapPx = with(density) { 8.dp.toPx() }
-            val blendMaxPx = with(density) { 28.dp.toPx() }
-            val cardRadiusPx = with(density) { 20.dp.toPx() }
-            val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
-            val navBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
-            val config = LocalConfiguration.current
-            val fallbackWidthPx = with(density) { config.screenWidthDp.dp.toPx() }
-            val fallbackHeightPx = with(density) { config.screenHeightDp.dp.toPx() }
 
-            var rootSize by remember { mutableStateOf(IntSize.Zero) }
-
-            val anchorRect = (currentAnchor ?: fallbackAnchor).boundsInRoot
-            val rootW = if (rootSize.width > 0) rootSize.width.toFloat() else fallbackWidthPx
-            val rootH = if (rootSize.height > 0) rootSize.height.toFloat() else fallbackHeightPx
-            val cardW = measuredCardSize.width.toFloat().coerceAtLeast(1f)
-            val cardH = measuredCardSize.height.toFloat().coerceAtLeast(1f)
-
-            val placedTopLeft = if (anchorRect != null && measuredCardSize != IntSize.Zero) {
-                val rawX = if (alignEnd) anchorRect.right - cardW else anchorRect.left
-                val x = rawX.coerceIn(screenMarginPx, (rootW - cardW - screenMarginPx).coerceAtLeast(screenMarginPx))
-                val belowY = anchorRect.bottom - anchorOverlapPx
-                val aboveY = anchorRect.top - cardH + anchorOverlapPx
-                val maxBottom = rootH - navBottomPx - screenMarginPx
-                val minTop = statusTopPx + screenMarginPx
-                val y = when {
-                    belowY + cardH <= maxBottom -> belowY
-                    aboveY >= minTop -> aboveY
-                    else -> (maxBottom - cardH).coerceAtLeast(minTop)
-                }
-                Offset(x, y)
-            } else {
-                Offset(
-                    x = (rootW - cardW - screenMarginPx).coerceAtLeast(screenMarginPx),
-                    y = statusTopPx + with(density) { 64.dp.toPx() },
-                )
-            }
-
-            val cardRect = Rect(placedTopLeft, Size(cardW, cardH))
+            val (anchorRect, cardRect) = currentPlacementRects()
+            val placedTopLeft = cardRect.topLeft
+            val cardW = cardRect.width
+            val cardH = cardRect.height
             val cardCenter = cardRect.center
-            val anchorCenter = anchorRect?.center ?: Offset(cardCenter.x, placedTopLeft.y + 8f)
-            val aW = anchorRect?.width ?: with(density) { 38.dp.toPx() }
-            val aH = anchorRect?.height ?: with(density) { 38.dp.toPx() }
-            val aMin = min(aW, aH)
-            val beyondW = maxOf(0f, aW - aH)
-            val beyondH = maxOf(0f, aH - aW)
 
             val currentCardRect by rememberUpdatedState(cardRect)
             val currentCardSize by rememberUpdatedState(measuredCardSize)
@@ -296,221 +322,201 @@ fun PrismDropdownMenu(
                 @Suppress("UNUSED_VARIABLE")
                 val frame = frameTick
 
-                val platterRect: Rect
-                val platterRadiusPx: Float
-                val dropletRect: Rect?
-                val gooBlendPx: Float
-                val contentAlpha: Float
-                val contentBlurDp: Float
-                val glyphAlpha: Float
-                val glyphBlurDp: Float
-                val rimFactor: Float
-                val glassAlpha: Float
-
-                if (!isClosing) {
-                    // Exact FlClash `p_popup.dart` `_openingOf` math.
-                    val p = openSpring.value
-                    val settled = p.coerceIn(0f, 1f)
-                    val startScale = (0.41f * aMin / cardW).coerceIn(0.08f, 0.8f)
-                    val scale = startScale + (1f - startScale) * p
-                    val curH = cardW + (cardH - cardW) * p
-                    val toCardY = cardCenter.y - anchorCenter.y
-                    val distY = abs(toCardY)
-                    val signY = if (toCardY >= 0f) 1f else -1f
-                    // Halved dip when paired with a droplet so the goo neck stays continuous.
-                    val dipMag = (min(1f, distY / with(density) { 30.dp.toPx() }) * with(density) { 23.dp.toPx() } +
-                        0.124f * distY) * 0.5f
-                    val dip = signY * dipMag * riseAndFall(elapsedSec, 0.098f, 3.3f)
-                    val beyondKeep = (1f - p).coerceIn(0f, 1f)
-                    val cx = anchorCenter.x + (cardCenter.x - anchorCenter.x) * p
-                    val cy = anchorCenter.y + (cardCenter.y - anchorCenter.y) * p + dip
-                    val pw = maxOf(1f, cardW * scale + beyondW * beyondKeep)
-                    val ph = maxOf(1f, curH * scale + beyondH * beyondKeep)
-                    platterRect = Rect(cx - pw * 0.5f, cy - ph * 0.5f, cx + pw * 0.5f, cy + ph * 0.5f)
-
-                    val corners = cardRadiusPx + cardW * 0.48f * cornerSpring.value
-                    platterRadiusPx = maxOf(1f, min(curH * 0.5f, corners) * scale)
-
-                    val pullU = ((elapsedSec - 0.025f) / 0.175f).coerceIn(0f, 1f)
-                    val pullEase = pullU * pullU * (3f - 2f * pullU)
-
-                    if (anchorRect != null) {
-                        val dropScale = 1f + (0.25f - 1f) * pullEase
-                        val dw = maxOf(1f, aW * dropScale)
-                        val dh = maxOf(1f, aH * dropScale)
-                        val padIn = maxOf(aW, aH) * 0.25f * 0.5f + blendMaxPx + with(density) { 8.dp.toPx() }
-                        val sunkX = anchorCenter.x + (cardCenter.x - anchorCenter.x) * 0.25f
-                        val sunkY = anchorCenter.y + (cardCenter.y - anchorCenter.y) * 0.25f
-                        val innerL = cardRect.left + padIn
-                        val innerR = cardRect.right - padIn
-                        val innerT = cardRect.top + padIn
-                        val innerB = cardRect.bottom - padIn
-                        val tx = if (innerL <= innerR) sunkX.coerceIn(innerL, innerR) else cardCenter.x
-                        val ty = if (innerT <= innerB) sunkY.coerceIn(innerT, innerB) else cardCenter.y
-                        val dcx = anchorCenter.x + (tx - anchorCenter.x) * pullEase
-                        val dcy = anchorCenter.y + (ty - anchorCenter.y) * pullEase
-                        dropletRect = Rect(dcx - dw * 0.5f, dcy - dh * 0.5f, dcx + dw * 0.5f, dcy + dh * 0.5f)
-                    } else {
-                        dropletRect = null
-                    }
-                    gooBlendPx = blendMaxPx
-                    contentAlpha = settled
-                    val blurBump = 1.9f * riseAndFall(elapsedSec, 0.069f, 2.1f)
-                    contentBlurDp = kotlin.math.sqrt((4f * (1f - settled)).let { it * it } + blurBump * blurBump)
-                    val under = (pullEase / 0.60f).coerceIn(0f, 1f)
-                    glyphAlpha = (1f - under).coerceIn(0f, 1f)
-                    glyphBlurDp = 4f * under
-                    rimFactor = (0.35f + 0.65f * settled).coerceIn(0f, 1f)
-                    glassAlpha = 1f
+                val geom = if (!isClosing) {
+                    PrismPopupMotion.computeOpeningFrame(
+                        elapsedSec = elapsedSec,
+                        openProgress = openSpring.value,
+                        cornerProgress = cornerSpring.value,
+                        anchorRect = anchorRect,
+                        cardRect = cardRect,
+                        density = density,
+                        placement = PopupPlacement.OverAnchor,
+                    )
                 } else {
-                    // Exact FlClash `p_popup.dart` `_paintReturn` math.
-                    val t = elapsedSec
-                    val ringing = 1f - ((t - 0.4f) / 0.1f).coerceIn(0f, 1f).let { it * it }
-                    val progress = 1f + (returnSpring.value - 1f) * ringing
-                    val remaining = (1f - progress).coerceIn(0f, 1f)
-                    val toCardY = cardCenter.y - anchorCenter.y
-                    val away = if (toCardY >= 0f) 1f else -1f
-                    val dip = min(0.21f * abs(toCardY), with(density) { 22.dp.toPx() }) *
-                        riseAndFall(t, 0.072f, 2.4f)
-                    val lift = min(0.25f * abs(toCardY), with(density) { 19.dp.toPx() }) *
-                        riseAndFall(t, 0.176f, 4.9f)
-                    val targetScale = (0.41f * aMin / maxOf(cardW, cardH)).coerceIn(0.08f, 0.8f)
-                    val scale = returnStartScale + (targetScale - returnStartScale) * progress
-                    val beyondKeep = progress.coerceIn(0f, 1f)
-                    val cx = cardCenter.x + (anchorCenter.x - cardCenter.x) * progress
-                    val cy = cardCenter.y + (anchorCenter.y - cardCenter.y) * progress + away * dip * ringing
-                    val pw = maxOf(1f, cardW * scale + beyondW * beyondKeep)
-                    val ph = maxOf(1f, (cardH + (cardW - cardH) * progress) * scale + beyondH * beyondKeep)
-                    platterRect = Rect(cx - pw * 0.5f, cy - ph * 0.5f, cx + pw * 0.5f, cy + ph * 0.5f)
-                    platterRadiusPx = maxOf(1f, (cardRadiusPx + (cardW * 0.5f - cardRadiusPx) * progress) * scale)
-
-                    if (anchorRect != null) {
-                        val fromDx = anchorCenter.x + (cardCenter.x - anchorCenter.x) * 0.25f
-                        val fromDy = anchorCenter.y + (cardCenter.y - anchorCenter.y) * 0.25f
-                        val fromW = aW * 0.25f
-                        val fromH = aH * 0.25f
-                        val dw = maxOf(1f, fromW + (aW - fromW) * progress)
-                        val dh = maxOf(1f, fromH + (aH - fromH) * progress)
-                        val dcx = fromDx + (anchorCenter.x - fromDx) * progress
-                        val dcy = fromDy + (anchorCenter.y - fromDy) * progress - away * lift * ringing
-                        dropletRect = Rect(dcx - dw * 0.5f, dcy - dh * 0.5f, dcx + dw * 0.5f, dcy + dh * 0.5f)
-                    } else {
-                        dropletRect = null
-                    }
-                    val u = ((t / 0.5f - 0.6f) / 0.3f).coerceIn(0f, 1f)
-                    val absorbed = u * u * (3f - 2f * u)
-                    gooBlendPx = blendMaxPx * min(1f, t / 0.05f) * (1f - absorbed)
-                    val outFrac = (t / 0.10f).coerceIn(0f, 1f)
-                    val reveal = 1f - (1f - (1f - outFrac) * (1f - outFrac))
-                    contentAlpha = reveal
-                    contentBlurDp = 8f * (1f - reveal)
-                    val glyphFrac = (t / 0.42f).coerceIn(0f, 1f)
-                    val glyphEase = glyphFrac * glyphFrac * (3f - 2f * glyphFrac)
-                    val fadeU = ((t / 0.5f - 0.68f) / 0.32f).coerceIn(0f, 1f)
-                    val fadeEase = fadeU * fadeU * (3f - 2f * fadeU)
-                    glyphAlpha = (0.2f + 0.8f * glyphEase) * if (anchorIcon != null) (1f - fadeEase * 0.85f) else 1f
-                    glyphBlurDp = 0f
-
-                    // Fade out smoothly during the final absorb window so the droplet hands back
-                    // seamlessly to the real trigger button with zero 1-frame pop.
-                    rimFactor = remaining * (1f - absorbed)
-                    glassAlpha = if (anchorRect == null) remaining else (1f - fadeEase)
+                    val snap = closingSnapshot ?: PopupClosingSnapshot(
+                        platter = cardRect,
+                        radiusPx = with(density) { PrismPopupMotion.CardRadiusDp.dp.toPx() },
+                        droplet = null,
+                        progress = 1f,
+                        openTimeSec = 0f,
+                    )
+                    PrismPopupMotion.computeReturnFrame(
+                        elapsedSec = elapsedSec,
+                        returnProgress = returnSpring.value,
+                        start = snap,
+                        anchorRect = anchorRect,
+                        cardRect = cardRect,
+                        density = density,
+                    )
                 }
 
-                val gooPath = if (measuredCardSize != IntSize.Zero) {
-                    if (dropletRect != null) {
-                        PrismGoo.pairOutline(
-                            a = platterRect,
-                            radius = platterRadiusPx,
-                            b = dropletRect,
-                            blend = gooBlendPx,
-                            turns = 64,
-                            tolerance = 0.25f,
-                        )
-                    } else {
-                        Path().apply {
-                            addRoundRect(RoundRect(platterRect, CornerRadius(platterRadiusPx)))
-                        }
-                    }
+                val gooResult = if (measuredCardSize != IntSize.Zero) {
+                    PrismGoo.pairResult(
+                        a = geom.platterRect,
+                        radius = geom.platterRadiusPx,
+                        b = geom.dropletRect,
+                        blend = geom.gooBlendPx,
+                    )
                 } else {
-                    Path()
+                    null
                 }
-                val rawBounds = if (measuredCardSize != IntSize.Zero) gooPath.getBounds() else Rect.Zero
+                val rawBounds = if (gooResult != null) gooResult.path.getBounds() else Rect.Zero
+                val rimIntensity = if (gooResult != null && gooResult.merged && geom.allowRim) {
+                    geom.rimStrengthBase * (gooResult.depth / rimDepthPx).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
 
-                if (measuredCardSize != IntSize.Zero && glassAlpha > 0.005f) {
+                if (gooResult != null && geom.glassAlpha > 0.005f) {
                     PrismGooGlassCanvas(
-                        gooPath = gooPath,
+                        gooPath = gooResult.path,
+                        platterPath = gooResult.platterPath,
+                        platterRect = geom.platterRect,
+                        dropletRect = if (gooResult.merged) null else geom.dropletRect,
+                        blendPx = if (gooResult.merged) 0f else geom.gooBlendPx,
                         glassBounds = rawBounds,
-                        cornerRadiusPx = platterRadiusPx,
+                        cornerRadiusPx = geom.platterRadiusPx,
                         backdropState = overlayBackdrop,
-                        rimIntensity = rimFactor,
-                        alpha = glassAlpha,
+                        glassMix = geom.glassMix,
+                        shadowStrength = geom.shadowStrength,
+                        rimIntensity = rimIntensity,
+                        showRim = gooResult.merged && geom.allowRim,
+                        alpha = geom.glassAlpha,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
 
-                // Trigger button glyph carried inside the moving droplet (fades out on open, re-forms on return).
-                if (anchorIcon != null && dropletRect != null && glyphAlpha > 0.01f && measuredCardSize != IntSize.Zero) {
-                    val iconDp = with(density) { (min(dropletRect.width, dropletRect.height) * 0.52f).toDp() }
-                        .coerceIn(14.dp, 20.dp)
-                    val gBlurPx = with(density) { glyphBlurDp.dp.toPx() }
-                    Icon(
-                        imageVector = anchorIcon,
-                        contentDescription = null,
-                        tint = scheme.onSurface.copy(alpha = glyphAlpha),
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (dropletRect.center.x - with(density) { iconDp.toPx() } * 0.5f).roundToInt(),
-                                    (dropletRect.center.y - with(density) { iconDp.toPx() } * 0.5f).roundToInt(),
-                                )
-                            }
-                            .size(iconDp)
-                            .graphicsLayer {
-                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && gBlurPx >= 0.5f) {
-                                    renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                                        gBlurPx,
-                                        gBlurPx,
-                                        android.graphics.Shader.TileMode.DECAL,
-                                    ).asComposeRenderEffect()
+                // Carry pristine full button snapshot (preferred) or fallback icon inside droplet.
+                val dropRect = geom.dropletRect
+                val snapAnchor = currentAnchor
+                val snapLayer = snapAnchor?.snapshotLayer
+                if (measuredCardSize != IntSize.Zero && dropRect != null && geom.glyphAlpha > 0.01f) {
+                    val gBlurPx = with(density) { geom.glyphBlurDp.dp.toPx() }
+                    if (snapLayer != null && snapAnchor.hasSnapshot && anchorRect != null && !anchorRect.isEmpty) {
+                        val aW = anchorRect.width.coerceAtLeast(1f)
+                        val aH = anchorRect.height.coerceAtLeast(1f)
+                        val aWDp = with(density) { aW.toDp() }
+                        val aHDp = with(density) { aH.toDp() }
+                        Box(
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        (dropRect.center.x - aW * 0.5f).roundToInt(),
+                                        (dropRect.center.y - aH * 0.5f).roundToInt(),
+                                    )
                                 }
-                            },
-                    )
+                                .size(width = aWDp, height = aHDp)
+                                .graphicsLayer {
+                                    scaleX = dropRect.width / aW
+                                    scaleY = dropRect.height / aH
+                                    alpha = geom.glyphAlpha
+                                    transformOrigin = TransformOrigin.Center
+                                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && gBlurPx >= 0.5f) {
+                                        AndroidRenderEffect.createBlurEffect(
+                                            gBlurPx,
+                                            gBlurPx,
+                                            Shader.TileMode.DECAL,
+                                        ).asComposeRenderEffect()
+                                    } else {
+                                        null
+                                    }
+                                }
+                                .drawBehind {
+                                    drawLayer(snapLayer)
+                                },
+                        )
+                    } else if (anchorIcon != null) {
+                        val iconDp = with(density) { (min(dropRect.width, dropRect.height) * 0.52f).toDp() }
+                            .coerceIn(14.dp, 20.dp)
+                        val iconPx = with(density) { iconDp.toPx() }
+                        Icon(
+                            imageVector = anchorIcon,
+                            contentDescription = null,
+                            tint = scheme.onSurface.copy(alpha = geom.glyphAlpha),
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        (dropRect.center.x - iconPx * 0.5f).roundToInt(),
+                                        (dropRect.center.y - iconPx * 0.5f).roundToInt(),
+                                    )
+                                }
+                                .size(iconDp)
+                                .graphicsLayer {
+                                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && gBlurPx >= 0.5f) {
+                                        AndroidRenderEffect.createBlurEffect(
+                                            gBlurPx,
+                                            gBlurPx,
+                                            Shader.TileMode.DECAL,
+                                        ).asComposeRenderEffect()
+                                    } else {
+                                        null
+                                    }
+                                },
+                        )
+                    }
                 }
 
-                val cBlurPx = with(density) { contentBlurDp.dp.toPx() }
-                val contentShape = SquircleShape(
-                    with(density) { platterRadiusPx.toDp() }.coerceAtLeast(4.dp),
-                    cornerSmoothing = 0.62f,
-                )
-                Column(
-                    modifier = modifier
-                        .offset {
-                            IntOffset(placedTopLeft.x.roundToInt(), placedTopLeft.y.roundToInt())
-                        }
-                        .onSizeChanged { measuredCardSize = it }
-                        .widthIn(min = 148.dp, max = 264.dp)
-                        .width(IntrinsicSize.Max)
-                        .graphicsLayer {
-                            translationX = platterRect.center.x - cardCenter.x
-                            translationY = platterRect.center.y - cardCenter.y
-                            scaleX = (platterRect.width / cardW).coerceAtLeast(0.10f)
-                            scaleY = (platterRect.height / cardH).coerceAtLeast(0.10f)
-                            alpha = if (measuredCardSize == IntSize.Zero) 0f else contentAlpha
-                            shape = contentShape
-                            clip = true
-                            transformOrigin = TransformOrigin.Center
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && cBlurPx >= 0.5f) {
-                                renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                                    cBlurPx,
-                                    cBlurPx,
-                                    android.graphics.Shader.TileMode.DECAL,
-                                ).asComposeRenderEffect()
+                // Screen-space platter clip + uniform content scaling (zero text squish or double-scaled corners).
+                val cBlurPx = with(density) { geom.contentBlurDp.dp.toPx() }
+                val clipPlatterPath: Path? = gooResult?.platterPath
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            if (clipPlatterPath != null && measuredCardSize != IntSize.Zero) {
+                                clipPath(clipPlatterPath) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            } else {
+                                drawContent()
                             }
-                        }
-                        .padding(vertical = 6.dp, horizontal = 6.dp),
-                    content = content,
-                )
+                        },
+                ) {
+                    Column(
+                        modifier = modifier
+                            .offset {
+                                IntOffset(placedTopLeft.x.roundToInt(), placedTopLeft.y.roundToInt())
+                            }
+                            .onSizeChanged { measuredCardSize = it }
+                            .widthIn(min = 148.dp, max = 264.dp)
+                            .width(IntrinsicSize.Max)
+                            .graphicsLayer {
+                                translationX = geom.platterRect.center.x - cardCenter.x
+                                translationY = geom.platterRect.center.y - cardCenter.y
+                                scaleX = geom.contentScale
+                                scaleY = geom.contentScale
+                                alpha = if (measuredCardSize == IntSize.Zero) 0f else geom.contentAlpha
+                                transformOrigin = TransformOrigin.Center
+                                renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cBlurPx >= 0.5f) {
+                                    AndroidRenderEffect.createBlurEffect(
+                                        cBlurPx,
+                                        cBlurPx,
+                                        Shader.TileMode.DECAL,
+                                    ).asComposeRenderEffect()
+                                } else {
+                                    null
+                                }
+                            }
+                            .padding(vertical = 6.dp, horizontal = 6.dp)
+                            .then(
+                                if (isClosing) {
+                                    Modifier.pointerInput(isClosing) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                            down.consume()
+                                            do {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                event.changes.forEach { it.consume() }
+                                            } while (event.changes.any { it.pressed })
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        content = content,
+                    )
+                }
             }
         }
     }

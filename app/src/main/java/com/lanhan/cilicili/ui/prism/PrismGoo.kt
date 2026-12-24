@@ -1,9 +1,8 @@
 package com.lanhan.cilicili.ui.prism
 
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import kotlin.math.PI
@@ -23,8 +22,16 @@ import kotlin.math.sqrt
  */
 internal object PrismGoo {
     private const val SEED_TURNS = 4
+    private const val SQUIRCLE_SMOOTHING = 0.60f
 
     private enum class Reach { DEEP, FLOWING, CLEAR }
+
+    data class GooOutlineResult(
+        val path: Path,
+        val platterPath: Path,
+        val merged: Boolean,
+        val depth: Float,
+    )
 
     fun smoothMin(a: Float, b: Float, blend: Float): Float {
         if (blend <= 0f) return min(a, b)
@@ -55,43 +62,65 @@ internal object PrismGoo {
         return -max(max(d1, d2), max(d3, d4)) - blend
     }
 
-    fun pairOutline(
+    fun pairResult(
         a: Rect,
         radius: Float,
-        b: Rect,
+        b: Rect?,
         blend: Float,
-        turns: Int = 64,
-        tolerance: Float = 0.25f,
-    ): Path {
+        turns: Int = 96,
+        tolerance: Float = 0.15f,
+    ): GooOutlineResult {
         val clampedR = radius.coerceIn(0f, a.minDimension * 0.5f)
         val platter = buildSquircleOrRound(a, clampedR)
-        if (b.isEmpty) return platter
+        if (b == null || b.isEmpty) {
+            return GooOutlineResult(path = platter, platterPath = platter, merged = true, depth = Float.MAX_VALUE)
+        }
+        val depth = pairDepth(a, clampedR, b, blend)
+        if (depth >= 0f) {
+            return GooOutlineResult(path = platter, platterPath = platter, merged = true, depth = depth)
+        }
         val pillRadius = b.minDimension * 0.5f
         val pill = buildSquircleOrRound(b, pillRadius)
-        // Once the blend fades to zero during absorb, never snap to a shrunken platter inside b.
         if (blend <= 0.5f) {
-            return if (b.width * b.height > a.width * a.height) pill else platter
-        }
-        if (pairDepth(a, clampedR, b, blend) >= 0f) {
-            return platter
+            val dominant = if (b.width * b.height > a.width * a.height) pill else platter
+            return GooOutlineResult(path = dominant, platterPath = platter, merged = false, depth = depth)
         }
         if (pairDepth(b, pillRadius, a, blend) >= 0f) {
-            return pill
+            return GooOutlineResult(path = pill, platterPath = platter, merged = false, depth = depth)
         }
 
         val bridge = traceBridge(a, clampedR, b, blend, turns = turns, tolerance = tolerance)
         val merged = Path()
         merged.op(platter, pill, PathOperation.Union)
-        if (bridge == null) return merged
-
-        val result = Path()
-        result.op(merged, bridge, PathOperation.Union)
-        return result
+        val result = if (bridge == null) {
+            merged
+        } else {
+            Path().apply { op(merged, bridge, PathOperation.Union) }
+        }
+        return GooOutlineResult(path = result, platterPath = platter, merged = false, depth = depth)
     }
 
-    private fun buildSquircleOrRound(rect: Rect, radius: Float): Path = Path().apply {
+    fun pairOutline(
+        a: Rect,
+        radius: Float,
+        b: Rect,
+        blend: Float,
+        turns: Int = 96,
+        tolerance: Float = 0.15f,
+    ): Path = pairResult(a = a, radius = radius, b = b, blend = blend, turns = turns, tolerance = tolerance).path
+
+    fun buildSquircleOrRound(rect: Rect, radius: Float): Path {
         val r = radius.coerceIn(0f, rect.minDimension * 0.5f)
-        addRoundRect(RoundRect(rect, CornerRadius(r)))
+        return buildSquirclePath(
+            size = Size(rect.width, rect.height),
+            topLeftPx = r,
+            topRightPx = r,
+            bottomRightPx = r,
+            bottomLeftPx = r,
+            cornerSmoothing = SQUIRCLE_SMOOTHING,
+        ).apply {
+            translate(Offset(rect.left, rect.top))
+        }
     }
 
     private fun traceBridge(

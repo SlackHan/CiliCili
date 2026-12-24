@@ -17,6 +17,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -94,6 +95,12 @@ fun liquidGlassTierLabel(): String = when {
 internal class BackdropEffectCache {
     private val runtimeShader: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         runCatching { RuntimeShader(LIQUID_GLASS_LENS_AGSL) }.getOrNull()
+    } else {
+        null
+    }
+
+    private val gooRuntimeShader: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching { RuntimeShader(LIQUID_GLASS_GOO_AGSL) }.getOrNull()
     } else {
         null
     }
@@ -216,6 +223,78 @@ internal class BackdropEffectCache {
         lastEffectContrast = contrast
         cachedMain = result
         return result
+    }
+
+    /**
+     * Builds a dual-pill `smoothMin` metaball refraction effect chained over the cached
+     * blur+saturation layer so animating menus avoid re-creating blur/color-filter chains.
+     */
+    fun obtainGoo(
+        bounds: Rect,
+        platter: Rect,
+        platterRadiusPx: Float,
+        droplet: Rect?,
+        blendPx: Float,
+        blurPx: Float,
+        refractionHeightPx: Float,
+        refractionAmountPx: Float,
+        dispersionPx: Float,
+        saturation: Float,
+        brightness: Float,
+        contrast: Float,
+    ): AndroidRenderEffect {
+        val baseEffect = obtainHaze(blurPx = blurPx, saturation = saturation)
+        val shader = gooRuntimeShader
+        val needsShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            shader != null &&
+            bounds.width > 4f &&
+            bounds.height > 4f
+        if (!needsShader) {
+            return if (abs(brightness - 1f) > 0.01f) {
+                val filter = obtainColorFilter(saturation, brightness)
+                val blur = AndroidRenderEffect.createBlurEffect(
+                    blurPx.coerceAtLeast(1f),
+                    blurPx.coerceAtLeast(1f),
+                    Shader.TileMode.CLAMP,
+                )
+                AndroidRenderEffect.createColorFilterEffect(filter, blur)
+            } else {
+                baseEffect
+            }
+        }
+        return runCatching {
+            val agsl = shader as RuntimeShader
+            agsl.setFloatUniform("uSize", bounds.width, bounds.height)
+            agsl.setFloatUniform(
+                "uPlatter",
+                platter.center.x - bounds.left,
+                platter.center.y - bounds.top,
+                platter.width * 0.5f,
+                platter.height * 0.5f,
+            )
+            agsl.setFloatUniform("uPlatterRadius", platterRadiusPx)
+            if (droplet != null && !droplet.isEmpty) {
+                agsl.setFloatUniform(
+                    "uDroplet",
+                    droplet.center.x - bounds.left,
+                    droplet.center.y - bounds.top,
+                    droplet.width * 0.5f,
+                    droplet.height * 0.5f,
+                )
+                agsl.setFloatUniform("uDropletRadius", droplet.minDimension * 0.5f)
+            } else {
+                agsl.setFloatUniform("uDroplet", 0f, 0f, 0f, 0f)
+                agsl.setFloatUniform("uDropletRadius", 0f)
+            }
+            agsl.setFloatUniform("uBlend", blendPx.coerceAtLeast(0f))
+            agsl.setFloatUniform("uRefractionHeight", refractionHeightPx)
+            agsl.setFloatUniform("uRefractionAmount", refractionAmountPx)
+            agsl.setFloatUniform("uDispersion", dispersionPx)
+            agsl.setFloatUniform("uBrightness", brightness)
+            agsl.setFloatUniform("uContrast", contrast)
+            val lens = AndroidRenderEffect.createRuntimeShaderEffect(agsl, "content")
+            AndroidRenderEffect.createChainEffect(lens, baseEffect)
+        }.getOrDefault(baseEffect)
     }
 
     fun obtainHaze(blurPx: Float, saturation: Float): AndroidRenderEffect {

@@ -1,7 +1,11 @@
 package com.lanhan.cilicili.ui.prism
 
 import android.graphics.BlurMaskFilter
+import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Paint as AndroidPaint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader as AndroidShader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -204,9 +208,9 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlClashOverlay
 
     // Exact FlClash LiquidGlassRim values (dark: alert 0.75/0.10/0.03/0.22, menu 0.27/0.10/0.02/0.22;
     // light: alert 0.35/0.22/0.12/0.16, menu 0.25/0.15/0.09/0.16).
-    val side = (if (isDark) (if (isAlert) 0.75f else 0.27f) else (if (isAlert) 0.35f else 0.25f)) * k * 0.65f
-    val corner = (if (isDark) (if (isAlert) 0.10f else 0.10f) else (if (isAlert) 0.22f else 0.15f)) * k * 0.65f
-    val flat = (if (isDark) (if (isAlert) 0.03f else 0.02f) else (if (isAlert) 0.12f else 0.09f)) * k * 0.65f
+    val side = (if (isDark) (if (isAlert) 0.75f else 0.27f) else (if (isAlert) 0.35f else 0.25f)) * k * 0.72f
+    val corner = (if (isDark) (if (isAlert) 0.10f else 0.10f) else (if (isAlert) 0.22f else 0.15f)) * k * 0.72f
+    val flat = (if (isDark) (if (isAlert) 0.03f else 0.02f) else (if (isAlert) 0.12f else 0.09f)) * k * 0.72f
     val shine = (if (isDark) 0.22f else 0.16f) * k
 
     val across = (min(cornerRadiusPx, bounds.minDimension * 0.5f) / bounds.width).coerceIn(0.05f, 0.40f)
@@ -226,26 +230,36 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlClashOverlay
         style = Stroke(width = with(density) { 0.67.dp.toPx() }),
     )
 
-    // Top/bottom-centered added-light highlight decaying down the sides (`BlendMode.Plus`).
+    // Top/bottom-centered added-light highlight aligned strictly to `bounds.top..bounds.bottom`
+    // (fixes root-coordinate misalignment when drawn inside full-screen overlay canvases).
     val blurPx = with(density) { (if (isDark) 1.4.dp else 1.1.dp).toPx() }
     val strokePx = with(density) { 1.8.dp.toPx() }
-    val sheenBrush = Brush.verticalGradient(
-        0.00f to Color.White.copy(alpha = shine),
-        0.12f to Color.White.copy(alpha = shine * 0.55f),
-        0.30f to Color.Transparent,
-        0.70f to Color.Transparent,
-        0.88f to Color.White.copy(alpha = shine * 0.55f),
-        1.00f to Color.White.copy(alpha = shine),
-        startY = bounds.top,
-        endY = bounds.bottom,
+    val peakColor = Color.White.copy(alpha = shine).toArgb()
+    val midColor = Color.White.copy(alpha = shine * 0.55f).toArgb()
+    val sheenShader = AndroidLinearGradient(
+        0f,
+        bounds.top,
+        0f,
+        bounds.bottom,
+        intArrayOf(
+            peakColor,
+            midColor,
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Color.TRANSPARENT,
+            midColor,
+            peakColor,
+        ),
+        floatArrayOf(0.00f, 0.12f, 0.30f, 0.70f, 0.88f, 1.00f),
+        AndroidShader.TileMode.CLAMP,
     )
     clipPath(outlinePath) {
         drawIntoCanvas { canvas ->
             val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                 style = AndroidPaint.Style.STROKE
                 strokeWidth = strokePx
-                shader = (sheenBrush as androidx.compose.ui.graphics.ShaderBrush).createShader(bounds.size)
+                shader = sheenShader
                 maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
             }
             canvas.nativeCanvas.drawPath(outlinePath.asAndroidPath(), paint)
         }

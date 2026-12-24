@@ -14,28 +14,40 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 
 /**
- * Tracks a trigger control's live bounding rect in root window coordinates so
- * [PrismDropdownMenu] can morph seamlessly out of and back into its anchor.
- *
- * [sourceAlpha] lets the trigger button stay cleanly hidden during the final
- * absorb frames so the moving droplet glyph never double-visions over it.
+ * Tracks a trigger control's live bounding rect and pristine [GraphicsLayer] snapshot
+ * in root window coordinates so [PrismDropdownMenu] can hide the real control for the
+ * entire open/return lifecycle and carry the full button (background, icon, and text)
+ * inside the morphing glass droplet — mirroring FlClash `PopupAnchor._captureSource`.
  */
 @Stable
-class PrismPopupAnchorState {
+class PrismPopupAnchorState(
+    internal val snapshotLayer: GraphicsLayer? = null,
+) {
     var boundsInRoot by mutableStateOf<Rect?>(null)
         internal set
     var sourceAlpha by mutableStateOf(1f)
         internal set
+    @Volatile
+    internal var freezeSnapshot: Boolean = false
+    @Volatile
+    internal var hasSnapshot: Boolean = false
 }
 
 @Composable
-fun rememberPrismPopupAnchor(): PrismPopupAnchorState = remember { PrismPopupAnchorState() }
+fun rememberPrismPopupAnchor(): PrismPopupAnchorState {
+    val snapshotLayer = rememberGraphicsLayer()
+    return remember(snapshotLayer) { PrismPopupAnchorState(snapshotLayer) }
+}
 
 fun Modifier.prismPopupAnchor(anchor: PrismPopupAnchorState): Modifier =
     this
@@ -46,6 +58,18 @@ fun Modifier.prismPopupAnchor(anchor: PrismPopupAnchorState): Modifier =
         }
         .graphicsLayer {
             alpha = anchor.sourceAlpha
+        }
+        .drawWithContent {
+            val layer = anchor.snapshotLayer
+            if (layer != null && !anchor.freezeSnapshot && size.width > 0f && size.height > 0f) {
+                layer.record {
+                    this@drawWithContent.drawContent()
+                }
+                anchor.hasSnapshot = true
+                drawLayer(layer)
+            } else {
+                drawContent()
+            }
         }
 
 internal enum class PrismOverlayLayer(val zOrder: Int) {
