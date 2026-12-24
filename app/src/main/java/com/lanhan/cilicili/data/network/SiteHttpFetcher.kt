@@ -4,6 +4,7 @@ import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
 import com.lanhan.cilicili.domain.port.FetchResult
 import com.lanhan.cilicili.domain.port.RemoteTextFetcher
+import com.lanhan.cilicili.domain.port.RemoteTextResponse
 import com.lanhan.cilicili.domain.port.SessionStore
 import com.lanhan.cilicili.domain.port.SiteFetcher
 import kotlinx.coroutines.CancellationException
@@ -21,6 +22,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
@@ -33,9 +35,13 @@ import kotlin.coroutines.resumeWithException
  * using [OkHttpClient], injecting rule headers and verified Cloudflare session credentials.
  */
 class SiteHttpFetcher(
-    private val clientProvider: () -> OkHttpClient,
+    private val clientProvider: suspend () -> OkHttpClient,
     private val sessionStore: SessionStore,
+    private val maxResponseBytes: Int = DEFAULT_MAX_RESPONSE_BYTES,
 ) : SiteFetcher, RemoteTextFetcher {
+
+    private class ResponseTooLargeException(limitBytes: Int) :
+        IOException("响应体超过上限 (${formatLimit(limitBytes)})")
 
     @Volatile
     private var cachedApiClientPair: Pair<OkHttpClient, OkHttpClient>? = null
@@ -52,7 +58,12 @@ class SiteHttpFetcher(
     override suspend fun fetchText(
         url: String,
         headers: Map<String, String>,
-    ): Result<String> {
+    ): Result<String> = fetchPage(url, headers).map { it.body }
+
+    override suspend fun fetchPage(
+        url: String,
+        headers: Map<String, String>,
+    ): Result<RemoteTextResponse> {
         return when (
             val res = executeRequest(
                 targetUrl = url,
@@ -62,7 +73,7 @@ class SiteHttpFetcher(
                 isSelfHostedApi = false,
             )
         ) {
-            is FetchResult.Success -> Result.success(res.html)
+            is FetchResult.Success -> Result.success(RemoteTextResponse(res.html, res.finalUrl))
             is FetchResult.RedirectToMagnet -> Result.failure(IllegalStateException("链接返回非预期磁力重定向"))
             is FetchResult.ChallengeRequired -> Result.failure(IllegalStateException("访问触发反爬验证 (HTTP ${res.statusCode})"))
             is FetchResult.HttpFailure -> Result.failure(IllegalStateException(res.message))
@@ -142,6 +153,8 @@ class SiteHttpFetcher(
                 baseClient
             }
             effectiveClient.newCall(requestBuilder.build())
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
             return@withContext FetchResult.NetworkFailure(
@@ -149,6 +162,7 @@ class SiteHttpFetcher(
                 latencyMs = latencyMs,
             )
         }
+
         try {
             coroutineScope {
                 val completed = AtomicBoolean(false)
@@ -173,6 +187,9 @@ class SiteHttpFetcher(
                         }
                         val body = decodeBody(response)
                         if (isCloudflareChallenge(response, body)) {
+                            if (cfSession != null) {
+                                sessionStore.clear(parsedUrl.host)
+                            }
                             return@coroutineScope FetchResult.ChallengeRequired(
                                 url = response.request.url.toString(),
                                 statusCode = response.code,
@@ -262,9 +279,13 @@ class SiteHttpFetcher(
 
     private fun decodeBody(response: Response): String {
         val rawBody = response.body ?: return ""
-        val bytes = rawBody.bytes()
+        val declaredLen = rawBody.contentLength()
+        if (declaredLen > maxResponseBytes) {
+            throw ResponseTooLargeException(maxResponseBytes)
+        }
+        val bytes = readBoundedBytes(rawBody.source(), maxResponseBytes)
         if (bytes.isEmpty()) return ""
-        val headerCharset = response.body?.contentType()?.charset()
+        val headerCharset = rawBody.contentType()?.charset()
         if (headerCharset != null) {
             return String(bytes, headerCharset)
         }
@@ -272,6 +293,22 @@ class SiteHttpFetcher(
         val metaCharset = META_CHARSET_REGEX.find(preview)?.groupValues?.getOrNull(1)
             ?.let { name -> runCatching { Charset.forName(name) }.getOrNull() }
         return String(bytes, metaCharset ?: Charsets.UTF_8)
+    }
+
+    private fun readBoundedBytes(source: okio.BufferedSource, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = source.read(buf, 0, buf.size)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw ResponseTooLargeException(maxBytes)
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
     }
 
     internal fun isCloudflareChallenge(response: Response, body: String): Boolean {
@@ -286,6 +323,7 @@ class SiteHttpFetcher(
     }
 
     private fun simplifyNetworkError(e: IOException): String {
+        if (e is ResponseTooLargeException) return e.message ?: "响应体过大"
         val msg = e.message.orEmpty()
         return when {
             e is java.net.SocketTimeoutException || msg.contains("timeout", ignoreCase = true) -> "连接超时"
@@ -298,8 +336,12 @@ class SiteHttpFetcher(
 
     companion object {
         private const val MIN_API_READ_TIMEOUT_MS = 45_000L
+        const val DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private val META_CHARSET_REGEX = Regex("(?i)charset=[\"']?([a-zA-Z0-9\\-_]+)")
         private const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+
+        private fun formatLimit(limitBytes: Int): String =
+            if (limitBytes >= 1024 * 1024) "${limitBytes / (1024 * 1024)} MB" else "$limitBytes B"
     }
 }

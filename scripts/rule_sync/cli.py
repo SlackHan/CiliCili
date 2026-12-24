@@ -11,7 +11,13 @@ from typing import Any
 from .cardigann import strip_internal_fields, sync_prowlarr_public_rules
 from .domain_discovery import apply_domain_sources
 from .http_utils import http_get_text, utc_now_str
-from .prober import FALLBACK_PROBE_KEYWORDS, merge_rules_by_id, probe_and_resolve_rule
+from .prober import (
+    FALLBACK_PROBE_KEYWORDS,
+    deduplicate_live_rules,
+    merge_rules_by_id,
+    probe_and_resolve_rule,
+)
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Sync & health-check CiliCili site rules.")
@@ -71,7 +77,9 @@ def main(argv: list[str] | None = None, http_get: Any = http_get_text) -> int:
 
     merged = merge_rules_by_id(updated_base, prowlarr_rules)
     probe_rows: list[tuple[dict[str, Any], bool, int, str]] = []
-    final_rules: list[dict[str, Any]] = []
+    passing_rules: list[dict[str, Any]] = []
+    failed_rules: list[dict[str, Any]] = []
+    dropped_reasons: dict[int, str] = {}
 
     if args.probe:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
@@ -97,11 +105,15 @@ def main(argv: list[str] | None = None, http_get: Any = http_get_text) -> int:
                 rule_copy = strip_internal_fields(resolved_rule)
                 rule_copy["state"] = True
                 rule_copy["updateTime"] = now_str
-                final_rules.append(rule_copy)
+                passing_rules.append(rule_copy)
             elif args.keep_failed:
                 rule_copy = strip_internal_fields(resolved_rule)
                 rule_copy["state"] = False
-                final_rules.append(rule_copy)
+                failed_rules.append(rule_copy)
+
+        deduped_passing, dropped_reasons, dedup_logs = deduplicate_live_rules(passing_rules)
+        logs.extend(dedup_logs)
+        final_rules = deduped_passing + failed_rules
     else:
         final_rules = [strip_internal_fields(rule) for rule in merged]
         for rule in final_rules:
@@ -114,6 +126,7 @@ def main(argv: list[str] | None = None, http_get: Any = http_get_text) -> int:
     )
 
     ok_count = sum(1 for _, ok, _, _ in probe_rows if ok)
+    dedup_count = len(dropped_reasons)
     cf_count = sum(1 for _, ok, _, msg in probe_rows if not ok and "Cloudflare" in msg)
     parse_empty_count = sum(
         1 for _, ok, _, msg in probe_rows
@@ -121,7 +134,7 @@ def main(argv: list[str] | None = None, http_get: Any = http_get_text) -> int:
     )
     http_err_count = sum(
         1 for _, ok, _, msg in probe_rows
-        if not ok and msg.startswith("HTTP ") and "Cloudflare" not in msg
+        if not ok and ("HTTP " in msg) and "Cloudflare" not in msg
     )
     net_err_count = sum(1 for _, ok, _, msg in probe_rows if not ok and msg.startswith("网络异常"))
 
@@ -130,7 +143,7 @@ def main(argv: list[str] | None = None, http_get: Any = http_get_text) -> int:
         "",
         f"- 更新时间 (UTC): `{utc_now_str()}`",
         f"- 候选总数: `{len(merged)}`",
-        f"- 通过真解析测活 / 保留输出: `{ok_count}` / `{len(final_rules)}`",
+        f"- 通过真解析测活 / 去重后保留输出: `{ok_count}` / `{len(final_rules)}`（去重 `{dedup_count}`）",
         f"- 剔除分布: Cloudflare 盾 `{cf_count}` · 假200/解析无结果 `{parse_empty_count}` · HTTP 错误 `{http_err_count}` · 网络异常 `{net_err_count}`",
         "",
     ]
@@ -148,11 +161,18 @@ def main(argv: list[str] | None = None, http_get: Any = http_get_text) -> int:
         ]
     )
     for rule, ok, latency_ms, msg in probe_rows:
-        st = "可用" if ok else "剔除"
+        rid = rule.get("id")
+        if ok and isinstance(rid, int) and rid in dropped_reasons:
+            st = "去重跳过"
+            display_msg = f"{msg}（{dropped_reasons[rid]}）"
+        else:
+            st = "可用" if ok else "剔除"
+            display_msg = msg
         stype = rule.get("sourceType", "HTML")
         report_lines.append(
-            f"| {rule['id']} | {rule['name']} | {stype} | {st} | {latency_ms}ms | {msg} |"
+            f"| {rule['id']} | {rule['name']} | {stype} | {st} | {latency_ms}ms | {display_msg} |"
         )
 
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text("\n".join(report_lines) + "\n", encoding="utf-8")
+    return 0

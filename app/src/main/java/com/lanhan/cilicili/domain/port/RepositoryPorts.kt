@@ -5,6 +5,7 @@ import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.ThemeMode
@@ -23,7 +24,7 @@ interface SiteRuleStore {
         preserveApiSources: Boolean = true,
         deactivateMissingPublicSites: Boolean = false,
     ): Int
-    suspend fun exportToJson(): String
+    suspend fun exportToJson(includeSelfHostedApi: Boolean = false): String
     suspend fun setEnabled(id: Long, enabled: Boolean)
     suspend fun upsertRule(rule: SiteRule)
     suspend fun deleteRule(id: Long)
@@ -43,9 +44,11 @@ interface SettingsStore {
     val settingsFlow: Flow<AppSettings>
 
     suspend fun setDohProvider(provider: DohProvider)
+    suspend fun setProxyConfig(config: ProxyConfig)
     suspend fun setMaxConcurrency(value: Int)
     suspend fun setTimeoutSeconds(value: Int)
     suspend fun setIncognitoMode(enabled: Boolean)
+    suspend fun setAppendPublicTrackers(enabled: Boolean)
     suspend fun setDefaultAction(action: DefaultResultAction)
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setColorStyle(style: ColorStyle)
@@ -64,6 +67,7 @@ interface BookmarkStore {
     val bookmarksFlow: Flow<List<Bookmark>>
 
     suspend fun upsert(bookmark: Bookmark)
+    suspend fun updateResolvedMagnet(dedupKey: String, magnetUri: String, infoHash: String?)
     suspend fun deleteByKey(dedupKey: String)
     suspend fun clearAll()
 }

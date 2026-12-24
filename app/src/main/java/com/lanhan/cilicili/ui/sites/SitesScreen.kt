@@ -65,7 +65,7 @@ fun SitesScreen(
                 is SitesEffect.CopyExportJson -> {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("cilicili_rules", effect.jsonText))
-                    snackbarHostState.showSnackbar("已导出全部规则 JSON 到剪贴板")
+                    snackbarHostState.showSnackbar("已导出公开规则 JSON 到剪贴板（已自动排除自建 API 密钥）")
                 }
                 is SitesEffect.Message -> snackbarHostState.showSnackbar(effect.text)
             }

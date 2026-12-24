@@ -5,6 +5,7 @@ import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
@@ -62,7 +63,7 @@ class FakeSiteRuleStore(initial: List<SiteRule> = emptyList()) : SiteRuleStore {
         return importResultCount
     }
 
-    override suspend fun exportToJson(): String = "[]"
+    override suspend fun exportToJson(includeSelfHostedApi: Boolean): String = "[]"
 
     override suspend fun setEnabled(id: Long, enabled: Boolean) {
         _rules.update { list -> list.map { if (it.id == id) it.copy(enabled = enabled) else it } }
@@ -121,9 +122,11 @@ class FakeSettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
     val current: AppSettings get() = _settings.value
 
     override suspend fun setDohProvider(provider: DohProvider) = _settings.update { it.copy(dohProvider = provider) }
+    override suspend fun setProxyConfig(config: ProxyConfig) = _settings.update { it.copy(proxyConfig = config) }
     override suspend fun setMaxConcurrency(value: Int) = _settings.update { it.copy(maxConcurrency = value) }
     override suspend fun setTimeoutSeconds(value: Int) = _settings.update { it.copy(timeoutSeconds = value) }
     override suspend fun setIncognitoMode(enabled: Boolean) = _settings.update { it.copy(incognitoMode = enabled) }
+    override suspend fun setAppendPublicTrackers(enabled: Boolean) = _settings.update { it.copy(appendPublicTrackers = enabled) }
     override suspend fun setDefaultAction(action: DefaultResultAction) = _settings.update { it.copy(defaultAction = action) }
     override suspend fun setThemeMode(mode: ThemeMode) = _settings.update { it.copy(themeMode = mode) }
     override suspend fun setColorStyle(style: ColorStyle) = _settings.update { it.copy(colorStyle = style) }
@@ -150,6 +153,18 @@ class FakeBookmarkStore(initial: List<Bookmark> = emptyList()) : BookmarkStore {
 
     override suspend fun upsert(bookmark: Bookmark) {
         _items.update { list -> list.filterNot { it.dedupKey == bookmark.dedupKey } + bookmark }
+    }
+
+    override suspend fun updateResolvedMagnet(dedupKey: String, magnetUri: String, infoHash: String?) {
+        _items.update { list ->
+            list.map {
+                if (it.dedupKey == dedupKey) {
+                    it.copy(magnetUri = magnetUri, infoHash = infoHash ?: it.infoHash)
+                } else {
+                    it
+                }
+            }
+        }
     }
 
     override suspend fun deleteByKey(dedupKey: String) {

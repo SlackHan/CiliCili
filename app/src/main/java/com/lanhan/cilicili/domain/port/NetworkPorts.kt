@@ -56,8 +56,13 @@ interface SiteFetcher {
     suspend fun fetch(rule: SiteRule, targetUrl: String): FetchResult
 }
 
+data class RemoteTextResponse(
+    val body: String,
+    val finalUrl: String,
+)
+
 /**
- * Executes generic remote text fetches (rule subscriptions, GitHub Release API)
+ * Executes generic remote text fetches (rule subscriptions, GitHub Release API/Atom/redirect)
  * without requiring fake placeholder [SiteRule] objects.
  */
 interface RemoteTextFetcher {
@@ -65,6 +70,11 @@ interface RemoteTextFetcher {
         url: String,
         headers: Map<String, String> = emptyMap(),
     ): Result<String>
+
+    suspend fun fetchPage(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): Result<RemoteTextResponse> = fetchText(url, headers).map { RemoteTextResponse(it, url) }
 
     suspend fun fetchTextWithFallback(
         urls: List<String>,

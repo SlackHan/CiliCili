@@ -2,7 +2,6 @@ package com.lanhan.cilicili.ui.settings
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +75,11 @@ fun SettingsScreen(
         DohProvider.CLOUDFLARE -> "Cloudflare"
         DohProvider.QUAD9 -> "Quad9"
     }
+    val networkSummary = if (settings.proxyConfig.isActive) {
+        "$dnsShortLabel · ${settings.proxyConfig.mode.label}"
+    } else {
+        dnsShortLabel
+    }
 
     Column(
         modifier = modifier
@@ -120,9 +122,9 @@ fun SettingsScreen(
                 PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
 
                 PrismListRow(
-                    title = "DNS",
+                    title = "网络与 DNS",
                     leading = { PrismGlyphBadge(icon = CiliIcons.Globe) },
-                    trailing = { DisclosureValue(dnsShortLabel) },
+                    trailing = { DisclosureValue(networkSummary) },
                     onClick = onOpenDns,
                     minHeight = 46.dp,
                     verticalPadding = 9.dp,

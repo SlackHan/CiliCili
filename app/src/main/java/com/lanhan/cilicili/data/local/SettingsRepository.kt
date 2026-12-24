@@ -12,6 +12,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.ProxyConfig
+import com.lanhan.cilicili.domain.model.ProxyMode
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.domain.port.SettingsStore
 import com.lanhan.cilicili.domain.subscription.SubscriptionSources
@@ -26,9 +28,13 @@ class SettingsRepository(private val context: Context) : SettingsStore {
 
     private object Keys {
         val DOH_PROVIDER = stringPreferencesKey("doh_provider")
+        val PROXY_MODE = stringPreferencesKey("proxy_mode")
+        val PROXY_HOST = stringPreferencesKey("proxy_host")
+        val PROXY_PORT = intPreferencesKey("proxy_port")
         val MAX_CONCURRENCY = intPreferencesKey("max_concurrency")
         val TIMEOUT_SECONDS = intPreferencesKey("timeout_seconds")
         val INCOGNITO_MODE = booleanPreferencesKey("incognito_mode")
+        val APPEND_PUBLIC_TRACKERS = booleanPreferencesKey("append_public_trackers")
         val DEFAULT_ACTION = stringPreferencesKey("default_action")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val COLOR_STYLE = stringPreferencesKey("color_style")
@@ -44,13 +50,20 @@ class SettingsRepository(private val context: Context) : SettingsStore {
     }
 
     override val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+        val proxyMode = prefs[Keys.PROXY_MODE]
+            ?.let { runCatching { ProxyMode.valueOf(it) }.getOrNull() }
+            ?: ProxyMode.DIRECT
+        val proxyHost = prefs[Keys.PROXY_HOST].orEmpty().trim()
+        val proxyPort = (prefs[Keys.PROXY_PORT] ?: ProxyConfig.DEFAULT_PORT).coerceIn(1, 65535)
         AppSettings(
             dohProvider = prefs[Keys.DOH_PROVIDER]
                 ?.let { runCatching { DohProvider.valueOf(it) }.getOrNull() }
                 ?: DohProvider.SYSTEM,
+            proxyConfig = ProxyConfig(mode = proxyMode, host = proxyHost, port = proxyPort),
             maxConcurrency = (prefs[Keys.MAX_CONCURRENCY] ?: 6).coerceIn(2, 12),
             timeoutSeconds = (prefs[Keys.TIMEOUT_SECONDS] ?: 12).coerceIn(5, 30),
             incognitoMode = prefs[Keys.INCOGNITO_MODE] ?: false,
+            appendPublicTrackers = prefs[Keys.APPEND_PUBLIC_TRACKERS] ?: true,
             defaultAction = prefs[Keys.DEFAULT_ACTION]
                 ?.let { runCatching { DefaultResultAction.valueOf(it) }.getOrNull() }
                 ?: DefaultResultAction.ASK,
@@ -77,6 +90,14 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         context.dataStore.edit { it[Keys.DOH_PROVIDER] = provider.name }
     }
 
+    override suspend fun setProxyConfig(config: ProxyConfig) {
+        context.dataStore.edit {
+            it[Keys.PROXY_MODE] = config.mode.name
+            it[Keys.PROXY_HOST] = config.host.trim()
+            it[Keys.PROXY_PORT] = config.port.coerceIn(1, 65535)
+        }
+    }
+
     override suspend fun setMaxConcurrency(value: Int) {
         context.dataStore.edit { it[Keys.MAX_CONCURRENCY] = value.coerceIn(2, 12) }
     }
@@ -87,6 +108,10 @@ class SettingsRepository(private val context: Context) : SettingsStore {
 
     override suspend fun setIncognitoMode(enabled: Boolean) {
         context.dataStore.edit { it[Keys.INCOGNITO_MODE] = enabled }
+    }
+
+    override suspend fun setAppendPublicTrackers(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.APPEND_PUBLIC_TRACKERS] = enabled }
     }
 
     override suspend fun setDefaultAction(action: DefaultResultAction) {

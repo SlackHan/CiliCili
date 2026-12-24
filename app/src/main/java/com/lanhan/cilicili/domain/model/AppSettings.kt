@@ -7,9 +7,11 @@ import com.lanhan.cilicili.domain.subscription.SubscriptionSources
  */
 data class AppSettings(
     val dohProvider: DohProvider = DohProvider.SYSTEM,
+    val proxyConfig: ProxyConfig = ProxyConfig(),
     val maxConcurrency: Int = 6,
     val timeoutSeconds: Int = 12,
     val incognitoMode: Boolean = false,
+    val appendPublicTrackers: Boolean = true,
     val defaultAction: DefaultResultAction = DefaultResultAction.ASK,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val colorStyle: ColorStyle = ColorStyle.VIVID,

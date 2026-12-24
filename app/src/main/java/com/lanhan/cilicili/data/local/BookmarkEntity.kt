@@ -109,6 +109,12 @@ interface BookmarkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: BookmarkEntity)
 
+    @Query(
+        "UPDATE bookmarks SET magnetUri = :magnetUri, " +
+            "infoHash = COALESCE(:infoHash, infoHash) WHERE dedupKey = :dedupKey",
+    )
+    suspend fun updateResolvedMagnet(dedupKey: String, magnetUri: String, infoHash: String?)
+
     @Query("DELETE FROM bookmarks WHERE dedupKey = :dedupKey")
     suspend fun deleteByKey(dedupKey: String)
 

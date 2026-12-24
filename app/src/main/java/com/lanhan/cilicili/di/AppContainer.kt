@@ -12,6 +12,7 @@ import com.lanhan.cilicili.data.network.HttpClientFactory
 import com.lanhan.cilicili.data.network.SiteHttpFetcher
 import com.lanhan.cilicili.data.network.SiteSessionStore
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.parser.SiteParserRegistry
 import com.lanhan.cilicili.domain.port.BookmarkStore
 import com.lanhan.cilicili.domain.port.RemoteTextFetcher
@@ -27,6 +28,7 @@ import com.lanhan.cilicili.domain.update.AppUpdateChecker
 import com.lanhan.cilicili.ui.search.SearchViewModel
 import com.lanhan.cilicili.ui.settings.SettingsViewModel
 import com.lanhan.cilicili.ui.sites.SitesViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,14 +52,20 @@ class AppContainer(application: Application) {
     val searchHistoryStore: SearchHistoryStore = SearchHistoryRepository(database.searchHistoryDao())
     val sessionStore: SessionStore = SiteSessionStore(application)
 
+    private val clientInitialized = CompletableDeferred<Unit>()
+
     @Volatile
     private var currentClient: OkHttpClient = HttpClientFactory.create()
 
     @Volatile
-    private var lastConfig: Pair<DohProvider, Int> = DohProvider.SYSTEM to 12
+    private var lastConfig: Triple<DohProvider, Int, ProxyConfig> =
+        Triple(DohProvider.SYSTEM, 12, ProxyConfig())
 
     private val httpFetcher = SiteHttpFetcher(
-        clientProvider = { currentClient },
+        clientProvider = {
+            clientInitialized.await()
+            currentClient
+        },
         sessionStore = sessionStore,
     )
 
@@ -97,13 +105,20 @@ class AppContainer(application: Application) {
         }
         appScope.launch {
             settingsStore.settingsFlow
-                .map { it.dohProvider to it.timeoutSeconds }
+                .map { Triple(it.dohProvider, it.timeoutSeconds, it.proxyConfig) }
                 .distinctUntilChanged()
-                .collect { (doh, timeout) ->
-                    if (lastConfig != (doh to timeout)) {
-                        lastConfig = doh to timeout
-                        currentClient = HttpClientFactory.create(doh, timeout)
+                .collect { config ->
+                    if (lastConfig != config) {
+                        lastConfig = config
+                        val previousClient = currentClient
+                        currentClient = HttpClientFactory.create(
+                            dohProvider = config.first,
+                            timeoutSeconds = config.second,
+                            proxyConfig = config.third,
+                        )
+                        previousClient.connectionPool.evictAll()
                     }
+                    clientInitialized.complete(Unit)
                 }
         }
     }

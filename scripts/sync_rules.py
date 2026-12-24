@@ -20,11 +20,15 @@ lxml_html = _validators.lxml_html
 yaml = _yaml_mini.yaml
 
 DEFAULT_USER_AGENT = _http_utils.DEFAULT_USER_AGENT
+MAX_HTTP_RESPONSE_BYTES = _http_utils.MAX_HTTP_RESPONSE_BYTES
+MAX_DETAIL_PROBE_SAMPLES = _validators.MAX_DETAIL_PROBE_SAMPLES
 PROWLARR_RAW_BASE = _cardigann.PROWLARR_RAW_BASE
 PROWLARR_DEFINITIONS_ROOT = _cardigann.PROWLARR_DEFINITIONS_ROOT
 PROWLARR_DEFINITION_VERSIONS = _cardigann.PROWLARR_DEFINITION_VERSIONS
 CURATED_PROWLARR_INDEXERS = _cardigann.CURATED_PROWLARR_INDEXERS
 FALLBACK_PROBE_KEYWORDS = _prober.FALLBACK_PROBE_KEYWORDS
+SITE_FAMILY_DOMAINS = _prober.SITE_FAMILY_DOMAINS
+SITE_FAMILY_EXACT_ALIASES = _prober.SITE_FAMILY_EXACT_ALIASES
 
 load_yaml = _yaml_mini.load_yaml
 utc_now_str = _http_utils.utc_now_str
@@ -36,11 +40,16 @@ convert_cardigann_yaml = _cardigann.convert_cardigann_yaml
 strip_internal_fields = _cardigann.strip_internal_fields
 
 parse_css_spec = _validators.parse_css_spec
+resolve_detail_url = _validators.resolve_detail_url
+_parse_html_response = _validators._parse_html_response
 is_valid_json_api_response = _validators.is_valid_json_api_response
 is_valid_rss_response = _validators.is_valid_rss_response
 is_valid_html_response = _validators.is_valid_html_response
+is_valid_detail_magnet_response = _validators.is_valid_detail_magnet_response
 
 build_probe_url = _prober.build_probe_url
+canonical_site_family = _prober.canonical_site_family
+deduplicate_live_rules = _prober.deduplicate_live_rules
 merge_rules_by_id = _prober.merge_rules_by_id
 parse_args = _cli.parse_args
 
@@ -86,6 +95,20 @@ def sync_prowlarr_public_rules(
     )
 
 
+def _probe_single_request(
+    rule: dict[str, Any],
+    keyword: str,
+    timeout: int,
+) -> tuple[bool, bool, int, str]:
+    return _prober._probe_single_request(
+        rule,
+        keyword=keyword,
+        timeout=timeout,
+        http_get=http_get_text,
+        parse_html=_parse_html_response,
+    )
+
+
 def probe_and_resolve_rule(
     rule: dict[str, Any],
     keyword: str = "ubuntu",
@@ -98,6 +121,7 @@ def probe_and_resolve_rule(
         timeout=timeout,
         fallback_keywords=fallback_keywords,
         http_get=http_get_text,
+        parse_html=_parse_html_response,
     )
 
 

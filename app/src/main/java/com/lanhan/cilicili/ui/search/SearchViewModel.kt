@@ -14,14 +14,16 @@ import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
 import com.lanhan.cilicili.domain.model.toBookmark
+import com.lanhan.cilicili.domain.parser.MagnetNormalizer
 import com.lanhan.cilicili.domain.port.BookmarkStore
 import com.lanhan.cilicili.domain.port.SearchHistoryStore
 import com.lanhan.cilicili.domain.port.SessionStore
 import com.lanhan.cilicili.domain.port.SettingsStore
 import com.lanhan.cilicili.domain.port.SiteRuleStore
 import com.lanhan.cilicili.domain.search.DetailResolveResult
+import com.lanhan.cilicili.domain.search.ProcessedSearchResults
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
-import com.lanhan.cilicili.domain.search.SearchRankingEngine
+import com.lanhan.cilicili.domain.search.SearchResultProcessor
 import com.lanhan.cilicili.domain.search.SearchStreamEvent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -48,11 +50,6 @@ private data class SearchFilterCriteria(
     val sortAscending: Boolean = false,
     val secondaryFilterQuery: String = "",
     val selectedSiteName: String? = null,
-)
-
-private data class ComputedSearchResults(
-    val displayed: List<AggregatedMagnetItem> = emptyList(),
-    val totalRelevantCount: Int = 0,
 )
 
 private data class SearchShellState(
@@ -112,41 +109,26 @@ class SearchViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private var searchJob: Job? = null
+    private var batchResolveJob: Job? = null
 
     /**
-     * Runs deduplication, keyword relevance scoring, secondary filtering, and sorting
-     * off the Main thread and strictly when raw results or filter criteria change.
+     * Runs deduplication, keyword relevance scoring, secondary filtering, and chronological
+     * sorting off the Main thread via [SearchResultProcessor.process].
      */
     private val computedResultsFlow = combine(_rawResults, _filterCriteria) { rawResults, criteria ->
         rawResults to criteria
     }
         .conflate()
         .map { (rawResults, criteria) ->
-            if (rawResults.isEmpty()) {
-                ComputedSearchResults()
-            } else {
-                val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults)
-                val relevantPool = if (criteria.activeKeyword.isBlank()) {
-                    aggregated
-                } else {
-                    aggregated.filter {
-                        SearchRankingEngine.computeRelevanceScore(it, criteria.activeKeyword) > 0
-                    }
-                }
-                val displayed = SearchRankingEngine.filterAndSortResults(
-                    items = relevantPool,
-                    minSizeFilter = criteria.minSizeFilter,
-                    sortOption = criteria.sortOption,
-                    secondaryQuery = criteria.secondaryFilterQuery,
-                    selectedSiteName = criteria.selectedSiteName,
-                    activeKeyword = criteria.activeKeyword,
-                    sortAscending = criteria.sortAscending,
-                )
-                ComputedSearchResults(
-                    displayed = displayed,
-                    totalRelevantCount = relevantPool.size,
-                )
-            }
+            SearchResultProcessor.process(
+                rawResults = rawResults,
+                activeKeyword = criteria.activeKeyword,
+                minSizeFilter = criteria.minSizeFilter,
+                sortOption = criteria.sortOption,
+                secondaryQuery = criteria.secondaryFilterQuery,
+                selectedSiteName = criteria.selectedSiteName,
+                sortAscending = criteria.sortAscending,
+            )
         }
         .onEach {
             if (batchCoalesceMs > 0L && _shellState.value.isSearching) {
@@ -201,6 +183,7 @@ class SearchViewModel(
         siteOverviewFlow,
         userDataFlow,
     ) { shell, criteria, results, siteOverview, userData ->
+        val safeResults = if (criteria.activeKeyword.isBlank()) ProcessedSearchResults() else results
         SearchUiState(
             query = shell.query,
             activeKeyword = criteria.activeKeyword,
@@ -208,8 +191,8 @@ class SearchViewModel(
             isSearching = shell.isSearching,
             isLoadingMore = shell.isLoadingMore,
             resolvingDedupKey = shell.resolvingDedupKey,
-            displayedResults = results.displayed,
-            totalAggregatedCount = results.totalRelevantCount,
+            displayedResults = safeResults.displayed,
+            totalAggregatedCount = safeResults.totalRelevantCount,
             siteStates = shell.siteStates,
             sortOption = criteria.sortOption,
             sortAscending = criteria.sortAscending,
@@ -384,6 +367,7 @@ class SearchViewModel(
                 currentPage = 1,
                 isSearching = false,
                 isLoadingMore = false,
+                searchSessionId = it.searchSessionId + 1L,
                 siteStates = emptyList(),
             )
         }
@@ -436,27 +420,23 @@ class SearchViewModel(
     }
 
     fun copyAllBookmarkedMagnets() {
-        viewModelScope.launch {
-            val current = bookmarksFlow.value
-            if (current.isEmpty()) {
-                _effects.send(SearchEffect.Message("收藏夹为空"))
-                return@launch
-            }
-            val magnets = current.mapNotNull { bookmark ->
-                bookmark.magnetUri?.takeIf { it.isNotBlank() }
-                    ?: bookmark.infoHash?.takeIf { it.isNotBlank() }?.let { "magnet:?xt=urn:btih:$it" }
-            }.distinct()
-            if (magnets.isEmpty()) {
-                _effects.send(SearchEffect.Message("收藏项需先点击单条「复制/下载」解析磁力链接"))
-                return@launch
-            }
-            val unresolvedCount = current.size - magnets.size
-            val label = if (unresolvedCount > 0) {
-                "已批量复制 ${magnets.size} 条磁力链（${unresolvedCount} 条待解析）"
+        if (batchResolveJob?.isActive == true) return
+        batchResolveJob = viewModelScope.launch {
+            val result = resolveBookmarkedMagnetsForCopy(
+                bookmarks = bookmarksFlow.value,
+                rulesById = allRulesFlow.value.associateBy { it.id },
+                searchOrchestrator = searchOrchestrator,
+                bookmarkStore = bookmarkStore,
+                formatMagnet = ::formatOutputMagnet,
+                onPendingFound = { count ->
+                    _effects.send(SearchEffect.Message("正在批量解析 $count 条待提取磁力…"))
+                },
+            )
+            if (result.clipboardText != null) {
+                _effects.send(SearchEffect.CopyToClipboard(result.clipboardText, result.message))
             } else {
-                "已批量复制 ${magnets.size} 条磁力链"
+                _effects.send(SearchEffect.Message(result.message))
             }
-            _effects.send(SearchEffect.CopyToClipboard(magnets.joinToString("\n"), label))
         }
     }
 
@@ -499,15 +479,12 @@ class SearchViewModel(
                             }
                         }
                     }
-                    val existingBookmark = bookmarksFlow.value.firstOrNull { it.dedupKey == item.dedupKey }
-                    if (existingBookmark != null) {
-                        bookmarkStore.upsert(
-                            existingBookmark.copy(
-                                magnetUri = result.magnetUri,
-                                infoHash = result.infoHash ?: existingBookmark.infoHash,
-                            ),
-                        )
-                    }
+                    // Update existing bookmark in place without resurrecting deleted entries.
+                    bookmarkStore.updateResolvedMagnet(
+                        dedupKey = item.dedupKey,
+                        magnetUri = result.magnetUri,
+                        infoHash = result.infoHash,
+                    )
                     dispatchResolvedMagnet(result.magnetUri, action)
                 }
                 is DetailResolveResult.ChallengeRequired -> {
@@ -571,14 +548,22 @@ class SearchViewModel(
         }
     }
 
+    private fun formatOutputMagnet(magnetUri: String): String =
+        if (settingsFlow.value.appendPublicTrackers) {
+            MagnetNormalizer.appendTrackers(magnetUri)
+        } else {
+            magnetUri
+        }
+
     private fun dispatchResolvedMagnet(magnetUri: String, action: MagnetIntentAction) {
+        val finalMagnet = formatOutputMagnet(magnetUri)
         viewModelScope.launch {
             when (action) {
                 MagnetIntentAction.COPY -> {
-                    _effects.send(SearchEffect.CopyToClipboard(magnetUri, "已复制磁力链接"))
+                    _effects.send(SearchEffect.CopyToClipboard(finalMagnet, "已复制磁力链接"))
                 }
                 MagnetIntentAction.OPEN_DOWNLOADER -> {
-                    _effects.send(SearchEffect.OpenMagnet(magnetUri))
+                    _effects.send(SearchEffect.OpenMagnet(finalMagnet))
                 }
                 MagnetIntentAction.SHOW_SHEET -> Unit
             }
@@ -609,7 +594,7 @@ class SearchViewModel(
         const val DEFAULT_BATCH_COALESCE_MS = 60L
 
         fun computeRelevanceScore(item: AggregatedMagnetItem, activeKeyword: String): Int =
-            SearchRankingEngine.computeRelevanceScore(item, activeKeyword)
+            SearchResultProcessor.computeRelevanceScore(item, activeKeyword)
 
         fun filterAndSortResults(
             items: List<AggregatedMagnetItem>,
@@ -619,7 +604,7 @@ class SearchViewModel(
             selectedSiteName: String? = null,
             activeKeyword: String = "",
             sortAscending: Boolean = false,
-        ): List<AggregatedMagnetItem> = SearchRankingEngine.filterAndSortResults(
+        ): List<AggregatedMagnetItem> = SearchResultProcessor.filterAndSortResults(
             items = items,
             minSizeFilter = minSizeFilter,
             sortOption = sortOption,

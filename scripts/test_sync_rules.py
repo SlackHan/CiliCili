@@ -478,6 +478,248 @@ search:
         cleaned = sync_rules.strip_internal_fields(resolved)
         self.assertNotIn("_mirrorOrigins", cleaned)
 
+    def test_deduplicate_live_rules_prefers_structured_and_curated_sources(self) -> None:
+        live_rules = [
+            {
+                "id": 10007,
+                "name": "ØMagnet",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://wuji.me", "searchUrl": "https://wuji.me/s?q=[keyword]"},
+                "expressionModel": {"url": "./td[1]/a/@href", "magnet": "//input/@value"},
+            },
+            {
+                "id": 10102,
+                "name": "Nyaa 动漫 RSS",
+                "sourceType": "RSS",
+                "request": {"mainUrl": "https://nyaa.si", "searchUrl": "https://nyaa.si/?page=rss&q=[keyword]"},
+                "expressionModel": {},
+            },
+            {
+                "id": 10202,
+                "name": "Nyaa.si",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://nyaa.wiki", "searchUrl": "https://nyaa.wiki/?q=[keyword]"},
+                "expressionModel": {"url": "", "magnet": "css:a[href^='magnet:']@href"},
+            },
+            {
+                "id": 10103,
+                "name": "动漫花园 RSS",
+                "sourceType": "RSS",
+                "request": {"mainUrl": "https://dmhy.anoneko.com", "searchUrl": "https://dmhy.anoneko.com/rss?keyword=[keyword]"},
+                "expressionModel": {},
+            },
+            {
+                "id": 10204,
+                "name": "dmhy",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://share.dmhy.org", "searchUrl": "https://share.dmhy.org/s?keyword=[keyword]"},
+                "expressionModel": {"url": "", "magnet": "css:a.magnet@href"},
+            },
+            {
+                "id": 10210,
+                "name": "0Magnet",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://16mag.net", "searchUrl": "https://16mag.net/search?q=[keyword]"},
+                "expressionModel": {"url": "css:td a@href", "magnet": "css:#input-magnet@value"},
+            },
+            {
+                "id": 10203,
+                "name": "Tokyo Toshokan",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://www.tokyotosho.se", "searchUrl": "https://www.tokyotosho.se/search.php?terms=[keyword]"},
+                "expressionModel": {"url": "", "magnet": "css:a[href^='magnet:']@href"},
+            },
+            {
+                "id": 10299,
+                "name": "MyNyaaMirrorCommunity",
+                "sourceType": "HTML",
+                "request": {"mainUrl": "https://unrelated-anime.example.org", "searchUrl": "https://unrelated-anime.example.org/s?q=[keyword]"},
+                "expressionModel": {"url": "", "magnet": "css:a@href"},
+            },
+        ]
+
+        kept, dropped, logs = sync_rules.deduplicate_live_rules(live_rules)
+        kept_ids = [r["id"] for r in kept]
+        # 10102 beats 10202, 10103 beats 10204, 10007 beats 10210 (16mag.net -> family:0magnet);
+        # 10203 survives as failover because TokyoTosho RSS (10110) is absent;
+        # 10299 is NOT falsely merged into family:nyaa despite containing "nyaa" in its name.
+        self.assertEqual([10007, 10102, 10103, 10203, 10299], kept_ids)
+        self.assertEqual({10202, 10204, 10210}, set(dropped.keys()))
+        self.assertEqual(3, len(logs))
+
+    def test_is_valid_detail_magnet_response(self) -> None:
+        detail_with_magnet = (
+            '<html><body><input id="input-magnet" '
+            'value="magnet:?xt=urn:btih:1111111111111111111111111111111111111111&dn=Ubuntu"/></body></html>'
+        )
+        ok, msg = sync_rules.is_valid_detail_magnet_response(
+            detail_with_magnet, {"magnet": "//input[@id='input-magnet']/@value"}
+        )
+        self.assertTrue(ok)
+        self.assertIn("磁力可用", msg)
+
+        detail_broken = "<html><body><h1>404 Torrent Removed</h1></body></html>"
+        ok_broken, _ = sync_rules.is_valid_detail_magnet_response(detail_broken, {})
+        self.assertFalse(ok_broken)
+
+    def test_resolve_detail_url_prefers_request_url_for_relative_paths(self) -> None:
+        self.assertEqual(
+            "https://site.example.org/sub/detail/42.html",
+            sync_rules.resolve_detail_url(
+                "https://site.example.org",
+                "https://site.example.org/sub/list.php?q=ubuntu",
+                "detail/42.html",
+            ),
+        )
+        self.assertEqual(
+            "https://site.example.org/view.php?id=123",
+            sync_rules.resolve_detail_url(
+                "https://site.example.org",
+                "https://site.example.org/sub/list.php?q=ubuntu",
+                "/view.php?id=123",
+            ),
+        )
+
+    def test_two_step_html_probe_samples_multiple_details_and_allows_keyword_fallback(self) -> None:
+        hex_hash = "a" * 40
+        two_step_rule = {
+            "id": 10041,
+            "name": "TwoStepHashDetailSite",
+            "sourceType": "HTML",
+            "request": {
+                "mainUrl": "https://twostep.example.org",
+                "searchUrl": "https://twostep.example.org/search?q=[keyword]",
+                "header": {},
+            },
+            "expressionModel": {
+                "group": "css:div.item",
+                "title": "css:a",
+                "url": "css:a@href",
+                "magnet": "css:a.mag@href",
+            },
+        }
+        padding = "<!-- " + ("x" * 600) + " -->"
+        list_html_multi = (
+            f"<html><body>{padding}"
+            f"<div class='item'><a href='/view.php?id={hex_hash}'>Dead First Item</a></div>"
+            f"<div class='item'><a href='/view.php?id={'b' * 40}'>Healthy Second Item</a></div>"
+            "</body></html>"
+        )
+        good_detail = (
+            '<html><body><a class="mag" '
+            'href="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">DL</a></body></html>'
+        )
+        dead_detail = "<html><body><div>No magnet here</div></body></html>"
+
+        # 1) When 1st detail URL (even with 40-hex id) returns 404, 2nd sampled detail succeeds
+        visited: list[str] = []
+
+        def fake_multi_http(url: str, headers=None, timeout: int = 12):
+            visited.append(url)
+            if "/search?" in url:
+                return 200, {}, list_html_multi
+            if url.endswith(f"/view.php?id={hex_hash}"):
+                return 404, {}, "Not Found"
+            if url.endswith(f"/view.php?id={'b' * 40}"):
+                return 200, {}, good_detail
+            return 404, {}, "Not Found"
+
+        if sync_rules.BeautifulSoup is not None:
+            with mock.patch.object(sync_rules, "http_get_text", side_effect=fake_multi_http):
+                ok, _, _, msg = sync_rules._probe_single_request(two_step_rule, "ubuntu", 12)
+            self.assertTrue(ok)
+            self.assertIn("详情页磁力可用", msg)
+            self.assertIn(f"https://twostep.example.org/view.php?id={hex_hash}", visited)
+            self.assertIn(f"https://twostep.example.org/view.php?id={'b' * 40}", visited)
+        else:
+            with (
+                mock.patch.object(sync_rules, "http_get_text", side_effect=fake_multi_http),
+                mock.patch.object(
+                    sync_rules,
+                    "_parse_html_response",
+                    return_value=(True, 2, "解析命中 2 条", [f"/view.php?id={hex_hash}", f"/view.php?id={'b' * 40}"]),
+                ),
+            ):
+                ok, _, _, msg = sync_rules._probe_single_request(two_step_rule, "ubuntu", 12)
+            self.assertTrue(ok)
+            self.assertIn("详情页磁力可用", msg)
+
+        # 2) When all sampled detail URLs for "ubuntu" fail with non-CF error, fallback keyword "frieren" is tried
+        calls: list[str] = []
+
+        def tracking_http(url: str, headers=None, timeout: int = 12):
+            calls.append(url)
+            if "q=ubuntu" in url:
+                return 200, {}, list_html_multi
+            if "q=frieren" in url:
+                return 200, {}, list_html_multi
+            if url.endswith(f"/view.php?id={hex_hash}"):
+                return 404, {}, "Not Found"
+            if url.endswith(f"/view.php?id={'b' * 40}"):
+                # Fail on ubuntu's detail probe, succeed when probed under frieren
+                return (200, {}, good_detail) if any("q=frieren" in u for u in calls) else (404, {}, "Not Found")
+            return 404, {}, "Not Found"
+
+        with (
+            mock.patch.object(sync_rules, "http_get_text", side_effect=tracking_http),
+            mock.patch.object(
+                sync_rules,
+                "_parse_html_response",
+                return_value=(True, 2, "解析命中 2 条", [f"/view.php?id={hex_hash}", f"/view.php?id={'b' * 40}"]),
+            ),
+        ):
+            _, ok_fb, _, msg_fb = sync_rules.probe_and_resolve_rule(
+                two_step_rule, keyword="ubuntu", fallback_keywords=("frieren",)
+            )
+        self.assertTrue(ok_fb)
+        self.assertIn("frieren", msg_fb)
+
+    def test_empty_url_non_hash_magnet_expr_extracts_detail_urls_when_bs4_available(self) -> None:
+        if sync_rules.BeautifulSoup is None:
+            return
+        padding = "<!-- " + ("x" * 600) + " -->"
+        html_page = (
+            f"<html><body>{padding}"
+            "<div class='card'><a href='/detail/12345.html'>Ubuntu</a></div>"
+            "</body></html>"
+        )
+        expr = {
+            "group": "css:div.card",
+            "title": "css:a",
+            "url": "",
+            "magnet": "css:a@href",
+        }
+        ok, count, _, detail_urls = sync_rules._parse_html_response(html_page, expr)
+        self.assertTrue(ok)
+        self.assertEqual(1, count)
+        self.assertEqual(["/detail/12345.html"], detail_urls)
+
+    def test_http_get_text_rejects_oversized_body(self) -> None:
+        class FakeResp:
+            status = 200
+
+            class _Headers:
+                def get_content_charset(self):
+                    return "utf-8"
+
+                def items(self):
+                    return []
+
+            headers = _Headers()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self, n: int = -1) -> bytes:
+                return b"a" * (n if n > 0 else 2048)
+
+        with mock.patch("urllib.request.urlopen", return_value=FakeResp()):
+            with self.assertRaises(ValueError):
+                sync_rules.http_get_text("https://example.org/huge.bin", max_bytes=1024)
+
 
 if __name__ == "__main__":
     unittest.main()

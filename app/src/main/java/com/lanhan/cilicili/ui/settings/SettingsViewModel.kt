@@ -8,6 +8,7 @@ import com.lanhan.cilicili.domain.model.AppSettings
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.domain.port.SearchHistoryStore
 import com.lanhan.cilicili.domain.port.SessionStore
@@ -66,6 +67,14 @@ class SettingsViewModel(
         viewModelScope.launch { settingsStore.setDohProvider(provider) }
     }
 
+    fun setProxyConfig(config: ProxyConfig) {
+        viewModelScope.launch {
+            settingsStore.setProxyConfig(config)
+            val msg = if (config.isActive) "已启用代理 ${config.summaryLabel}" else "已切换为直连模式"
+            _messages.send(msg)
+        }
+    }
+
     fun setMaxConcurrency(value: Int) {
         viewModelScope.launch { settingsStore.setMaxConcurrency(value) }
     }
@@ -76,6 +85,10 @@ class SettingsViewModel(
 
     fun setIncognitoMode(enabled: Boolean) {
         viewModelScope.launch { settingsStore.setIncognitoMode(enabled) }
+    }
+
+    fun setAppendPublicTrackers(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setAppendPublicTrackers(enabled) }
     }
 
     fun setDefaultAction(action: DefaultResultAction) {
