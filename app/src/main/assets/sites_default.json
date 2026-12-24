@@ -220,7 +220,7 @@
       }
     },
     "expressionModel": {
-      "group": "css:table.file-list > tbody > tr:has(td a[href])",
+      "group": "css:table.file-list > tbody > tr:has(a[href])",
       "title": "css:td:nth-child(1) a",
       "date": "",
       "size": "css:td.td-size",
@@ -272,7 +272,7 @@
       }
     },
     "expressionModel": {
-      "group": "css:div.card:has(h5 a[href^=\"/detail/\"])",
+      "group": "css:div.card:has(a[href^=\"/detail/\"])",
       "title": "css:h5 a[href^=\"/detail/\"]",
       "date": "css:div.card-body > p:nth-of-type(2)",
       "size": "css:div.card-body > p:nth-of-type(1) span:nth-of-type(1)",
