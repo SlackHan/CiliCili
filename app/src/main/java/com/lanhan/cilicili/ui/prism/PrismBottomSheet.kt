@@ -85,8 +85,9 @@ fun PrismBottomSheet(
     var frameTick by remember { mutableLongStateOf(0L) }
     var isLoopRunning by remember { mutableStateOf(false) }
 
-    val rubberLimitPx = with(density) { 100.dp.toPx() }
-    val dismissThresholdFrac = 0.30f
+    val rubberLimitPx = with(density) { SheetRubberBandExtentDp.dp.toPx() }
+    val dismissThresholdFrac = SheetDismissThresholdFrac
+    val flingDismissPxPerSec = with(density) { SheetFlingDismissVelocityDpPerSec.dp.toPx() }
 
     fun wake() {
         if (!isLoopRunning) wakeSignal++
@@ -132,21 +133,23 @@ fun PrismBottomSheet(
     fun applyDragDeltaPx(dy: Float) {
         val curPx = offsetSpring.value * sheetHeightPx
         val rawPx = curPx + dy
-        val clampedPx = if (rawPx < 0f) {
-            -rubberLimitPx * (1f - 1f / (abs(rawPx) * 0.55f / rubberLimitPx + 1f))
-        } else {
-            rawPx
-        }
-        offsetSpring.jumpTo((clampedPx / sheetHeightPx.coerceAtLeast(1f)).coerceIn(-0.4f, 1.15f))
+        val clampedPx = sheetRubberBandOffsetPx(rawPx, rubberLimitPx)
+        offsetSpring.jumpTo(sheetDragOffsetFraction(clampedPx, sheetHeightPx))
         frameTick++
     }
 
     fun releaseDrag(velocityYPxPerSec: Float) {
         isDragging = false
         val curPx = offsetSpring.value * sheetHeightPx
-        // UIScrollView.DecelerationRate.fast projection (0.099s).
-        val projectedPx = curPx + velocityYPxPerSec * 0.099f
-        if (projectedPx > sheetHeightPx * dismissThresholdFrac || velocityYPxPerSec > with(density) { 1100.dp.toPx() }) {
+        if (
+            shouldDismissBottomSheetRelease(
+                curPx = curPx,
+                velocityYPxPerSec = velocityYPxPerSec,
+                sheetHeightPx = sheetHeightPx,
+                dismissThresholdFrac = dismissThresholdFrac,
+                flingThresholdPxPerSec = flingDismissPxPerSec,
+            )
+        ) {
             dismissSmoothly()
         } else {
             offsetSpring.springTo(0f, OverlaySprings.SheetSettle)
@@ -230,7 +233,9 @@ fun PrismBottomSheet(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { dismissSmoothly() },
+                        onClick = {
+                            if (shouldDismissSheetOnScrimTap(isClosing)) dismissSmoothly()
+                        },
                     ),
                 contentAlignment = Alignment.BottomCenter,
             ) {
@@ -329,3 +334,42 @@ fun PrismBottomSheet(
         }
     }
 }
+
+internal const val SheetDismissThresholdFrac = 0.30f
+internal const val SheetFlingDismissVelocityDpPerSec = 1100f
+internal const val SheetReleaseProjectionSec = 0.099f
+internal const val SheetRubberBandExtentDp = 100f
+internal const val SheetRubberBandCoefficient = 0.55f
+
+/**
+ * Snap-sheet release: dismiss when the `0.099s` projected offset exceeds 30% of
+ * sheet height, or when the downward fling exceeds `1100.dp/s`.
+ */
+internal fun shouldDismissBottomSheetRelease(
+    curPx: Float,
+    velocityYPxPerSec: Float,
+    sheetHeightPx: Float,
+    dismissThresholdFrac: Float = SheetDismissThresholdFrac,
+    flingThresholdPxPerSec: Float,
+    projectionSec: Float = SheetReleaseProjectionSec,
+): Boolean {
+    val projectedPx = curPx + velocityYPxPerSec * projectionSec
+    return projectedPx > sheetHeightPx * dismissThresholdFrac ||
+        velocityYPxPerSec > flingThresholdPxPerSec
+}
+
+internal fun sheetRubberBandOffsetPx(
+    rawPx: Float,
+    rubberLimitPx: Float,
+    coefficient: Float = SheetRubberBandCoefficient,
+): Float {
+    if (rawPx >= 0f) return rawPx
+    return -rubberLimitPx * (1f - 1f / (abs(rawPx) * coefficient / rubberLimitPx + 1f))
+}
+
+internal fun sheetDragOffsetFraction(
+    clampedPx: Float,
+    sheetHeightPx: Float,
+): Float = (clampedPx / sheetHeightPx.coerceAtLeast(1f)).coerceIn(-0.4f, 1.15f)
+
+internal fun shouldDismissSheetOnScrimTap(isClosing: Boolean): Boolean = !isClosing

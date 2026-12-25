@@ -303,7 +303,14 @@ fun PrismDropdownMenu(
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            if (!currentIsClosing && currentCardSize != IntSize.Zero && !currentCardRect.contains(down.position)) {
+                            if (
+                                PrismPopupMotion.shouldDismissDropdownOnOutsideTap(
+                                    isClosing = currentIsClosing,
+                                    measuredCardSize = currentCardSize,
+                                    cardRect = currentCardRect,
+                                    tapPosition = down.position,
+                                )
+                            ) {
                                 down.consume()
                                 currentOnDismiss()
                             }

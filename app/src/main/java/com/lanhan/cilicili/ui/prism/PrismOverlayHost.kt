@@ -104,6 +104,20 @@ class PrismOverlayHostState {
     val hasActiveOverlay: Boolean
         get() = entries.isNotEmpty()
 
+    /** Top-most overlay in paint order; System Back is delivered exclusively to this entry. */
+    internal val topmostEntry: PrismOverlayEntry?
+        get() = entries.lastOrNull()
+
+    /**
+     * Delivers System Back to the top-most overlay only. Lower layers stay mounted
+     * until a later Back press after the current top entry is removed.
+     */
+    internal fun dispatchBackToTopmost(): Boolean {
+        val top = topmostEntry ?: return false
+        top.onBack()
+        return true
+    }
+
     internal fun upsert(
         id: Any,
         layer: PrismOverlayLayer,
@@ -150,9 +164,9 @@ fun PrismOverlayHost(
     hostState: PrismOverlayHostState,
     modifier: Modifier = Modifier,
 ) {
-    val topEntry = hostState.entries.lastOrNull()
+    val topEntry = hostState.topmostEntry
     BackHandler(enabled = topEntry != null) {
-        topEntry?.onBack?.invoke()
+        hostState.dispatchBackToTopmost()
     }
 
     if (hostState.entries.isNotEmpty()) {
