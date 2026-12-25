@@ -143,7 +143,13 @@ fun PrismDropdownMenu(
 
     fun hideAnchorIfReady() {
         val target = currentAnchor ?: return
-        if (target.hasSnapshot || anchorIcon != null) {
+        if (
+            PrismPopupMotion.shouldHideDropdownAnchor(
+                measuredCardSize = measuredCardSize,
+                hasSnapshot = target.hasSnapshot,
+                hasAnchorIcon = anchorIcon != null,
+            )
+        ) {
             target.freezeSnapshot = true
             target.sourceAlpha = 0f
         }
