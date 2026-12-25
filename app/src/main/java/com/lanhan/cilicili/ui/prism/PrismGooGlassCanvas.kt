@@ -2,7 +2,6 @@ package com.lanhan.cilicili.ui.prism
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
-import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -70,14 +69,16 @@ internal fun PrismGooGlassCanvas(
     val scheme = PrismTheme.colors
     val glassEnabled = LocalLiquidGlassEnabled.current
     val density = LocalDensity.current
-    val canSampleLive = glassEnabled &&
-        backdropState != null &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val canSampleLive = canSampleLiveBackdrop(
+        glassEnabled = glassEnabled,
+        useLiveBackdrop = true,
+        hasBackdrop = backdropState != null,
+    )
 
     val localLayer = rememberGraphicsLayer()
     val scratch = remember { GooCanvasScratch() }
     val effectCache = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BackdropEffectCache() else null
+        if (supportsRenderEffectBlur()) BackdropEffectCache() else null
     }
 
     val mix = glassMix.coerceIn(0f, 1f)
@@ -153,8 +154,9 @@ internal fun PrismGooGlassCanvas(
             // 2) Live 1:1 root-pixel dual-pill SDF AGSL refraction + blur clipped to `gooPath`.
             clipPath(gooPath) {
                 if (canSampleLive &&
+                    backdropState != null &&
                     backdropState.sourceSize != IntSize.Zero &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    supportsRenderEffectBlur() &&
                     effectCache != null
                 ) {
                     val capL = floor(glassBounds.left)
