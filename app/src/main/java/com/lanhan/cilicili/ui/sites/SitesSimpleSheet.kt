@@ -53,6 +53,12 @@ internal fun SiteRule.statusAccentColor(
     -> error
 }
 
+internal fun nodeDiagnosticTitle(healthStatus: SiteHealthStatus): String =
+    if (healthStatus.isFailed) "失败原因" else "上次检测"
+
+internal fun nodeDiagnosticReason(site: SiteRule): String =
+    site.lastErrorMessage?.trim().orEmpty()
+
 /**
  * Shared diagnostic summary card displaying the raw persisted error reason, latency,
  * and last-checked timestamp without secondary paraphrasing.
@@ -63,7 +69,7 @@ internal fun NodeDiagnosticCard(
     accentColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val reason = site.lastErrorMessage?.trim().orEmpty()
+    val reason = nodeDiagnosticReason(site)
     val checkedAt = site.lastCheckedAt
     val latency = site.lastLatencyMs
     if (reason.isEmpty() && checkedAt == null && latency == null) return
@@ -93,7 +99,7 @@ internal fun NodeDiagnosticCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (site.healthStatus.isFailed) "失败原因" else "上次检测",
+                    text = nodeDiagnosticTitle(site.healthStatus),
                     style = PrismTypography.caption1,
                     color = scheme.onSurfaceVariant,
                 )

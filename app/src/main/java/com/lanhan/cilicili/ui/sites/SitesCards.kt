@@ -431,21 +431,7 @@ internal fun NodeStatusCard(
                             )
                         }
 
-                        val statusLine = if (proMode) {
-                            buildString {
-                                val err = rule.lastErrorMessage?.trim().orEmpty()
-                                if (rule.healthStatus.isFailed && err.isNotEmpty()) {
-                                    append(err)
-                                } else {
-                                    append(rule.healthStatus.label)
-                                }
-                                if (rule.lastLatencyMs != null && rule.healthStatus != SiteHealthStatus.UNKNOWN) {
-                                    append(" · ${rule.lastLatencyMs}ms")
-                                }
-                            }
-                        } else {
-                            rule.healthStatus.displayLabel(proMode = false)
-                        }
+                        val statusLine = formatNodeCardStatusLine(rule, proMode)
                         Text(
                             text = statusLine,
                             style = PrismTypography.tabularFootnote.copy(
@@ -477,6 +463,25 @@ internal fun NodeStatusCard(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Card status line: Pro mode surfaces the raw persisted failure reason plus latency;
+ * Simple mode stays on the simplified health label and never leaks diagnostic text.
+ */
+internal fun formatNodeCardStatusLine(rule: SiteRule, proMode: Boolean): String {
+    if (!proMode) return rule.healthStatus.displayLabel(proMode = false)
+    return buildString {
+        val err = rule.lastErrorMessage?.trim().orEmpty()
+        if (rule.healthStatus.isFailed && err.isNotEmpty()) {
+            append(err)
+        } else {
+            append(rule.healthStatus.label)
+        }
+        if (rule.lastLatencyMs != null && rule.healthStatus != SiteHealthStatus.UNKNOWN) {
+            append(" · ${rule.lastLatencyMs}ms")
         }
     }
 }

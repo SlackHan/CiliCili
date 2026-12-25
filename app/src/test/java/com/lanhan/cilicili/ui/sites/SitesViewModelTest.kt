@@ -200,4 +200,197 @@ class SitesViewModelTest {
         )
         collectJob.cancel()
     }
+
+    @Test
+    fun `formatSingleSiteTestSummary covers success, failure, challenge, and latency in both modes`() {
+        assertEquals(
+            "成功解析 3 条结果 (1200ms)",
+            formatSingleSiteTestSummary(SiteSearchStatus.Success(3, 1200L), 3, proMode = true),
+        )
+        assertEquals(
+            "成功解析 0 条结果 (40ms)",
+            formatSingleSiteTestSummary(SiteSearchStatus.Success(0, 40L), 0, proMode = true),
+        )
+        assertEquals(
+            "触发反爬验证 (640ms)",
+            formatSingleSiteTestSummary(
+                SiteSearchStatus.ChallengeRequired("https://example.org/cdn-cgi", 640L),
+                0,
+                proMode = true,
+            ),
+        )
+        assertEquals(
+            "失败: HTTP 502 (800ms)",
+            formatSingleSiteTestSummary(SiteSearchStatus.Failed("HTTP 502", 800L), 0, proMode = true),
+        )
+        assertEquals(
+            "失败:  (12ms)",
+            formatSingleSiteTestSummary(SiteSearchStatus.Failed("", 12L), 0, proMode = true),
+        )
+        assertEquals(
+            "完成",
+            formatSingleSiteTestSummary(SiteSearchStatus.Pending, 0, proMode = true),
+        )
+
+        assertEquals(
+            "可用 · 找到 3 条",
+            formatSingleSiteTestSummary(SiteSearchStatus.Success(3, 1200L), 3, proMode = false),
+        )
+        assertEquals(
+            "未命中测试词，状态待确认",
+            formatSingleSiteTestSummary(SiteSearchStatus.Success(0, 40L), 0, proMode = false),
+        )
+        assertEquals(
+            "需要验证后使用",
+            formatSingleSiteTestSummary(
+                SiteSearchStatus.ChallengeRequired("https://example.org/cdn-cgi", 640L),
+                0,
+                proMode = false,
+            ),
+        )
+        assertEquals(
+            "暂时不可用",
+            formatSingleSiteTestSummary(SiteSearchStatus.Failed("HTTP 502", 800L), 0, proMode = false),
+        )
+        assertEquals(
+            "暂时不可用",
+            formatSingleSiteTestSummary(SiteSearchStatus.Failed("", 12L), 0, proMode = false),
+        )
+        assertEquals(
+            "已完成检测",
+            formatSingleSiteTestSummary(SiteSearchStatus.Running, 0, proMode = false),
+        )
+    }
+
+    @Test
+    fun `simple pro simple switching preserves diagnostics and restores enabled filter fallback`() = runTest(testDispatcher) {
+        val broken = testSiteRule(
+            id = 2L,
+            name = "Broken",
+            enabled = true,
+            healthStatus = SiteHealthStatus.HTTP_ERROR,
+        ).copy(lastErrorMessage = "HTTP 502 timeout", lastLatencyMs = 850L)
+        val ruleStore = FakeSiteRuleStore(
+            listOf(
+                testSiteRule(id = 1L, name = "Enabled", enabled = true, healthStatus = SiteHealthStatus.OK)
+                    .copy(lastErrorMessage = "命中 2 条", lastLatencyMs = 120L),
+                broken,
+                testSiteRule(id = 3L, name = "Disabled", enabled = false, healthStatus = SiteHealthStatus.UNKNOWN),
+            ),
+        )
+        val settingsStore = FakeSettingsStore()
+        val siteFetcher = FakeSiteFetcher { _, _ -> FetchResult.HttpFailure(502, "HTTP 502", 850L) }
+        val vm = SitesViewModel(
+            siteRuleStore = ruleStore,
+            settingsStore = settingsStore,
+            sessionStore = FakeSessionStore(),
+            searchOrchestrator = SearchOrchestrator(siteFetcher),
+            siteHealthChecker = SiteHealthChecker(siteFetcher, ruleStore),
+            subscriptionSyncUseCase = SubscriptionSyncUseCase(ruleStore, settingsStore, FakeRemoteTextFetcher()),
+            computeDispatcher = testDispatcher,
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+
+        vm.setFilter(SiteFilterTab.ENABLED)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.proNodeMode)
+        assertEquals(SiteFilterTab.ENABLED, vm.uiState.value.activeFilter)
+        assertEquals(SiteFilterTab.ALL, vm.uiState.value.effectiveFilter)
+        assertEquals(listOf("Enabled", "Broken", "Disabled"), vm.uiState.value.filteredRules.map { it.name })
+        assertEquals("HTTP 502 timeout", vm.uiState.value.allRules.first { it.id == 2L }.lastErrorMessage)
+
+        settingsStore.setProNodeMode(true)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.proNodeMode)
+        assertEquals(SiteFilterTab.ENABLED, vm.uiState.value.activeFilter)
+        assertEquals(SiteFilterTab.ENABLED, vm.uiState.value.effectiveFilter)
+        assertEquals(listOf("Enabled", "Broken"), vm.uiState.value.filteredRules.map { it.name })
+        assertEquals(3, vm.uiState.value.allRules.size)
+        assertEquals("HTTP 502 timeout", vm.uiState.value.allRules.first { it.id == 2L }.lastErrorMessage)
+        assertEquals(850L, vm.uiState.value.allRules.first { it.id == 2L }.lastLatencyMs)
+        assertEquals(SiteHealthStatus.HTTP_ERROR, vm.uiState.value.allRules.first { it.id == 2L }.healthStatus)
+
+        settingsStore.setProNodeMode(false)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.proNodeMode)
+        assertEquals(SiteFilterTab.ENABLED, vm.uiState.value.activeFilter)
+        assertEquals(SiteFilterTab.ALL, vm.uiState.value.effectiveFilter)
+        assertEquals(listOf("Enabled", "Broken", "Disabled"), vm.uiState.value.filteredRules.map { it.name })
+        assertEquals("HTTP 502 timeout", vm.uiState.value.allRules.first { it.id == 2L }.lastErrorMessage)
+        assertEquals("命中 2 条", vm.uiState.value.allRules.first { it.id == 1L }.lastErrorMessage)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `pro mode single-site failure persists raw reason and formats diagnostic summary`() = runTest(testDispatcher) {
+        val ruleStore = FakeSiteRuleStore(
+            listOf(
+                testSiteRule(id = 1L, name = "Broken", enabled = true, healthStatus = SiteHealthStatus.UNKNOWN),
+            ),
+        )
+        val settingsStore = FakeSettingsStore()
+        val siteFetcher = FakeSiteFetcher { _, _ -> FetchResult.HttpFailure(502, "HTTP 502", 850L) }
+        val vm = SitesViewModel(
+            siteRuleStore = ruleStore,
+            settingsStore = settingsStore,
+            sessionStore = FakeSessionStore(),
+            searchOrchestrator = SearchOrchestrator(siteFetcher),
+            siteHealthChecker = SiteHealthChecker(siteFetcher, ruleStore),
+            subscriptionSyncUseCase = SubscriptionSyncUseCase(ruleStore, settingsStore, FakeRemoteTextFetcher()),
+            computeDispatcher = testDispatcher,
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+
+        settingsStore.setProNodeMode(true)
+        advanceUntilIdle()
+        vm.openInspect(ruleStore.allRulesFlow.first().first())
+        vm.testSingleSite()
+        advanceUntilIdle()
+
+        assertEquals("失败: HTTP 502 (850ms)", vm.uiState.value.inspectState?.testSummary)
+        val persisted = ruleStore.allRulesFlow.first().first { it.id == 1L }
+        assertEquals("HTTP 502", persisted.lastErrorMessage)
+        assertEquals(850L, persisted.lastLatencyMs)
+        assertTrue(persisted.healthStatus.isFailed)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `simple mode failure keeps raw diagnostic after switching into pro inspect`() = runTest(testDispatcher) {
+        val ruleStore = FakeSiteRuleStore(
+            listOf(
+                testSiteRule(id = 1L, name = "Broken", enabled = true, healthStatus = SiteHealthStatus.OK),
+            ),
+        )
+        val settingsStore = FakeSettingsStore()
+        val siteFetcher = FakeSiteFetcher { _, _ -> FetchResult.HttpFailure(502, "HTTP 502", 850L) }
+        val vm = SitesViewModel(
+            siteRuleStore = ruleStore,
+            settingsStore = settingsStore,
+            sessionStore = FakeSessionStore(),
+            searchOrchestrator = SearchOrchestrator(siteFetcher),
+            siteHealthChecker = SiteHealthChecker(siteFetcher, ruleStore),
+            subscriptionSyncUseCase = SubscriptionSyncUseCase(ruleStore, settingsStore, FakeRemoteTextFetcher()),
+            computeDispatcher = testDispatcher,
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+
+        advanceUntilIdle()
+        vm.openInspect(ruleStore.allRulesFlow.first().first())
+        vm.testSingleSite()
+        advanceUntilIdle()
+        assertEquals("暂时不可用", vm.uiState.value.inspectState?.testSummary)
+        assertEquals("HTTP 502", ruleStore.allRulesFlow.first().first().lastErrorMessage)
+
+        settingsStore.setProNodeMode(true)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.proNodeMode)
+        val live = vm.uiState.value.allRules.first { it.id == 1L }
+        assertEquals("HTTP 502", live.lastErrorMessage)
+        assertEquals("HTTP 502 · 850ms", formatNodeCardStatusLine(live, proMode = true))
+        assertEquals("不可用", formatNodeCardStatusLine(live, proMode = false))
+        assertEquals("失败原因", nodeDiagnosticTitle(live.healthStatus))
+        assertEquals("HTTP 502", nodeDiagnosticReason(live))
+        collectJob.cancel()
+    }
 }
