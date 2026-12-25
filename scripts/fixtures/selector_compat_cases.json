@@ -2,7 +2,8 @@
   "dialectNotes": {
     "contains": "Android Jsoup accepts :contains(); Python validators rewrite :contains( to :-soup-contains( before soupsieve compilation.",
     "hasCombinators": "Jsoup 1.18.3 accepts combinators between compounds inside :has(); soupsieve rejects those complex selectors. A leading relative combinator such as :has(> a) is accepted by soupsieve and by the compatibility guard.",
-    "attrSuffix": "CiliCili css:<selector>[@attr] uses a trailing @attr suffix. XPath-style [@attr] inside the selector is rejected by soupsieve; Jsoup 1.18.3 currently compiles a[@href] without throwing.",
+    "attrSuffix": "CiliCili css:<selector>[@attr] uses a trailing @attr suffix. XPath-style [@attr] inside the selector is rejected by soupsieve and by the Android unquoted [@ guard; Jsoup 1.18.3 currently compiles a[@href] without throwing.",
+    "nthChildAnPlusB": "soupsieve accepts :nth-child(2n + 1) with spaces around '+'; Jsoup 1.18.3 rejects that spaced form. The Android :has() guard must still treat the '+' as nth-formula syntax rather than a combinator.",
     "valueExtraction": "Android evalCssValue walks every match and returns the first non-blank href/value/magnet-bearing text. Python _eval_bs4_expr uses select_one and therefore reads only the first match. Shared cases use a single match or an explicit @attr on a unique node; the multiMatchValue case records the platform difference."
   },
   "validCases": [
@@ -276,7 +277,7 @@
       "id": "xpath-style-attr",
       "selector": "css:a[@href]",
       "reason": "XPath-style [@attr] is invalid CSS",
-      "androidReject": "jsoup-accepts"
+      "androidReject": "xpath-guard"
     }
   ],
   "guardAcceptCases": [
@@ -295,6 +296,27 @@
     {
       "id": "leading-relative-child",
       "selector": "css:div.leaf:has(> a)"
+    },
+    {
+      "id": "has-selector-list-tags",
+      "selector": "css:tr:has(td, th)"
+    },
+    {
+      "id": "has-selector-list-compound",
+      "selector": "css:tr:has(a[href], span.x)"
+    },
+    {
+      "id": "has-nth-child-an-plus-b",
+      "selector": "css:tr:has(a:nth-child(2n + 1))",
+      "jsoupCompile": false
+    },
+    {
+      "id": "has-nth-of-type-an-plus-b",
+      "selector": "css:tr:has(a:nth-of-type(2n+1))"
+    },
+    {
+      "id": "quoted-xpath-attr-text",
+      "selector": "css:a[title=\"[@href]\"]"
     }
   ]
 }

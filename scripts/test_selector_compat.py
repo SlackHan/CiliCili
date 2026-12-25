@@ -107,14 +107,24 @@ class SelectorCompatTest(unittest.TestCase):
     def test_shared_fixture_reject_cases_fail_soupsieve_compile(self) -> None:
         cases = self.fixture.get("rejectCases") or []
         self.assertGreater(len(cases), 0)
-        dummy = BeautifulSoup("<html><body></body></html>", "html.parser")
         for case in cases:
             expr = case["selector"]
             selector, _attr = validators.parse_css_spec(expr)
             normalized = validators._normalize_soup_selector(selector)
-            with self.assertRaises(Exception):
+            with self.assertRaises((soupsieve.SelectorSyntaxError, NotImplementedError)):
                 soupsieve.compile(normalized)
-                dummy.select(normalized)
+
+    def test_shared_fixture_guard_accept_cases_compile_on_soupsieve(self) -> None:
+        cases = self.fixture.get("guardAcceptCases") or []
+        self.assertGreater(len(cases), 0)
+        for case in cases:
+            expr = case["selector"]
+            selector, _attr = validators.parse_css_spec(expr)
+            normalized = validators._normalize_soup_selector(selector)
+            try:
+                soupsieve.compile(normalized)
+            except Exception as exc:
+                self.fail(f"{case['id']} should compile on soupsieve: {expr} ({exc})")
 
     def test_contains_is_normalized_before_soupsieve_compile(self) -> None:
         raw = "div.item:contains(Linux)"

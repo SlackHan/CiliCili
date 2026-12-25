@@ -5,6 +5,7 @@ package com.lanhan.cilicili.domain.parser
  *
  * Jsoup accepts complex selectors inside `:has()`, while soupsieve rejects combinators
  * between compounds. A single leading relative combinator (`:has(> a)`) stays allowed.
+ * Top-level selector lists inside `:has()` are validated branch by branch.
  */
 internal object CssSelectorCompat {
     private val CSS_ATTR_SUFFIX = Regex("^[a-zA-Z0-9_-]+$")
@@ -51,6 +52,28 @@ internal object CssSelectorCompat {
                 return true
             }
             index = closeIdx + 1
+        }
+        return false
+    }
+
+    fun hasUnquotedXpathAttr(selector: String): Boolean {
+        var i = 0
+        while (i < selector.length) {
+            val ch = selector[i]
+            if (ch == '"' || ch == '\'') {
+                i = skipQuoted(selector, i)
+                continue
+            }
+            if (ch == '[') {
+                var j = i + 1
+                while (j < selector.length && selector[j].isWhitespace()) {
+                    j += 1
+                }
+                if (j < selector.length && selector[j] == '@') {
+                    return true
+                }
+            }
+            i += 1
         }
         return false
     }
@@ -110,17 +133,86 @@ internal object CssSelectorCompat {
     }
 
     private fun innerHasComplexCombinator(inner: String): Boolean {
-        val stripped = stripQuoted(inner).trim()
-        if (stripped.isEmpty()) return false
-        var body = stripped
+        val branches = splitTopLevelSelectorList(inner)
+        if (branches.size == 1 && branches[0].trim().isEmpty()) {
+            return false
+        }
+        for (branch in branches) {
+            if (branch.trim().isEmpty() || branchHasComplexCombinator(branch)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun splitTopLevelSelectorList(value: String): List<String> {
+        val parts = mutableListOf<String>()
+        val current = StringBuilder()
+        var i = 0
+        var bracketDepth = 0
+        var parenDepth = 0
+        while (i < value.length) {
+            val ch = value[i]
+            if (ch == '"' || ch == '\'') {
+                val end = skipQuoted(value, i)
+                current.append(value, i, end)
+                i = end
+                continue
+            }
+            when (ch) {
+                '[' -> {
+                    bracketDepth += 1
+                    current.append(ch)
+                }
+                ']' -> {
+                    if (bracketDepth > 0) bracketDepth -= 1
+                    current.append(ch)
+                }
+                '(' -> {
+                    parenDepth += 1
+                    current.append(ch)
+                }
+                ')' -> {
+                    if (parenDepth > 0) parenDepth -= 1
+                    current.append(ch)
+                }
+                ',' -> {
+                    if (bracketDepth == 0 && parenDepth == 0) {
+                        parts += current.toString()
+                        current.clear()
+                    } else {
+                        current.append(ch)
+                    }
+                }
+                else -> current.append(ch)
+            }
+            i += 1
+        }
+        parts += current.toString()
+        return parts
+    }
+
+    private fun branchHasComplexCombinator(branch: String): Boolean {
+        var body = branch.trim()
+        if (body.isEmpty()) return true
         val first = body.first()
         if (first == '>' || first == '+' || first == '~') {
             body = body.substring(1).trim()
         }
         var bracketDepth = 0
+        var parenDepth = 0
         var seenToken = false
         var pendingWhitespace = false
-        for (ch in body) {
+        var i = 0
+        while (i < body.length) {
+            val ch = body[i]
+            if (ch == '"' || ch == '\'') {
+                i = skipQuoted(body, i)
+                seenToken = true
+                pendingWhitespace = false
+                continue
+            }
+            val atTopLevel = bracketDepth == 0 && parenDepth == 0
             when (ch) {
                 '[' -> {
                     bracketDepth += 1
@@ -132,34 +224,29 @@ internal object CssSelectorCompat {
                     seenToken = true
                     pendingWhitespace = false
                 }
-                '>', '+', '~' -> if (bracketDepth == 0) return true
+                '(' -> {
+                    parenDepth += 1
+                    seenToken = true
+                    pendingWhitespace = false
+                }
+                ')' -> {
+                    if (parenDepth > 0) parenDepth -= 1
+                    seenToken = true
+                    pendingWhitespace = false
+                }
+                '>', '+', '~' -> if (atTopLevel) return true
                 else -> {
                     if (ch.isWhitespace()) {
-                        if (bracketDepth == 0 && seenToken) pendingWhitespace = true
+                        if (atTopLevel && seenToken) pendingWhitespace = true
                     } else {
-                        if (pendingWhitespace && bracketDepth == 0) return true
+                        if (pendingWhitespace && atTopLevel) return true
                         seenToken = true
                         pendingWhitespace = false
                     }
                 }
             }
+            i += 1
         }
         return false
-    }
-
-    private fun stripQuoted(value: String): String {
-        val out = StringBuilder(value.length)
-        var i = 0
-        while (i < value.length) {
-            val ch = value[i]
-            if (ch == '"' || ch == '\'') {
-                i = skipQuoted(value, i)
-                out.append("\"\"")
-            } else {
-                out.append(ch)
-                i += 1
-            }
-        }
-        return out.toString()
     }
 }

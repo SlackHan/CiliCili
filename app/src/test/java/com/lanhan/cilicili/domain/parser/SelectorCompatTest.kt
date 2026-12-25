@@ -51,17 +51,18 @@ class SelectorCompatTest {
         fixture.rejectCases.forEach { case ->
             val (selector, _) = CssSelectorCompat.parseCssSpec(case.selector)
             val combinatorRejected = CssSelectorCompat.hasIllegalHasCombinator(selector)
+            val xpathAttrRejected = CssSelectorCompat.hasUnquotedXpathAttr(selector)
             val jsoupFailed = runCatching { Jsoup.parse("<html></html>").select(selector) }.isFailure
-            if (case.androidReject == "jsoup-accepts") {
-                assertFalse(
-                    "Documented dialect gap ${case.id}: Jsoup currently compiles ${case.selector}",
-                    jsoupFailed,
+            if (case.androidReject == "xpath-guard") {
+                assertTrue(
+                    "XPath-style attribute case ${case.id} must be caught by the unquoted [@ guard: ${case.selector}",
+                    xpathAttrRejected,
                 )
                 return@forEach
             }
             assertTrue(
-                "Reject case ${case.id} (${case.reason}) must fail the :has() guard or Jsoup compile: ${case.selector}",
-                combinatorRejected || jsoupFailed,
+                "Reject case ${case.id} (${case.reason}) must fail the :has() guard, [@ guard, or Jsoup compile: ${case.selector}",
+                combinatorRejected || xpathAttrRejected || jsoupFailed,
             )
             if (case.reason.contains("combinator") || case.reason.contains("pitfall")) {
                 assertTrue(
@@ -81,15 +82,27 @@ class SelectorCompatTest {
                 "Guard must accept ${case.id}: ${case.selector}",
                 CssSelectorCompat.hasIllegalHasCombinator(selector),
             )
-            Jsoup.parse("<html></html>").select(selector)
+            assertFalse(
+                "Guard must not flag quoted [@ in ${case.id}: ${case.selector}",
+                CssSelectorCompat.hasUnquotedXpathAttr(selector),
+            )
+            if (case.jsoupCompile) {
+                Jsoup.parse("<html></html>").select(selector)
+            }
         }
         assertFalse(
             CssSelectorCompat.hasIllegalHasCombinator("""tr:has(a[href="/search?q=foo bar"])"""),
         )
+        assertFalse(CssSelectorCompat.hasIllegalHasCombinator("tr:has(td, th)"))
+        assertFalse(CssSelectorCompat.hasIllegalHasCombinator("tr:has(a[href], span.x)"))
+        assertFalse(CssSelectorCompat.hasIllegalHasCombinator("tr:has(a:nth-child(2n + 1))"))
+        assertFalse(CssSelectorCompat.hasIllegalHasCombinator("tr:has(a:nth-of-type(2n+1))"))
         assertTrue(CssSelectorCompat.hasIllegalHasCombinator("tr:has(td a[href])"))
         assertTrue(CssSelectorCompat.hasIllegalHasCombinator("tr:has(td>a)"))
         assertTrue(CssSelectorCompat.hasIllegalHasCombinator("div:has(h5 + a)"))
         assertTrue(CssSelectorCompat.hasIllegalHasCombinator("div:has(h5 ~ a)"))
+        assertTrue(CssSelectorCompat.hasUnquotedXpathAttr("a[@href]"))
+        assertFalse(CssSelectorCompat.hasUnquotedXpathAttr("""a[title="[@href]"]"""))
     }
 
     @Test
@@ -112,6 +125,10 @@ class SelectorCompatTest {
                         assertFalse(
                             "${file.name} rule ${dto.id} $field uses combinators inside :has(): $expr",
                             CssSelectorCompat.hasIllegalHasCombinator(selector),
+                        )
+                        assertFalse(
+                            "${file.name} rule ${dto.id} $field uses unquoted XPath-style [@attr]: $expr",
+                            CssSelectorCompat.hasUnquotedXpathAttr(selector),
                         )
                         val compiled = runCatching { Jsoup.parse("<html></html>").select(selector) }
                         assertTrue(
@@ -138,6 +155,10 @@ class SelectorCompatTest {
             assertFalse(
                 "Valid case $caseId $field must not use :has() combinators: $expr",
                 selector.isNotEmpty() && CssSelectorCompat.hasIllegalHasCombinator(selector),
+            )
+            assertFalse(
+                "Valid case $caseId $field must not use unquoted XPath-style [@attr]: $expr",
+                selector.isNotEmpty() && CssSelectorCompat.hasUnquotedXpathAttr(selector),
             )
             if (selector.isNotEmpty()) {
                 Jsoup.parse("<html></html>").select(selector)
@@ -241,4 +262,5 @@ private data class RejectCase(
 private data class GuardAcceptCase(
     val id: String,
     val selector: String,
+    val jsoupCompile: Boolean = true,
 )
