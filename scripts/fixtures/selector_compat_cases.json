@@ -1,0 +1,322 @@
+{
+  "dialectNotes": {
+    "contains": "Android Jsoup accepts :contains(); Python validators rewrite :contains( to :-soup-contains( before soupsieve compilation.",
+    "hasCombinators": "Jsoup 1.18.3 accepts combinators between compounds inside :has(); soupsieve rejects those complex selectors. A leading relative combinator such as :has(> a) is accepted by soupsieve and by the compatibility guard.",
+    "attrSuffix": "CiliCili css:<selector>[@attr] uses a trailing @attr suffix. XPath-style [@attr] inside the selector is rejected by soupsieve and by the Android unquoted [@ guard; Jsoup 1.18.3 currently compiles a[@href] without throwing.",
+    "nthChildAnPlusB": "soupsieve accepts :nth-child(2n + 1) with spaces around '+'; Jsoup 1.18.3 rejects that spaced form. The Android :has() guard must still treat the '+' as nth-formula syntax rather than a combinator.",
+    "valueExtraction": "Android evalCssValue walks every match and returns the first non-blank href/value/magnet-bearing text. Python _eval_bs4_expr uses select_one and therefore reads only the first match. Shared cases use a single match or an explicit @attr on a unique node; the multiMatchValue case records the platform difference."
+  },
+  "validCases": [
+    {
+      "id": "has-simple-attribute",
+      "description": ":has() with a simple attribute selector",
+      "html": "<html><body><table class=\"file-list\"><tbody><tr><td><a href=\"https://example.org/hash/aaa\">Ubuntu ISO</a></td><td class=\"td-size\">1.5 GB</td></tr><tr><td>No link row</td><td class=\"td-size\">0 B</td></tr></tbody></table></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search?q=ubuntu",
+      "expressionModel": {
+        "group": "css:table.file-list > tbody > tr:has(a[href])",
+        "title": "css:td a",
+        "date": "",
+        "size": "css:td.td-size",
+        "url": "css:td a@href",
+        "magnet": ""
+      },
+      "expected": [
+        {
+          "title": "Ubuntu ISO",
+          "date": "",
+          "size": "1.5 GB",
+          "url": "https://example.org/hash/aaa",
+          "magnet": ""
+        }
+      ]
+    },
+    {
+      "id": "has-compound-selector",
+      "description": ":has() with a compound class + attribute selector",
+      "html": "<html><body><div class=\"card\"><h5 class=\"card-title\"><a class=\"detail\" href=\"https://example.org/detail/abc\">Tiantian ISO</a></h5><p>2024-04-15</p><p><span>2.95 GB</span></p></div><div class=\"card\"><h5>No detail link</h5></div></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/list?key=ubuntu",
+      "expressionModel": {
+        "group": "css:div.card:has(a.detail[href])",
+        "title": "css:h5 a.detail",
+        "date": "css:p:nth-of-type(1)",
+        "size": "css:p:nth-of-type(2) span",
+        "url": "",
+        "magnet": "css:h5 a.detail@href"
+      },
+      "expected": [
+        {
+          "title": "Tiantian ISO",
+          "date": "2024-04-15",
+          "size": "2.95 GB",
+          "url": "https://example.org/detail/abc",
+          "magnet": "https://example.org/detail/abc"
+        }
+      ]
+    },
+    {
+      "id": "has-quoted-space-in-attribute",
+      "description": ":has() whose quoted attribute value contains spaces; guard must not treat those spaces as combinators",
+      "html": "<html><body><table><tbody><tr><td><a href=\"https://example.org/search?q=foo bar\">Quoted Space</a></td></tr></tbody></table></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search",
+      "expressionModel": {
+        "group": "css:tr:has(a[href=\"https://example.org/search?q=foo bar\"])",
+        "title": "css:td a",
+        "date": "",
+        "size": "",
+        "url": "css:td a@href",
+        "magnet": ""
+      },
+      "expected": [
+        {
+          "title": "Quoted Space",
+          "date": "",
+          "size": "",
+          "url": "https://example.org/search?q=foo bar",
+          "magnet": ""
+        }
+      ]
+    },
+    {
+      "id": "contains-pseudo",
+      "description": ":contains() text filter, rewritten to :-soup-contains() on Python",
+      "html": "<html><body><div class=\"item\"><span class=\"tag\">Linux ISO</span><a href=\"https://example.org/linux\">Linux Mint</a></div><div class=\"item\"><span class=\"tag\">Windows</span><a href=\"https://example.org/win\">Windows ISO</a></div></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search",
+      "expressionModel": {
+        "group": "css:div.item:contains(Linux)",
+        "title": "css:a",
+        "date": "",
+        "size": "",
+        "url": "css:a@href",
+        "magnet": ""
+      },
+      "expected": [
+        {
+          "title": "Linux Mint",
+          "date": "",
+          "size": "",
+          "url": "https://example.org/linux",
+          "magnet": ""
+        }
+      ]
+    },
+    {
+      "id": "nth-child-and-nth-of-type",
+      "description": "nth-child vs nth-of-type on mixed siblings",
+      "html": "<html><body><div class=\"row\"><span>cat</span><p>2026-01-02</p><p>3.0 GB</p><a href=\"https://example.org/nth\">Nth Item</a></div></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search",
+      "expressionModel": {
+        "group": "css:div.row",
+        "title": "css:a",
+        "date": "css:p:nth-child(2)",
+        "size": "css:p:nth-of-type(2)",
+        "url": "css:a@href",
+        "magnet": ""
+      },
+      "expected": [
+        {
+          "title": "Nth Item",
+          "date": "2026-01-02",
+          "size": "3.0 GB",
+          "url": "https://example.org/nth",
+          "magnet": ""
+        }
+      ]
+    },
+    {
+      "id": "attribute-prefix-substring",
+      "description": "Attribute prefix and substring selectors",
+      "html": "<html><body><div class=\"hit\"><a class=\"detail\" href=\"/detail/abc123\">Prefix Hit</a><a class=\"mirror\" href=\"https://cdn.example.org/hash/abc123\">Mirror</a></div></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search",
+      "expressionModel": {
+        "group": "css:div.hit:has(a[href^=\"/detail/\"])",
+        "title": "css:a[href^=\"/detail/\"]",
+        "date": "",
+        "size": "",
+        "url": "css:a[href*=\"hash/\"]@href",
+        "magnet": ""
+      },
+      "expected": [
+        {
+          "title": "Prefix Hit",
+          "date": "",
+          "size": "",
+          "url": "https://cdn.example.org/hash/abc123",
+          "magnet": ""
+        }
+      ]
+    },
+    {
+      "id": "css-attr-suffix-value",
+      "description": "Custom css:<selector>[@attr] suffix extracts input value",
+      "html": "<html><body><div class=\"row\"><a href=\"https://example.org/view/1\">Attr Suffix</a><input id=\"magnet\" value=\"magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" /></div></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search",
+      "expressionModel": {
+        "group": "css:div.row",
+        "title": "css:a",
+        "date": "",
+        "size": "",
+        "url": "",
+        "magnet": "css:input#magnet@value"
+      },
+      "expected": [
+        {
+          "title": "Attr Suffix",
+          "date": "",
+          "size": "",
+          "url": "",
+          "magnet": "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "id": "has-leading-relative-child",
+      "description": "Leading relative child combinator inside :has() is accepted by soupsieve",
+      "html": "<html><body><div class=\"leaf\"><a href=\"https://example.org/rel2\">Direct Anchor</a></div><div class=\"leaf\"><span>No anchor</span></div></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search",
+      "expressionModel": {
+        "group": "css:div.leaf:has(> a)",
+        "title": "css:a",
+        "date": "",
+        "size": "",
+        "url": "css:a@href",
+        "magnet": ""
+      },
+      "expected": [
+        {
+          "title": "Direct Anchor",
+          "date": "",
+          "size": "",
+          "url": "https://example.org/rel2",
+          "magnet": ""
+        }
+      ]
+    },
+    {
+      "id": "multi-match-value",
+      "description": "Multiple value matches: Android walks later non-blank hrefs; Python select_one keeps the first empty href",
+      "html": "<html><body><div class=\"item\"><a class=\"name\" href=\"https://example.org/title\">Multi Match</a><a class=\"dl\" href=\"\"></a><a class=\"dl\" href=\"https://example.org/real\">dl</a></div></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search",
+      "expressionModel": {
+        "group": "css:div.item",
+        "title": "css:a.name",
+        "date": "",
+        "size": "",
+        "url": "css:a.dl@href",
+        "magnet": ""
+      },
+      "expected": [
+        {
+          "title": "Multi Match",
+          "date": "",
+          "size": "",
+          "url": "",
+          "magnet": ""
+        }
+      ],
+      "androidExpected": [
+        {
+          "title": "Multi Match",
+          "date": "",
+          "size": "",
+          "url": "https://example.org/real",
+          "magnet": ""
+        }
+      ],
+      "pythonExpected": [
+        {
+          "title": "Multi Match",
+          "date": "",
+          "size": "",
+          "url": "",
+          "magnet": ""
+        }
+      ]
+    }
+  ],
+  "rejectCases": [
+    {
+      "id": "has-descendant-combinator",
+      "selector": "css:tr:has(td a[href])",
+      "reason": "descendant combinator inside :has()"
+    },
+    {
+      "id": "has-child-combinator",
+      "selector": "css:tr:has(td>a)",
+      "reason": "child combinator inside :has()"
+    },
+    {
+      "id": "has-adjacent-sibling-combinator",
+      "selector": "css:div:has(h5 + a)",
+      "reason": "adjacent sibling combinator inside :has()"
+    },
+    {
+      "id": "has-general-sibling-combinator",
+      "selector": "css:div:has(h5 ~ a)",
+      "reason": "general sibling combinator inside :has()"
+    },
+    {
+      "id": "has-descendant-from-v180",
+      "selector": "css:div.card:has(h5 a[href^=\"/detail/\"])",
+      "reason": "v1.8.0 天天磁力 descendant :has() pitfall"
+    },
+    {
+      "id": "invalid-unclosed-attribute",
+      "selector": "css:div.card:has([unclosed)",
+      "reason": "invalid CSS syntax"
+    },
+    {
+      "id": "xpath-style-attr",
+      "selector": "css:a[@href]",
+      "reason": "XPath-style [@attr] is invalid CSS",
+      "androidReject": "xpath-guard"
+    }
+  ],
+  "guardAcceptCases": [
+    {
+      "id": "quoted-space-not-combinator",
+      "selector": "css:tr:has(a[href=\"/search?q=foo bar\"])"
+    },
+    {
+      "id": "padded-simple-has",
+      "selector": "css:div.card:has( a[href] )"
+    },
+    {
+      "id": "compound-has",
+      "selector": "css:tr:has(a.foo[href])"
+    },
+    {
+      "id": "leading-relative-child",
+      "selector": "css:div.leaf:has(> a)"
+    },
+    {
+      "id": "has-selector-list-tags",
+      "selector": "css:tr:has(td, th)"
+    },
+    {
+      "id": "has-selector-list-compound",
+      "selector": "css:tr:has(a[href], span.x)"
+    },
+    {
+      "id": "has-nth-child-an-plus-b",
+      "selector": "css:tr:has(a:nth-child(2n + 1))",
+      "jsoupCompile": false
+    },
+    {
+      "id": "has-nth-of-type-an-plus-b",
+      "selector": "css:tr:has(a:nth-of-type(2n+1))"
+    },
+    {
+      "id": "quoted-xpath-attr-text",
+      "selector": "css:a[title=\"[@href]\"]"
+    }
+  ]
+}
