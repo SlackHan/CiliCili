@@ -80,11 +80,56 @@ enum class LiquidGlassKind {
 /**
  * Reports the live liquid glass capability supported on the current Android API level.
  */
-fun liquidGlassTierLabel(): String = when {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> "双段式雾化 + 实时 SDF 透镜折射 (Android 13+)"
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> "双段式背景雾化 + 物理边缘高光 (Android 12)"
-    else -> "高通透磨砂 + 顶底定向高光 (Android 8-11)"
+fun liquidGlassTierLabel(): String = when (resolveLiquidGlassTier(Build.VERSION.SDK_INT)) {
+    LiquidGlassTier.AgslRefraction -> "双段式雾化 + 实时 SDF 透镜折射 (Android 13+)"
+    LiquidGlassTier.RenderEffectBlur -> "双段式背景雾化 + 物理边缘高光 (Android 12)"
+    LiquidGlassTier.FrostedFallback -> "高通透磨砂 + 顶底定向高光 (Android 8-11)"
 }
+
+/**
+ * The three liquid glass degradation tiers, resolved purely from an Android API level:
+ * API 33+ AGSL `RuntimeShader` refraction, API 31-32 `RenderEffect` blur + `ColorMatrix`,
+ * API 26-30 high-opacity frosted fallback.
+ */
+internal enum class LiquidGlassTier {
+    FrostedFallback,
+    RenderEffectBlur,
+    AgslRefraction,
+}
+
+internal fun resolveLiquidGlassTier(sdkInt: Int): LiquidGlassTier = when {
+    sdkInt >= Build.VERSION_CODES.TIRAMISU -> LiquidGlassTier.AgslRefraction
+    sdkInt >= Build.VERSION_CODES.S -> LiquidGlassTier.RenderEffectBlur
+    else -> LiquidGlassTier.FrostedFallback
+}
+
+/** API 31+: `RenderEffect` blur chains (and therefore live backdrop sampling) are available. */
+internal fun supportsRenderEffectBlur(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
+    resolveLiquidGlassTier(sdkInt) != LiquidGlassTier.FrostedFallback
+
+/** API 33+: AGSL `RuntimeShader` refraction, dispersion, and contrast softening are available. */
+internal fun supportsAgslRefraction(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
+    resolveLiquidGlassTier(sdkInt) == LiquidGlassTier.AgslRefraction
+
+/**
+ * Whether a glass surface may sample its live sibling backdrop.
+ * Requires the user setting, the caller's opt-in, a recorded backdrop, and API 31+.
+ */
+internal fun canSampleLiveBackdrop(
+    glassEnabled: Boolean,
+    useLiveBackdrop: Boolean,
+    hasBackdrop: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): Boolean = glassEnabled && useLiveBackdrop && hasBackdrop && supportsRenderEffectBlur(sdkInt)
+
+/**
+ * Whether the lifted Dock lens droplet may sample the live backdrop.
+ * Unlike other glass surfaces, the lens only samples on the AGSL tier (API 33+).
+ */
+internal fun canSampleLiveLensBackdrop(
+    hasBackdrop: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): Boolean = hasBackdrop && supportsAgslRefraction(sdkInt)
 
 /**
  * Caches [RuntimeShader], neutral vibrancy [ColorMatrixColorFilter], and [RenderEffect] chains
@@ -92,13 +137,13 @@ fun liquidGlassTierLabel(): String = when {
  */
 @RequiresApi(Build.VERSION_CODES.S)
 internal class BackdropEffectCache {
-    private val runtimeShader: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private val runtimeShader: Any? = if (supportsAgslRefraction()) {
         runCatching { RuntimeShader(LIQUID_GLASS_LENS_AGSL) }.getOrNull()
     } else {
         null
     }
 
-    private val gooRuntimeShader: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private val gooRuntimeShader: Any? = if (supportsAgslRefraction()) {
         runCatching { RuntimeShader(LIQUID_GLASS_GOO_AGSL) }.getOrNull()
     } else {
         null
@@ -176,7 +221,7 @@ internal class BackdropEffectCache {
             return existing
         }
 
-        val colorFilter = obtainColorFilter(saturation, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 1f else brightness)
+        val colorFilter = obtainColorFilter(saturation, if (supportsAgslRefraction()) 1f else brightness)
         val baseEffect: AndroidRenderEffect = if (blurPx >= 1f) {
             val blur = AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
             AndroidRenderEffect.createColorFilterEffect(colorFilter, blur)
@@ -185,7 +230,7 @@ internal class BackdropEffectCache {
         }
 
         val shader = runtimeShader
-        val needsShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        val needsShader = supportsAgslRefraction() &&
             shader != null &&
             size.width > 4f &&
             size.height > 4f &&
@@ -244,7 +289,7 @@ internal class BackdropEffectCache {
     ): AndroidRenderEffect {
         val baseEffect = obtainHaze(blurPx = blurPx, saturation = saturation)
         val shader = gooRuntimeShader
-        val needsShader = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        val needsShader = supportsAgslRefraction() &&
             shader != null &&
             bounds.width > 4f &&
             bounds.height > 4f

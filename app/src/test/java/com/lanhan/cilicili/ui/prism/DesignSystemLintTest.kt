@@ -137,6 +137,58 @@ class DesignSystemLintTest {
         )
     }
 
+    @Test
+    fun liquidGlassTierThresholdsStayCentralized() {
+        val root = mainSourceRoot()
+        val backdrop = File(root, "ui/prism/PrismGlassBackdrop.kt").readText(Charsets.UTF_8)
+
+        val resolverStart = backdrop.indexOf("fun resolveLiquidGlassTier(")
+        assertTrue("Expected resolveLiquidGlassTier in PrismGlassBackdrop.kt", resolverStart >= 0)
+        val resolverBody = backdrop.substring(resolverStart, backdrop.indexOf('}', resolverStart))
+        val agslIdx = resolverBody.indexOf("sdkInt >= Build.VERSION_CODES.TIRAMISU -> LiquidGlassTier.AgslRefraction")
+        val blurIdx = resolverBody.indexOf("sdkInt >= Build.VERSION_CODES.S -> LiquidGlassTier.RenderEffectBlur")
+        val frostedIdx = resolverBody.indexOf("else -> LiquidGlassTier.FrostedFallback")
+        assertTrue("AGSL tier must start at API 33 (TIRAMISU)", agslIdx >= 0)
+        assertTrue("RenderEffect blur tier must start at API 31 (S)", blurIdx > agslIdx)
+        assertTrue("Lower API levels must fall back to the frosted tier", frostedIdx > blurIdx)
+
+        assertTrue(
+            "supportsRenderEffectBlur must derive from the shared tier resolver",
+            backdrop.contains("resolveLiquidGlassTier(sdkInt) != LiquidGlassTier.FrostedFallback"),
+        )
+        assertTrue(
+            "supportsAgslRefraction must derive from the shared tier resolver",
+            backdrop.contains("resolveLiquidGlassTier(sdkInt) == LiquidGlassTier.AgslRefraction"),
+        )
+
+        // Glass surfaces must route tier decisions through the shared helpers, never raw SDK checks.
+        val rawSdkCheck = Regex("""SDK_INT\s*(>=|>|<=|<|==)\s*Build\.VERSION_CODES\.(S|S_V2|TIRAMISU)\b""")
+        val violations = mutableListOf<String>()
+        listOf(
+            "ui/prism/PrismGlassBackdrop.kt",
+            "ui/prism/PrismGlassSurfaces.kt",
+            "ui/prism/PrismGooGlassCanvas.kt",
+        ).forEach { rel ->
+            val text = File(root, rel).readText(Charsets.UTF_8)
+            rawSdkCheck.findAll(text).forEach { match ->
+                violations += "$rel: raw liquid glass tier check ${match.value}"
+            }
+        }
+        assertTrue(
+            "Liquid glass tier thresholds must stay in resolveLiquidGlassTier:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+
+        val surfaces = File(root, "ui/prism/PrismGlassSurfaces.kt").readText(Charsets.UTF_8)
+        val goo = File(root, "ui/prism/PrismGooGlassCanvas.kt").readText(Charsets.UTF_8)
+        assertTrue("PrismGlassSurface must sample via canSampleLiveBackdrop", surfaces.contains("canSampleLiveBackdrop("))
+        assertTrue(
+            "PrismLensGlass must keep its AGSL-only live sampling via canSampleLiveLensBackdrop",
+            surfaces.contains("canSampleLiveLensBackdrop(hasBackdrop = backdropState != null)"),
+        )
+        assertTrue("PrismGooGlassCanvas must sample via canSampleLiveBackdrop", goo.contains("canSampleLiveBackdrop("))
+    }
+
     private fun findMatchingCloseBrace(src: String, openBraceIdx: Int): Int {
         require(openBraceIdx >= 0 && src[openBraceIdx] == '{') { "Expected '{' at index $openBraceIdx" }
         var depth = 0

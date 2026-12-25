@@ -2,7 +2,6 @@ package com.lanhan.cilicili.ui.prism
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -73,10 +72,11 @@ fun PrismGlassSurface(
     val backdropState = backdropOverride ?: LocalLiquidGlassBackdrop.current
     val density = LocalDensity.current
 
-    val canSampleLive = glassEnabled &&
-        useLiveBackdrop &&
-        backdropState != null &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val canSampleLive = canSampleLiveBackdrop(
+        glassEnabled = glassEnabled,
+        useLiveBackdrop = useLiveBackdrop,
+        hasBackdrop = backdropState != null,
+    )
 
     val effectiveShadowElevation = if (glassEnabled && kind == LiquidGlassKind.Dock) {
         0.dp
@@ -223,7 +223,7 @@ fun PrismGlassSurface(
     val localBackdropLayer = rememberGraphicsLayer()
     val hazeBackdropLayer = rememberGraphicsLayer()
     val effectCache = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (supportsRenderEffectBlur()) {
             BackdropEffectCache()
         } else {
             null
@@ -260,8 +260,9 @@ fun PrismGlassSurface(
                 // 1) Live sibling backdrop: two-part haze (28% sharp + 72% 15.6dp blur) for Dock,
                 //    standard Gaussian + vibrancy for BarButton / Pill / Dialog.
                 if (canSampleLive &&
+                    backdropState != null &&
                     backdropState.sourceSize != IntSize.Zero &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    supportsRenderEffectBlur() &&
                     effectCache != null
                 ) {
                     val cornerPx = when (shape) {
@@ -389,12 +390,12 @@ internal fun PrismLensGlass(
     val scheme = PrismTheme.colors
     val backdropState = LocalLiquidGlassBackdrop.current
     val density = LocalDensity.current
-    val canSampleLive = backdropState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val canSampleLive = canSampleLiveLensBackdrop(hasBackdrop = backdropState != null)
 
     var myRootOffset by remember { mutableStateOf(Offset.Zero) }
     val lensLayer = rememberGraphicsLayer()
     val effectCache = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BackdropEffectCache() else null
+        if (supportsRenderEffectBlur()) BackdropEffectCache() else null
     }
 
     val shadowStrength = if (scheme.isDark) 3.0f else 1.0f
@@ -451,6 +452,7 @@ internal fun PrismLensGlass(
                 //    (never paints sharp unblurred list text over dock labels).
                 clipPath(outlinePath) {
                     if (canSampleLive &&
+                        backdropState != null &&
                         backdropState.sourceSize != IntSize.Zero &&
                         effectCache != null
                     ) {
