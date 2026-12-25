@@ -31,7 +31,6 @@ _DETERMINISTIC_PATTERNS = (
     re.compile(r"Compilation error", re.IGNORECASE),
     re.compile(r"error: cannot find symbol"),
     re.compile(r"^e: (?:file://|.+\.kt:)", re.MULTILINE),
-    re.compile(r"Execution failed for task ':[^']*compile[^']*'", re.IGNORECASE),
 )
 
 # Permanent artifact/auth problems: retrying will not help.
@@ -146,6 +145,7 @@ def run_command(command: Sequence[str]) -> tuple[int, str]:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        errors="replace",
         bufsize=1,
     )
     chunks: list[str] = []

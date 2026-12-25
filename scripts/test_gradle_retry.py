@@ -55,6 +55,29 @@ Execution failed for task ':app:compileDebugKotlin'.
 BUILD FAILED in 18s
 """
 
+JAVA_COMPILE_FAILURE_LOG = """
+> Task :app:compileDebugJavaWithJavac FAILED
+/agent/repos/CiliCili/app/src/main/java/com/lanhan/cilicili/Foo.java:8: error: cannot find symbol
+        missingSymbol();
+        ^
+FAILURE: Build failed with an exception.
+* What went wrong:
+Execution failed for task ':app:compileDebugJavaWithJavac'.
+> Compilation failed; see the compiler error output for details.
+BUILD FAILED in 12s
+"""
+
+COMPILE_CLASSPATH_429_LOG = """
+> Task :app:compileDebugKotlin FAILED
+FAILURE: Build failed with an exception.
+* What went wrong:
+Execution failed for task ':app:compileDebugKotlin'.
+> Could not resolve all files for configuration ':app:debugCompileClasspath'.
+   > Could not download core-ktx-1.16.0.aar (androidx.core:core-ktx:1.16.0)
+      > Could not GET 'https://repo.maven.apache.org/maven2/androidx/core/core-ktx/1.16.0/core-ktx-1.16.0.aar'. Received status code 429 from server: Too Many Requests
+BUILD FAILED in 24s
+"""
+
 MISSING_ARTIFACT_LOG = """
 FAILURE: Build failed with an exception.
 * What went wrong:
@@ -82,6 +105,12 @@ class GradleRetryClassificationTest(unittest.TestCase):
     def test_compile_error_fails_fast(self):
         self.assertTrue(gradle_retry.is_deterministic_failure(COMPILE_FAILURE_LOG))
         self.assertFalse(gradle_retry.should_retry(COMPILE_FAILURE_LOG))
+        self.assertTrue(gradle_retry.is_deterministic_failure(JAVA_COMPILE_FAILURE_LOG))
+        self.assertFalse(gradle_retry.should_retry(JAVA_COMPILE_FAILURE_LOG))
+
+    def test_compile_task_classpath_429_is_retryable(self):
+        self.assertFalse(gradle_retry.is_deterministic_failure(COMPILE_CLASSPATH_429_LOG))
+        self.assertTrue(gradle_retry.should_retry(COMPILE_CLASSPATH_429_LOG))
 
     def test_missing_artifact_404_is_not_retried(self):
         self.assertTrue(gradle_retry.is_permanent_resolution_failure(MISSING_ARTIFACT_LOG))
