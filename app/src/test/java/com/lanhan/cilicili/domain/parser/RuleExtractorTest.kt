@@ -276,15 +276,9 @@ class RuleExtractorTest {
         val dtos = json.decodeFromString<List<SiteRuleDto>>(candidates.first { it.exists() }.readText())
         val byId = dtos.associateBy { it.id }
 
-        // Every bundled HTML rule's group expression must compile cleanly on Android's parser engine
-        // and avoid descendant combinators inside `:has(...)` (rejected by strict BeautifulSoup/soupsieve in CI).
-        val hasDescendantRegex = Regex(":has\\([^)]*\\s+[^)]*\\)")
+        // Dialect coverage for every css: field lives in SelectorCompatTest; keep a parse smoke check here.
         dtos.filter { SiteSourceType.fromRaw(it.sourceType) == SiteSourceType.HTML }.forEach { dto ->
             val rule = SiteRule.fromDto(dto, sortOrder = 0)
-            assertTrue(
-                "Rule ${dto.id} (${dto.name}) must not use descendant combinators inside :has(...): ${rule.groupExpr}",
-                !hasDescendantRegex.containsMatchIn(rule.groupExpr),
-            )
             RuleExtractor.parseSearchPage(rule, "<html><body></body></html>", rule.mainUrl)
         }
 
