@@ -33,7 +33,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Debug unit tests
-        run: bash ./gradlew testDebugUnitTest --no-daemon
+        run: python3 scripts/gradle_retry.py -- bash ./gradlew testDebugUnitTest --no-daemon
 
       - name: Upload test report on failure
         if: failure()
