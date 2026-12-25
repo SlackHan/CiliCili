@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.min
@@ -320,4 +321,27 @@ internal object PrismPopupMotion {
             allowRim = false,
         )
     }
+
+    fun isCardMeasured(measuredCardSize: IntSize): Boolean = measuredCardSize != IntSize.Zero
+
+    /**
+     * Outside-tap dismiss is ignored while closing or before the card has a real size,
+     * matching [PrismDropdownMenu]'s pointer gate.
+     */
+    fun shouldDismissDropdownOnOutsideTap(
+        isClosing: Boolean,
+        measuredCardSize: IntSize,
+        cardRect: Rect,
+        tapPosition: Offset,
+    ): Boolean = !isClosing && isCardMeasured(measuredCardSize) && !cardRect.contains(tapPosition)
+
+    /**
+     * The real anchor stays visible until the morphing card is measured, then hides
+     * only when a snapshot or fallback icon can replace it inside the droplet.
+     */
+    fun shouldHideDropdownAnchor(
+        measuredCardSize: IntSize,
+        hasSnapshot: Boolean,
+        hasAnchorIcon: Boolean,
+    ): Boolean = isCardMeasured(measuredCardSize) && (hasSnapshot || hasAnchorIcon)
 }

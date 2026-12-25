@@ -143,7 +143,13 @@ fun PrismDropdownMenu(
 
     fun hideAnchorIfReady() {
         val target = currentAnchor ?: return
-        if (target.hasSnapshot || anchorIcon != null) {
+        if (
+            PrismPopupMotion.shouldHideDropdownAnchor(
+                measuredCardSize = measuredCardSize,
+                hasSnapshot = target.hasSnapshot,
+                hasAnchorIcon = anchorIcon != null,
+            )
+        ) {
             target.freezeSnapshot = true
             target.sourceAlpha = 0f
         }
@@ -303,7 +309,14 @@ fun PrismDropdownMenu(
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            if (!currentIsClosing && currentCardSize != IntSize.Zero && !currentCardRect.contains(down.position)) {
+                            if (
+                                PrismPopupMotion.shouldDismissDropdownOnOutsideTap(
+                                    isClosing = currentIsClosing,
+                                    measuredCardSize = currentCardSize,
+                                    cardRect = currentCardRect,
+                                    tapPosition = down.position,
+                                )
+                            ) {
                                 down.consume()
                                 currentOnDismiss()
                             }

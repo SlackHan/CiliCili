@@ -177,7 +177,11 @@ fun PrismAlertDialog(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { dismissSmoothly { currentOnDismissRequest() } },
+                    onClick = {
+                        if (shouldDismissAlertOnScrimTap(isDismissing)) {
+                            dismissSmoothly { currentOnDismissRequest() }
+                        }
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -232,11 +236,7 @@ fun PrismAlertDialog(
                             @Suppress("UNUSED_VARIABLE")
                             val tick = frameTick
                             val e = entrySpring.value
-                            val entryScale = if (isDismissing) {
-                                1f
-                            } else {
-                                OverlaySprings.AlertEntryScale + (1f - OverlaySprings.AlertEntryScale) * e
-                            }
+                            val entryScale = alertDialogScale(entryProgress = e, isDismissing = isDismissing)
                             val maxSide = maxOf(size.width, size.height, 1f)
                             val pressScale = 1f + pressSpring.value * (swellGrowthPx / maxSide)
                             scaleX = entryScale * pressScale
@@ -373,3 +373,13 @@ private fun AlertActionButton(
         )
     }
 }
+
+internal fun shouldDismissAlertOnScrimTap(isDismissing: Boolean): Boolean = !isDismissing
+
+/** Entry scales `1.18 → 1.0`; dismiss holds scale at `1.0` and fades only. */
+internal fun alertDialogScale(entryProgress: Float, isDismissing: Boolean): Float =
+    if (isDismissing) {
+        1f
+    } else {
+        OverlaySprings.AlertEntryScale + (1f - OverlaySprings.AlertEntryScale) * entryProgress
+    }
