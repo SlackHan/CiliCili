@@ -1,5 +1,6 @@
 package com.lanhan.cilicili.ui.prism
 
+import android.app.Application
 import android.os.Build
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
 
 /**
  * Robolectric regression coverage for the three-tier liquid glass degradation strategy,
@@ -16,10 +18,15 @@ import org.robolectric.annotation.Config
  *
  * Kept to four distinct SDK sandboxes: Robolectric 4.14.1 can throw
  * FileSystemAlreadyExistsException when one JVM opens more than five distinct SDK sandboxes.
+ * Linux defaults to native SQLite, which loads the native runtime on API 35+ and can hit the
+ * same zip filesystem race while copying fonts; these SDK-int checks therefore pin legacy
+ * SQLite and a stub [Application] so they never start [com.lanhan.cilicili.CiliApplication].
  * Every exact boundary (26, 29, 30, 31, 32, 33, 34, 35, 36) is covered by the plain JVM
  * [PrismLiquidGlassTierBoundaryTest].
  */
 @RunWith(RobolectricTestRunner::class)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@Config(application = Application::class)
 class PrismLiquidGlassTierTest {
 
     private val frostedLabel = "高通透磨砂 + 顶底定向高光 (Android 8-11)"
@@ -32,7 +39,7 @@ class PrismLiquidGlassTierTest {
     }
 
     @Test
-    @Config(sdk = [26])
+    @Config(sdk = [26], application = Application::class)
     fun api26UsesFrostedFallbackTier() {
         assertEquals(26, Build.VERSION.SDK_INT)
         assertTier(LiquidGlassTier.FrostedFallback, frostedLabel)
@@ -43,7 +50,7 @@ class PrismLiquidGlassTierTest {
     }
 
     @Test
-    @Config(sdk = [31])
+    @Config(sdk = [31], application = Application::class)
     fun api31UsesRenderEffectBlurTier() {
         assertEquals(31, Build.VERSION.SDK_INT)
         assertTier(LiquidGlassTier.RenderEffectBlur, blurLabel)
@@ -54,7 +61,7 @@ class PrismLiquidGlassTierTest {
     }
 
     @Test
-    @Config(sdk = [33])
+    @Config(sdk = [33], application = Application::class)
     fun api33UsesAgslRefractionTier() {
         assertEquals(33, Build.VERSION.SDK_INT)
         assertTier(LiquidGlassTier.AgslRefraction, agslLabel)
@@ -65,7 +72,7 @@ class PrismLiquidGlassTierTest {
     }
 
     @Test
-    @Config(sdk = [35])
+    @Config(sdk = [35], application = Application::class)
     fun api35UsesAgslRefractionTier() {
         assertEquals(35, Build.VERSION.SDK_INT)
         assertTier(LiquidGlassTier.AgslRefraction, agslLabel)
