@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -26,10 +27,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -38,12 +39,101 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.ui.theme.PrismTheme
+import kotlin.math.abs
 import kotlin.math.min
+
+private class GlassSurfaceScratch {
+    var outlinePath: Path? = null
+    var lastOutlineSize = Size.Unspecified
+    var lastOutlineDir: LayoutDirection? = null
+    var lastOutlineShape: Shape? = null
+
+    val outsidePath = Path().apply { fillType = PathFillType.EvenOdd }
+    var lastShadowSize = Size.Unspecified
+    var lastShadowPad = -1f
+    val shadowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+    var lastShadowBlurPx = -1f
+
+    val rimScratch = GlassOpticsScratch()
+
+    fun ensureOutline(
+        shape: Shape,
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Path {
+        val existing = outlinePath
+        if (existing != null &&
+            size == lastOutlineSize &&
+            layoutDirection == lastOutlineDir &&
+            shape == lastOutlineShape
+        ) {
+            return existing
+        }
+        val built = shape.toGlassPath(size, layoutDirection, density)
+        outlinePath = built
+        lastOutlineSize = size
+        lastOutlineDir = layoutDirection
+        lastOutlineShape = shape
+        lastShadowSize = Size.Unspecified
+        return built
+    }
+
+    fun ensureOutsideShadowPath(outPath: Path, size: Size, pad: Float): Path {
+        if (size != lastShadowSize || abs(pad - lastShadowPad) > 0.5f) {
+            outsidePath.reset()
+            outsidePath.addRect(Rect(-pad, -pad, size.width + pad, size.height + pad))
+            outsidePath.addPath(outPath)
+            lastShadowSize = size
+            lastShadowPad = pad
+        }
+        return outsidePath
+    }
+
+    fun ensureShadowPaint(blurPx: Float, colorArgb: Int): AndroidPaint {
+        val safeBlur = blurPx.coerceAtLeast(1f)
+        if (abs(safeBlur - lastShadowBlurPx) > 0.25f) {
+            shadowPaint.maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
+            lastShadowBlurPx = safeBlur
+        }
+        shadowPaint.color = colorArgb
+        return shadowPaint
+    }
+}
+
+private class LensGlassScratch {
+    val outlinePath = Path()
+    val outsidePath = Path().apply { fillType = PathFillType.EvenOdd }
+    val shadowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+    var lastRect = Rect.Zero
+    var lastPad = -1f
+    var lastBlurPx = -1f
+
+    fun prepare(rect: Rect, pad: Float, blurPx: Float, shadowArgb: Int) {
+        if (rect != lastRect || abs(pad - lastPad) > 0.5f) {
+            outlinePath.reset()
+            val corner = androidx.compose.ui.geometry.CornerRadius(rect.height * 0.5f)
+            outlinePath.addRoundRect(androidx.compose.ui.geometry.RoundRect(rect, corner))
+            outsidePath.reset()
+            outsidePath.addRect(Rect(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad))
+            outsidePath.addPath(outlinePath)
+            lastRect = rect
+            lastPad = pad
+        }
+        val safeBlur = blurPx.coerceAtLeast(1f)
+        if (abs(safeBlur - lastBlurPx) > 0.25f) {
+            shadowPaint.maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
+            lastBlurPx = safeBlur
+        }
+        shadowPaint.color = shadowArgb
+    }
+}
 
 /**
  * Restrained Apple iOS 26 / `Kyant0/AndroidLiquidGlass` inspired Liquid Glass surface.
@@ -70,9 +160,7 @@ fun PrismGlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scheme = PrismTheme.colors
-    val glassMode = LocalLiquidGlassMode.current
-    val glassEnabled = LocalLiquidGlassEnabled.current && glassMode != LiquidGlassMode.NONE
-    val ultra = glassMode == LiquidGlassMode.ULTRA
+    val glassEnabled = LocalLiquidGlassEnabled.current
     val backdropState = backdropOverride ?: when (kind) {
         LiquidGlassKind.BarButton, LiquidGlassKind.Pill, LiquidGlassKind.TintedPill ->
             LocalBarGlassBackdrop.current ?: LocalLiquidGlassBackdrop.current
@@ -155,7 +243,7 @@ fun PrismGlassSurface(
     val isDock = kind == LiquidGlassKind.Dock
     val isOverlayMenuOrDialog = kind == LiquidGlassKind.Menu || kind == LiquidGlassKind.Dialog
     val isTinted = kind == LiquidGlassKind.TintedPill
-    val optics = resolveGlassOptics(kind = kind, mode = glassMode, isDark = scheme.isDark)
+    val optics = resolveGlassOptics(kind = kind, isDark = scheme.isDark)
     val blurDp = optics.blurDp
     val hazeBlurDp = optics.hazeBlurDp
     val hazeShare = optics.hazeShare
@@ -176,7 +264,7 @@ fun PrismGlassSurface(
             isDock -> darkGlassTint(scheme).copy(alpha = 0.80f)
             kind == LiquidGlassKind.Menu && canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.66f)
             kind == LiquidGlassKind.Dialog && canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.64f)
-            canSampleLive -> darkGlassTint(scheme).copy(alpha = if (glassMode == LiquidGlassMode.ULTRA) 0.54f else 0.62f)
+            canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.54f)
             kind == LiquidGlassKind.Dialog -> darkGlassTint(scheme).copy(alpha = 0.96f)
             kind == LiquidGlassKind.Menu -> darkGlassTint(scheme).copy(alpha = 0.94f)
             else -> darkGlassTint(scheme).copy(alpha = 0.84f)
@@ -187,7 +275,7 @@ fun PrismGlassSurface(
             isDock -> Color(0xD8F4F4F4)
             kind == LiquidGlassKind.Menu && canSampleLive -> scheme.surfaceBright.copy(alpha = 0.56f)
             kind == LiquidGlassKind.Dialog && canSampleLive -> scheme.surfaceBright.copy(alpha = 0.60f)
-            canSampleLive -> Color(if (glassMode == LiquidGlassMode.ULTRA) 0x62F8F9FA else 0x85F6F7F8)
+            canSampleLive -> Color(0x62F8F9FA)
             kind == LiquidGlassKind.Dialog -> Color(0xFAFFFFFF)
             kind == LiquidGlassKind.Menu -> Color(0xF6FFFFFF)
             else -> Color(0xE0FCFCFE)
@@ -197,6 +285,7 @@ fun PrismGlassSurface(
     var myRootOffset by remember { mutableStateOf(Offset.Zero) }
     val localBackdropLayer = rememberGraphicsLayer()
     val hazeBackdropLayer = rememberGraphicsLayer()
+    val scratch = remember { GlassSurfaceScratch() }
     val effectCache = remember {
         if (supportsRenderEffectBlur()) {
             BackdropEffectCache()
@@ -228,23 +317,17 @@ fun PrismGlassSurface(
             .drawWithContent {
                 // Cast bar-chrome soft shadow strictly OUTSIDE the glass outline so zero gray haze bleeds inside.
                 if (isBarChrome && shadowElevation > 0.dp) {
-                    val outPath = shape.toGlassPath(size, layoutDirection, density)
-                    val blurPx = with(density) { (shadowElevation * 1.4f).toPx().coerceAtLeast(1f) }
+                    val outPath = scratch.ensureOutline(shape, size, layoutDirection, density)
+                    val sBlurPx = with(density) { (shadowElevation * 1.4f).toPx().coerceAtLeast(1f) }
                     val offsetYPx = with(density) { 2.5.dp.toPx() }
-                    val pad = blurPx * 3f + offsetYPx
-                    val outside = Path().apply {
-                        fillType = PathFillType.EvenOdd
-                        addRect(Rect(-pad, -pad, size.width + pad, size.height + pad))
-                        addPath(outPath)
-                    }
+                    val pad = sBlurPx * 3f + offsetYPx
+                    val outside = scratch.ensureOutsideShadowPath(outPath, size, pad)
+                    val paint = scratch.ensureShadowPaint(
+                        blurPx = sBlurPx,
+                        colorArgb = Color.Black.copy(alpha = if (scheme.isDark) 0.28f else 0.065f).toArgb(),
+                    )
                     clipPath(outside) {
                         drawIntoCanvas { canvas ->
-                            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                                color = Color.Black.copy(
-                                    alpha = if (scheme.isDark) 0.28f else 0.065f,
-                                ).toArgb()
-                                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-                            }
                             canvas.nativeCanvas.save()
                             canvas.nativeCanvas.translate(0f, offsetYPx)
                             canvas.nativeCanvas.drawPath(outPath.asAndroidPath(), paint)
@@ -259,10 +342,10 @@ fun PrismGlassSurface(
                 myRootOffset = coords.positionInRoot()
             }
             .drawWithContent {
-                val outlinePath = shape.toGlassPath(size, layoutDirection, density)
+                val outlinePath = scratch.ensureOutline(shape, size, layoutDirection, density)
 
-                // 1) Live sibling backdrop: two-part haze (28% sharp + 72% 15.6dp blur) for Dock,
-                //    standard Gaussian + vibrancy for BarButton / Pill / Dialog.
+                // 1) Live sibling backdrop: dual-stage haze (sharp refraction + downscaled Gaussian haze)
+                //    for Dock/BarButton/Pill; downscaled 2x blur+AGSL for Dialog/Menu.
                 if (canSampleLive &&
                     backdropState != null &&
                     backdropState.sourceSize != IntSize.Zero &&
@@ -277,39 +360,74 @@ fun PrismGlassSurface(
                     val dx = effectiveRootOffset.x - backdropState.sourceRootOffset.x
                     val dy = effectiveRootOffset.y - backdropState.sourceRootOffset.y
 
+                    val mainDivisor = if (isOverlayMenuOrDialog) 2 else 1
+                    val mainInvD = 1f / mainDivisor.toFloat()
                     val mainEffect = effectCache.obtainMain(
-                        size = size,
-                        cornerRadiusPx = cornerPx,
-                        blurPx = blurPx,
-                        refractionHeightPx = refractionHPx,
-                        refractionAmountPx = refractionAPx,
-                        dispersionPx = dispersionPx,
+                        size = Size(size.width * mainInvD, size.height * mainInvD),
+                        cornerRadiusPx = cornerPx * mainInvD,
+                        blurPx = adjustedDownscaledBlurPx(blurPx, mainDivisor),
+                        refractionHeightPx = refractionHPx * mainInvD,
+                        refractionAmountPx = refractionAPx * mainInvD,
+                        dispersionPx = dispersionPx * mainInvD,
                         saturation = saturation,
                         brightness = brightness,
                         contrast = contrast,
                     )
-                    localBackdropLayer.renderEffect = mainEffect.asComposeRenderEffect()
-                    localBackdropLayer.alpha = 1f
-                    localBackdropLayer.record {
-                        translate(left = -dx, top = -dy) {
-                            drawLayer(backdropState.layer)
-                        }
+                    if (localBackdropLayer.renderEffect !== mainEffect.compose) {
+                        localBackdropLayer.renderEffect = mainEffect.compose
                     }
-                    drawLayer(localBackdropLayer)
-
-                    if (hazeShare > 0.01f && hazeBlurPx >= 1f) {
-                        val hazeEffect = effectCache.obtainHaze(
-                            blurPx = hazeBlurPx,
-                            saturation = saturation,
+                    localBackdropLayer.alpha = 1f
+                    if (mainDivisor > 1) {
+                        val mainLayerSize = quantizeLayerSize(
+                            size.width * mainInvD,
+                            size.height * mainInvD,
+                            stepPx = 16,
                         )
-                        hazeBackdropLayer.renderEffect = hazeEffect.asComposeRenderEffect()
-                        hazeBackdropLayer.alpha = hazeShare
-                        hazeBackdropLayer.record {
+                        localBackdropLayer.record(size = mainLayerSize) {
+                            scale(scaleX = mainInvD, scaleY = mainInvD, pivot = Offset.Zero) {
+                                translate(left = -dx, top = -dy) {
+                                    drawLayer(backdropState.layer)
+                                }
+                            }
+                        }
+                        scale(scaleX = mainDivisor.toFloat(), scaleY = mainDivisor.toFloat(), pivot = Offset.Zero) {
+                            drawLayer(localBackdropLayer)
+                        }
+                    } else {
+                        localBackdropLayer.record {
                             translate(left = -dx, top = -dy) {
                                 drawLayer(backdropState.layer)
                             }
                         }
-                        drawLayer(hazeBackdropLayer)
+                        drawLayer(localBackdropLayer)
+                    }
+
+                    if (hazeShare > 0.01f && hazeBlurPx >= 1f) {
+                        val hazeDivisor = computeCaptureDivisor(hazeBlurPx)
+                        val hazeInvD = 1f / hazeDivisor.toFloat()
+                        val hazeEffect = effectCache.obtainHaze(
+                            blurPx = adjustedDownscaledBlurPx(hazeBlurPx, hazeDivisor),
+                            saturation = saturation,
+                        )
+                        if (hazeBackdropLayer.renderEffect !== hazeEffect.compose) {
+                            hazeBackdropLayer.renderEffect = hazeEffect.compose
+                        }
+                        hazeBackdropLayer.alpha = hazeShare
+                        val hazeLayerSize = quantizeLayerSize(
+                            size.width * hazeInvD,
+                            size.height * hazeInvD,
+                            stepPx = (32 / hazeDivisor).coerceAtLeast(8),
+                        )
+                        hazeBackdropLayer.record(size = hazeLayerSize) {
+                            scale(scaleX = hazeInvD, scaleY = hazeInvD, pivot = Offset.Zero) {
+                                translate(left = -dx, top = -dy) {
+                                    drawLayer(backdropState.layer)
+                                }
+                            }
+                        }
+                        scale(scaleX = hazeDivisor.toFloat(), scaleY = hazeDivisor.toFloat(), pivot = Offset.Zero) {
+                            drawLayer(hazeBackdropLayer)
+                        }
                     }
                 }
 
@@ -340,6 +458,7 @@ fun PrismGlassSurface(
                         outlinePath = outlinePath,
                         isDark = scheme.isDark,
                         density = density,
+                        scratch = scratch.rimScratch,
                     )
                     isOverlayMenuOrDialog -> drawFlClashOverlayRim(
                         outlinePath = outlinePath,
@@ -352,6 +471,7 @@ fun PrismGlassSurface(
                             is SquircleShape -> with(density) { shape.topStart.toPx() }
                             else -> min(size.width, size.height) * 0.5f
                         },
+                        scratch = scratch.rimScratch,
                     )
                     else -> drawFlClashBarRim(
                         outlinePath = outlinePath,
@@ -359,7 +479,7 @@ fun PrismGlassSurface(
                         isTinted = isTinted,
                         intensity = rimIntensity,
                         density = density,
-                        ultra = ultra,
+                        scratch = scratch.rimScratch,
                     )
                 }
             }
@@ -390,14 +510,13 @@ internal fun PrismLensGlass(
     if (amount <= 1f / 255f || lensRect.width <= 1f || lensRect.height <= 1f) return
 
     val scheme = PrismTheme.colors
-    val glassMode = LocalLiquidGlassMode.current
-    val ultra = glassMode == LiquidGlassMode.ULTRA
     val backdropState = LocalLiquidGlassBackdrop.current
     val density = LocalDensity.current
     val canSampleLive = canSampleLiveLensBackdrop(hasBackdrop = backdropState != null)
 
     var myRootOffset by remember { mutableStateOf(Offset.Zero) }
     val lensLayer = rememberGraphicsLayer()
+    val scratch = remember { LensGlassScratch() }
     val effectCache = remember {
         if (supportsRenderEffectBlur()) BackdropEffectCache() else null
     }
@@ -406,10 +525,10 @@ internal fun PrismLensGlass(
     val shadowAlpha = 0.055f * shadowStrength * amount
     val shadowBlurPx = with(density) { 5.dp.toPx() }
     val shadowOffsetYPx = with(density) { 8.dp.toPx() }
-    val lensBlurPx = with(density) { (if (ultra) 5.5.dp else 10.dp).toPx() }
+    val lensBlurPx = with(density) { 5.5.dp.toPx() }
     val bevelPx = with(density) { 5.5.dp.toPx() }
     val refractionPx = with(density) { (-4.3f * amount).dp.toPx() }
-    val dispersionPx = with(density) { (if (ultra) 6.2f * amount else 0f).dp.toPx() }
+    val dispersionPx = with(density) { (6.2f * amount).dp.toPx() }
     val brightness = 1f + (if (scheme.isDark) 0.30f else 0f) * amount
 
     Box(
@@ -418,42 +537,28 @@ internal fun PrismLensGlass(
                 myRootOffset = coords.positionInRoot()
             }
             .drawWithContent {
-                val corner = androidx.compose.ui.geometry.CornerRadius(lensRect.height * 0.5f)
-                val outlinePath = Path().apply {
-                    addRoundRect(androidx.compose.ui.geometry.RoundRect(lensRect, corner))
-                }
+                val pad = shadowBlurPx * 3f + shadowOffsetYPx + lensRect.height
+                scratch.prepare(
+                    rect = lensRect,
+                    pad = pad,
+                    blurPx = shadowBlurPx,
+                    shadowArgb = Color.Black.copy(alpha = shadowAlpha.coerceIn(0f, 0.55f)).toArgb(),
+                )
+                val outlinePath = scratch.outlinePath
 
                 // 1) Cast drop shadow strictly OUTSIDE the lens so transparent glass stays crystal clear.
-                val pad = shadowBlurPx * 3f + shadowOffsetYPx + lensRect.height
-                val outsidePath = Path().apply {
-                    fillType = PathFillType.EvenOdd
-                    addRect(
-                        Rect(
-                            left = lensRect.left - pad,
-                            top = lensRect.top - pad,
-                            right = lensRect.right + pad,
-                            bottom = lensRect.bottom + pad,
-                        ),
-                    )
-                    addPath(outlinePath)
-                }
-                clipPath(outsidePath) {
+                clipPath(scratch.outsidePath) {
                     drawIntoCanvas { canvas ->
-                        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                            color = Color.Black.copy(alpha = shadowAlpha.coerceIn(0f, 0.55f)).toArgb()
-                            maskFilter = BlurMaskFilter(shadowBlurPx.coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
-                        }
                         canvas.nativeCanvas.save()
                         canvas.nativeCanvas.translate(0f, shadowOffsetYPx)
-                        canvas.nativeCanvas.drawPath(outlinePath.asAndroidPath(), paint)
+                        canvas.nativeCanvas.drawPath(outlinePath.asAndroidPath(), scratch.shadowPaint)
                         canvas.nativeCanvas.restore()
                     }
                 }
 
                 // 2) Clean translucent droplet interior:
                 //    API 33+ samples a blurred backdrop with outward AGSL rim refraction;
-                //    API 26-32 keeps the frosted dock clean beneath an optical brightening veil
-                //    (never paints sharp unblurred list text over dock labels).
+                //    API 26-32 keeps the frosted dock clean beneath an optical brightening veil.
                 clipPath(outlinePath) {
                     if (canSampleLive &&
                         backdropState != null &&
@@ -472,14 +577,11 @@ internal fun PrismLensGlass(
                             saturation = 1.25f,
                             brightness = brightness,
                         )
-                        lensLayer.renderEffect = effect.asComposeRenderEffect()
-                        lensLayer.alpha = (if (ultra) 0.56f else 0.36f) * amount
-                        lensLayer.record(
-                            size = IntSize(
-                                width = lensRect.width.toInt().coerceAtLeast(1),
-                                height = lensRect.height.toInt().coerceAtLeast(1),
-                            ),
-                        ) {
+                        if (lensLayer.renderEffect !== effect.compose) {
+                            lensLayer.renderEffect = effect.compose
+                        }
+                        lensLayer.alpha = 0.56f * amount
+                        lensLayer.record(size = quantizeLayerSize(lensRect.width, lensRect.height, stepPx = 32)) {
                             translate(left = -dx, top = -dy) {
                                 drawLayer(backdropState.layer)
                             }

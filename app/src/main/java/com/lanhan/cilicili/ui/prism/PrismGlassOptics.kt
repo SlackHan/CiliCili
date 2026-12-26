@@ -29,7 +29,126 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.min
+
+/**
+ * Reusable native paint/shader/path scratch holder for glass rim renderers so 120 Hz scrolling
+ * incurs zero per-frame allocations of [Path], [AndroidPaint], [BlurMaskFilter], or shaders.
+ */
+internal class GlassOpticsScratch {
+    val addXfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    val rimPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+    }
+    var lastHeight = -1f
+    var lastTop = Float.NaN
+    var lastBottom = Float.NaN
+    var lastBlurPx = -1f
+    var lastStrokePx = -1f
+    var lastPeakColor = 0
+    var lastMidColor = 0
+    var cachedShader: AndroidLinearGradient? = null
+
+    fun ensureAdditiveSheen(
+        top: Float,
+        bottom: Float,
+        blurPx: Float,
+        strokePx: Float,
+        peakColor: Int,
+        midColor: Int,
+        fractions: FloatArray,
+    ): AndroidPaint {
+        val safeBlur = blurPx.coerceAtLeast(0.5f)
+        if (abs(safeBlur - lastBlurPx) > 0.1f) {
+            rimPaint.maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
+            lastBlurPx = safeBlur
+        }
+        if (abs(strokePx - lastStrokePx) > 0.05f) {
+            rimPaint.strokeWidth = strokePx
+            lastStrokePx = strokePx
+        }
+        if (cachedShader == null ||
+            top != lastTop ||
+            bottom != lastBottom ||
+            peakColor != lastPeakColor ||
+            midColor != lastMidColor
+        ) {
+            cachedShader = AndroidLinearGradient(
+                0f,
+                top,
+                0f,
+                bottom,
+                intArrayOf(
+                    peakColor,
+                    midColor,
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                    midColor,
+                    peakColor,
+                ),
+                fractions,
+                AndroidShader.TileMode.CLAMP,
+            )
+            rimPaint.shader = cachedShader
+            lastTop = top
+            lastBottom = bottom
+            lastPeakColor = peakColor
+            lastMidColor = midColor
+        }
+        rimPaint.xfermode = addXfermode
+        return rimPaint
+    }
+
+    fun ensurePillSheen(
+        height: Float,
+        blurPx: Float,
+        strokePx: Float,
+        peak: Float,
+    ): AndroidPaint {
+        val safeBlur = blurPx.coerceAtLeast(0.5f)
+        val peakArgb = Color.White.copy(alpha = peak).toArgb()
+        val midArgb = Color.White.copy(alpha = peak * 0.54f).toArgb()
+        val lowArgb = Color.White.copy(alpha = peak * 0.18f).toArgb()
+        if (abs(safeBlur - lastBlurPx) > 0.1f) {
+            rimPaint.maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
+            lastBlurPx = safeBlur
+        }
+        if (abs(strokePx - lastStrokePx) > 0.05f) {
+            rimPaint.strokeWidth = strokePx
+            lastStrokePx = strokePx
+        }
+        if (cachedShader == null || height != lastHeight || peakArgb != lastPeakColor) {
+            cachedShader = AndroidLinearGradient(
+                0f,
+                0f,
+                0f,
+                height,
+                intArrayOf(
+                    peakArgb,
+                    midArgb,
+                    lowArgb,
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                    lowArgb,
+                    midArgb,
+                    peakArgb,
+                ),
+                PILL_STOP_FRACTIONS,
+                AndroidShader.TileMode.CLAMP,
+            )
+            rimPaint.shader = cachedShader
+            lastHeight = height
+            lastPeakColor = peakArgb
+        }
+        rimPaint.xfermode = null
+        return rimPaint
+    }
+}
+
+private val PILL_STOP_FRACTIONS = floatArrayOf(0.00f, 0.08f, 0.18f, 0.30f, 0.70f, 0.82f, 0.92f, 1.00f)
+private val BAR_STOP_FRACTIONS = floatArrayOf(0.00f, 0.14f, 0.32f, 0.68f, 0.86f, 1.00f)
+private val OVERLAY_STOP_FRACTIONS = floatArrayOf(0.00f, 0.12f, 0.30f, 0.70f, 0.88f, 1.00f)
 
 internal fun Shape.toGlassPath(
     size: Size,
@@ -56,33 +175,35 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlClashPillRim
     rimStrength: Float = if (isDark) 0.14f else 0.48f,
     hairlineStrength: Float = if (isDark) 0f else 0.28f,
     rimDepth: Dp = 1.4.dp,
+    scratch: GlassOpticsScratch? = null,
 ) {
     val peak = rimStrength.coerceIn(0f, 1f)
     if (peak > 0.005f) {
         // Steeper normal.y^4 falloff confined gently to top/bottom straight spans with soft blur
         // so dark-mode capsules never show sharp wireframe lines along their rounded ends.
-        val softHighlightBrush = Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = peak),
-            0.08f to Color.White.copy(alpha = peak * 0.54f),
-            0.18f to Color.White.copy(alpha = peak * 0.18f),
-            0.30f to Color.Transparent,
-            0.70f to Color.Transparent,
-            0.82f to Color.White.copy(alpha = peak * 0.18f),
-            0.92f to Color.White.copy(alpha = peak * 0.54f),
-            1.00f to Color.White.copy(alpha = peak),
-            startY = 0f,
-            endY = size.height,
-        )
         val blurPx = with(density) { (if (isDark) 1.35.dp else 0.9.dp).toPx() }
         val strokePx = with(density) { (rimDepth * 1.5f).toPx() }
+        val paint = scratch?.ensurePillSheen(size.height, blurPx, strokePx, peak)
+            ?: AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                style = AndroidPaint.Style.STROKE
+                strokeWidth = strokePx
+                val peakArgb = Color.White.copy(alpha = peak).toArgb()
+                val midArgb = Color.White.copy(alpha = peak * 0.54f).toArgb()
+                val lowArgb = Color.White.copy(alpha = peak * 0.18f).toArgb()
+                shader = AndroidLinearGradient(
+                    0f, 0f, 0f, size.height,
+                    intArrayOf(
+                        peakArgb, midArgb, lowArgb,
+                        android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
+                        lowArgb, midArgb, peakArgb,
+                    ),
+                    PILL_STOP_FRACTIONS,
+                    AndroidShader.TileMode.CLAMP,
+                )
+                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+            }
         clipPath(outlinePath) {
             drawIntoCanvas { canvas ->
-                val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                    style = AndroidPaint.Style.STROKE
-                    strokeWidth = strokePx
-                    shader = (softHighlightBrush as androidx.compose.ui.graphics.ShaderBrush).createShader(size)
-                    maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-                }
                 canvas.nativeCanvas.drawPath(outlinePath.asAndroidPath(), paint)
             }
         }
@@ -205,6 +326,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlClashOverlay
     density: Density,
     bounds: Rect,
     cornerRadiusPx: Float = 0f,
+    scratch: GlassOpticsScratch? = null,
 ) {
     val k = intensity.coerceIn(0f, 1.2f)
     if (k <= 0.01f || bounds.width <= 1f || bounds.height <= 1f) return
@@ -239,31 +361,32 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlClashOverlay
     val strokePx = with(density) { 1.8.dp.toPx() }
     val peakColor = Color.White.copy(alpha = shine).toArgb()
     val midColor = Color.White.copy(alpha = shine * 0.55f).toArgb()
-    val sheenShader = AndroidLinearGradient(
-        0f,
-        bounds.top,
-        0f,
-        bounds.bottom,
-        intArrayOf(
-            peakColor,
-            midColor,
-            android.graphics.Color.TRANSPARENT,
-            android.graphics.Color.TRANSPARENT,
-            midColor,
-            peakColor,
-        ),
-        floatArrayOf(0.00f, 0.12f, 0.30f, 0.70f, 0.88f, 1.00f),
-        AndroidShader.TileMode.CLAMP,
-    )
+    val paint = scratch?.ensureAdditiveSheen(
+        top = bounds.top,
+        bottom = bounds.bottom,
+        blurPx = blurPx,
+        strokePx = strokePx,
+        peakColor = peakColor,
+        midColor = midColor,
+        fractions = OVERLAY_STOP_FRACTIONS,
+    ) ?: AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = strokePx
+        shader = AndroidLinearGradient(
+            0f, bounds.top, 0f, bounds.bottom,
+            intArrayOf(
+                peakColor, midColor,
+                android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
+                midColor, peakColor,
+            ),
+            OVERLAY_STOP_FRACTIONS,
+            AndroidShader.TileMode.CLAMP,
+        )
+        maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    }
     clipPath(outlinePath) {
         drawIntoCanvas { canvas ->
-            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                style = AndroidPaint.Style.STROKE
-                strokeWidth = strokePx
-                shader = sheenShader
-                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
-            }
             canvas.nativeCanvas.drawPath(outlinePath.asAndroidPath(), paint)
         }
     }
@@ -288,46 +411,47 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlClashBarRim(
     isTinted: Boolean,
     intensity: Float,
     density: Density,
-    ultra: Boolean,
+    scratch: GlassOpticsScratch? = null,
 ) {
     val k = intensity.coerceIn(0f, 1.3f)
     if (k <= 0.01f) return
     val shineAlpha = when {
         isTinted && isDark -> 0.22f
         isTinted -> 0.28f
-        isDark -> if (ultra) 0.30f else 0.20f
-        else -> if (ultra) 0.44f else 0.30f
+        isDark -> 0.30f
+        else -> 0.44f
     } * k
 
     val blurPx = with(density) { (if (isDark) 1.35.dp else 1.1.dp).toPx() }
-    val strokePx = with(density) { (if (ultra) 1.8.dp else 1.4.dp).toPx() }
+    val strokePx = with(density) { 1.8.dp.toPx() }
     val peakColor = Color.White.copy(alpha = shineAlpha.coerceIn(0f, 1f)).toArgb()
     val midColor = Color.White.copy(alpha = (shineAlpha * 0.38f).coerceIn(0f, 1f)).toArgb()
-    val sheenShader = AndroidLinearGradient(
-        0f,
-        0f,
-        0f,
-        size.height,
-        intArrayOf(
-            peakColor,
-            midColor,
-            android.graphics.Color.TRANSPARENT,
-            android.graphics.Color.TRANSPARENT,
-            midColor,
-            peakColor,
-        ),
-        floatArrayOf(0.00f, 0.14f, 0.32f, 0.68f, 0.86f, 1.00f),
-        AndroidShader.TileMode.CLAMP,
-    )
+    val paint = scratch?.ensureAdditiveSheen(
+        top = 0f,
+        bottom = size.height,
+        blurPx = blurPx,
+        strokePx = strokePx,
+        peakColor = peakColor,
+        midColor = midColor,
+        fractions = BAR_STOP_FRACTIONS,
+    ) ?: AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = strokePx
+        shader = AndroidLinearGradient(
+            0f, 0f, 0f, size.height,
+            intArrayOf(
+                peakColor, midColor,
+                android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
+                midColor, peakColor,
+            ),
+            BAR_STOP_FRACTIONS,
+            AndroidShader.TileMode.CLAMP,
+        )
+        maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    }
     clipPath(outlinePath) {
         drawIntoCanvas { canvas ->
-            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                style = AndroidPaint.Style.STROKE
-                strokeWidth = strokePx
-                shader = sheenShader
-                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
-            }
             canvas.nativeCanvas.drawPath(outlinePath.asAndroidPath(), paint)
         }
     }
@@ -347,42 +471,84 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlClashBarRim(
 }
 
 /**
- * Draws a FlClash `LensGlass` droplet thumb: solid [fillColor] fades cleanly into clear glass
- * with shadow cast strictly OUTSIDE the perimeter (`EvenOdd` clip), top/bottom specular sheen,
- * and a crisp hairline contour. Extra chromatic bevel luminance activates in `ULTRA` mode.
+ * Reusable scratch buffers for [drawThumbLensDroplet] so scrolling lists containing many
+ * [PrismSwitch] rows incur zero per-frame allocations of [Path], [AndroidPaint], or [BlurMaskFilter].
+ */
+internal class ThumbLensScratch {
+    val outline = Path()
+    val outsidePath = Path().apply { fillType = PathFillType.EvenOdd }
+    val shadowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+    var lastRect = Rect.Zero
+    var lastPad = -1f
+    var lastBlurPx = -1f
+
+    fun prepare(rect: Rect, pad: Float, blurPx: Float, shadowArgb: Int) {
+        if (rect != lastRect || abs(pad - lastPad) > 0.5f) {
+            val corner = CornerRadius(rect.height * 0.5f)
+            outline.reset()
+            outline.addRoundRect(RoundRect(rect, corner))
+            outsidePath.reset()
+            outsidePath.addRect(Rect(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad))
+            outsidePath.addPath(outline)
+            lastRect = rect
+            lastPad = pad
+        }
+        val safeBlur = blurPx.coerceAtLeast(1f)
+        if (abs(safeBlur - lastBlurPx) > 0.25f) {
+            shadowPaint.maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
+            lastBlurPx = safeBlur
+        }
+        shadowPaint.color = shadowArgb
+    }
+}
+
+/**
+ * Draws a FlClash `LensGlass` droplet thumb with crisp ultra chromatic bevel: solid [fillColor]
+ * fades cleanly into clear glass with shadow cast strictly OUTSIDE the perimeter (`EvenOdd` clip).
  */
 internal fun DrawScope.drawThumbLensDroplet(
     rect: Rect,
     fillColor: Color,
     lift: Float,
     glassEnabled: Boolean,
-    ultra: Boolean,
     isDark: Boolean,
     density: Density,
+    scratch: ThumbLensScratch? = null,
 ) {
     val amount = lift.coerceIn(0f, 1f)
     val corner = CornerRadius(rect.height * 0.5f)
-    val outline = Path().apply { addRoundRect(RoundRect(rect, corner)) }
     val shadowBlurPx = with(density) { (if (glassEnabled && amount > 0.05f) 4.dp else 2.dp).toPx() }
     val shadowOffsetYPx = with(density) { (if (glassEnabled && amount > 0.05f) 3.5.dp else 1.5.dp).toPx() }
     val pad = shadowBlurPx * 3f + shadowOffsetYPx
 
-    val outsidePath = Path().apply {
-        fillType = PathFillType.EvenOdd
-        addRect(Rect(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad))
-        addPath(outline)
-    }
     val shadowAlpha = if (glassEnabled) {
         (0.14f + 0.14f * amount) * (if (isDark) 1.4f else 1f)
     } else {
         0.14f + 0.08f * amount
     }
+    val shadowArgb = Color.Black.copy(alpha = shadowAlpha.coerceIn(0f, 0.48f)).toArgb()
+    val outline: Path
+    val outsidePath: Path
+    val paint: AndroidPaint
+    if (scratch != null) {
+        scratch.prepare(rect, pad, shadowBlurPx, shadowArgb)
+        outline = scratch.outline
+        outsidePath = scratch.outsidePath
+        paint = scratch.shadowPaint
+    } else {
+        outline = Path().apply { addRoundRect(RoundRect(rect, corner)) }
+        outsidePath = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(Rect(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad))
+            addPath(outline)
+        }
+        paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = shadowArgb
+            maskFilter = BlurMaskFilter(shadowBlurPx.coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
+        }
+    }
     clipPath(outsidePath) {
         drawIntoCanvas { canvas ->
-            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                color = Color.Black.copy(alpha = shadowAlpha.coerceIn(0f, 0.48f)).toArgb()
-                maskFilter = BlurMaskFilter(shadowBlurPx.coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
-            }
             canvas.nativeCanvas.save()
             canvas.nativeCanvas.translate(0f, shadowOffsetYPx)
             canvas.nativeCanvas.drawPath(outline.asAndroidPath(), paint)
@@ -403,36 +569,24 @@ internal fun DrawScope.drawThumbLensDroplet(
     if (glassEnabled && amount > 0.01f) {
         clipPath(outline) {
             val veil = if (isDark) {
-                Color.White.copy(alpha = (if (ultra) 0.16f else 0.11f) * amount)
+                Color.White.copy(alpha = 0.16f * amount)
             } else {
-                Color.White.copy(alpha = (if (ultra) 0.34f else 0.24f) * amount)
+                Color.White.copy(alpha = 0.34f * amount)
             }
             drawRect(color = veil, topLeft = rect.topLeft, size = rect.size)
 
-            val rimBrush = if (ultra) {
-                Brush.verticalGradient(
-                    0.00f to Color(0xFFDCEBFF).copy(alpha = 0.55f * amount),
-                    0.18f to Color.Transparent,
-                    0.82f to Color.Transparent,
-                    1.00f to Color(0xFFFFE6D9).copy(alpha = 0.42f * amount),
-                    startY = rect.top,
-                    endY = rect.bottom,
-                )
-            } else {
-                val peak = (if (isDark) 0.30f else 0.52f) * amount
-                Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = peak),
-                    0.22f to Color.Transparent,
-                    0.78f to Color.Transparent,
-                    1.00f to Color.White.copy(alpha = peak * 0.85f),
-                    startY = rect.top,
-                    endY = rect.bottom,
-                )
-            }
+            val rimBrush = Brush.verticalGradient(
+                0.00f to Color(0xFFDCEBFF).copy(alpha = 0.55f * amount),
+                0.18f to Color.Transparent,
+                0.82f to Color.Transparent,
+                1.00f to Color(0xFFFFE6D9).copy(alpha = 0.42f * amount),
+                startY = rect.top,
+                endY = rect.bottom,
+            )
             drawPath(
                 path = outline,
                 brush = rimBrush,
-                style = Stroke(width = with(density) { (if (ultra) 2.2.dp else 1.6.dp).toPx() }),
+                style = Stroke(width = with(density) { 2.2.dp.toPx() }),
                 blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver,
             )
         }

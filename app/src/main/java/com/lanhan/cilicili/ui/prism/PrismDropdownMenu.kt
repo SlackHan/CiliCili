@@ -2,7 +2,6 @@ package com.lanhan.cilicili.ui.prism
 
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -51,6 +50,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -73,6 +73,28 @@ import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+private class MenuBlurCache {
+    private var lastBucket = -1
+    private var cached: ComposeRenderEffect? = null
+
+    fun obtain(blurPx: Float): ComposeRenderEffect? {
+        if (!supportsRenderEffectBlur() || blurPx < 0.5f) return null
+        // Quantize to 0.5px buckets so animated blur transitions reuse Skia scratch targets.
+        val bucket = (blurPx * 2f).roundToInt()
+        val existing = cached
+        if (existing != null && bucket == lastBucket) return existing
+        val safeBlur = (bucket * 0.5f).coerceAtLeast(0.5f)
+        val built = AndroidRenderEffect.createBlurEffect(
+            safeBlur,
+            safeBlur,
+            Shader.TileMode.DECAL,
+        ).asComposeRenderEffect()
+        lastBucket = bucket
+        cached = built
+        return built
+    }
+}
+
 /**
  * Same-window floating Prism dropdown menu ported faithfully from FlClash `prism_ui/lib/popup.dart`:
  * - Places `overAnchor` (`anchor.top - 8.dp`) so the menu grows directly out of and replaces its control.
@@ -94,6 +116,8 @@ fun PrismDropdownMenu(
 ) {
     val host = LocalPrismOverlayHost.current
     val overlayId = remember { Any() }
+    val glyphBlurCache = remember { MenuBlurCache() }
+    val contentBlurCache = remember { MenuBlurCache() }
     val density = LocalDensity.current
     val currentOnDismiss by rememberUpdatedState(onDismissRequest)
     val currentContent by rememberUpdatedState(content)
@@ -415,15 +439,7 @@ fun PrismDropdownMenu(
                                     scaleY = dropRect.height / aH
                                     alpha = geom.glyphAlpha
                                     transformOrigin = TransformOrigin.Center
-                                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && gBlurPx >= 0.5f) {
-                                        AndroidRenderEffect.createBlurEffect(
-                                            gBlurPx,
-                                            gBlurPx,
-                                            Shader.TileMode.DECAL,
-                                        ).asComposeRenderEffect()
-                                    } else {
-                                        null
-                                    }
+                                    renderEffect = glyphBlurCache.obtain(gBlurPx)
                                 }
                                 .drawBehind {
                                     drawLayer(snapLayer)
@@ -446,15 +462,7 @@ fun PrismDropdownMenu(
                                 }
                                 .size(iconDp)
                                 .graphicsLayer {
-                                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && gBlurPx >= 0.5f) {
-                                        AndroidRenderEffect.createBlurEffect(
-                                            gBlurPx,
-                                            gBlurPx,
-                                            Shader.TileMode.DECAL,
-                                        ).asComposeRenderEffect()
-                                    } else {
-                                        null
-                                    }
+                                    renderEffect = glyphBlurCache.obtain(gBlurPx)
                                 },
                         )
                     }
@@ -491,15 +499,7 @@ fun PrismDropdownMenu(
                                 scaleY = geom.contentScale
                                 alpha = if (measuredCardSize == IntSize.Zero) 0f else geom.contentAlpha
                                 transformOrigin = TransformOrigin.Center
-                                renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cBlurPx >= 0.5f) {
-                                    AndroidRenderEffect.createBlurEffect(
-                                        cBlurPx,
-                                        cBlurPx,
-                                        Shader.TileMode.DECAL,
-                                    ).asComposeRenderEffect()
-                                } else {
-                                    null
-                                }
+                                renderEffect = contentBlurCache.obtain(cBlurPx)
                             }
                             .padding(vertical = 6.dp, horizontal = 6.dp)
                             .then(

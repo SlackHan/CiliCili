@@ -7,14 +7,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
@@ -24,7 +25,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -32,6 +32,7 @@ import kotlin.math.floor
 private class GooCanvasScratch {
     val outsidePath = Path().apply { fillType = PathFillType.EvenOdd }
     val shadowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+    val rimScratch = GlassOpticsScratch()
     private var lastShadowBlurPx = -1f
 
     fun updateShadowBlur(blurPx: Float) {
@@ -68,9 +69,7 @@ internal fun PrismGooGlassCanvas(
     val clampedAlpha = alpha.coerceIn(0f, 1f)
     if (clampedAlpha <= 0.005f || glassBounds.width <= 1f || glassBounds.height <= 1f) return
     val scheme = PrismTheme.colors
-    val glassMode = LocalLiquidGlassMode.current
-    val glassEnabled = LocalLiquidGlassEnabled.current && glassMode != LiquidGlassMode.NONE
-    val ultra = glassMode == LiquidGlassMode.ULTRA
+    val glassEnabled = LocalLiquidGlassEnabled.current
     val density = LocalDensity.current
     val canSampleLive = canSampleLiveBackdrop(
         glassEnabled = glassEnabled,
@@ -85,10 +84,10 @@ internal fun PrismGooGlassCanvas(
     }
 
     val mix = glassMix.coerceIn(0f, 1f)
-    val blurPx = with(density) { (if (ultra) 11.dp else 13.5.dp).toPx() }
+    val blurPx = with(density) { 11.dp.toPx() }
     val refractionHPx = with(density) { 12.dp.toPx() }
-    val refractionAPx = with(density) { (if (ultra) 9.dp else 7.dp).toPx() }
-    val dispersionPx = with(density) { (if (ultra) 1.4.dp else 0.dp).toPx() }
+    val refractionAPx = with(density) { 9.dp.toPx() }
+    val dispersionPx = with(density) { 1.4.dp.toPx() }
 
     // Exact FlClash `menuShadows`: blurRadius 29 (~sigma 14.5dp), offset (0, 8dp), alpha 0.118 * 1.5 dark.
     val shadowBlurPx = with(density) { 14.5.dp.toPx() }
@@ -170,29 +169,43 @@ internal fun PrismGooGlassCanvas(
 
                     val dx = capL - backdropState.sourceRootOffset.x
                     val dy = capT - backdropState.sourceRootOffset.y
+                    val gooDivisor = 2
+                    val gooInvD = 1f / gooDivisor.toFloat()
                     val gooEffect = effectCache.obtainGoo(
                         bounds = captureRect,
                         platter = platterRect,
                         platterRadiusPx = cornerRadiusPx,
                         droplet = dropletRect,
                         blendPx = blendPx,
-                        blurPx = blurPx,
+                        blurPx = adjustedDownscaledBlurPx(blurPx, gooDivisor),
                         refractionHeightPx = refractionHPx,
                         refractionAmountPx = refractionAPx,
                         dispersionPx = dispersionPx,
                         saturation = saturation,
                         brightness = brightness,
                         contrast = contrast,
+                        scale = gooInvD,
                     )
-                    localLayer.renderEffect = gooEffect.asComposeRenderEffect()
+                    if (localLayer.renderEffect !== gooEffect.compose) {
+                        localLayer.renderEffect = gooEffect.compose
+                    }
                     localLayer.alpha = clampedAlpha
-                    localLayer.record(size = IntSize(width = capW, height = capH)) {
-                        translate(left = -dx, top = -dy) {
-                            drawLayer(backdropState.layer)
+                    val gooLayerSize = quantizeLayerSize(
+                        capW * gooInvD,
+                        capH * gooInvD,
+                        stepPx = 16,
+                    )
+                    localLayer.record(size = gooLayerSize) {
+                        scale(scaleX = gooInvD, scaleY = gooInvD, pivot = Offset.Zero) {
+                            translate(left = -dx, top = -dy) {
+                                drawLayer(backdropState.layer)
+                            }
                         }
                     }
                     translate(left = capL, top = capT) {
-                        drawLayer(localLayer)
+                        scale(scaleX = gooDivisor.toFloat(), scaleY = gooDivisor.toFloat(), pivot = Offset.Zero) {
+                            drawLayer(localLayer)
+                        }
                     }
                 }
                 drawRect(
@@ -213,6 +226,7 @@ internal fun PrismGooGlassCanvas(
                     density = density,
                     bounds = platterRect,
                     cornerRadiusPx = cornerRadiusPx,
+                    scratch = scratch.rimScratch,
                 )
             }
         },

@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -27,8 +29,10 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.sqrt
 
 /**
  * Holds a live captured [GraphicsLayer] of the sibling content layer beneath floating glass surfaces.
@@ -51,7 +55,6 @@ fun rememberLiquidGlassBackdropState(): LiquidGlassBackdropState {
 val LocalLiquidGlassBackdrop = staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
 val LocalBarGlassBackdrop = staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
-val LocalLiquidGlassMode = staticCompositionLocalOf { LiquidGlassMode.ULTRA }
 
 fun Modifier.liquidGlassBackdropSource(
     state: LiquidGlassBackdropState,
@@ -84,9 +87,8 @@ enum class LiquidGlassKind {
 }
 
 /**
- * Resolved optical parameters for a [LiquidGlassKind] at the user's selected [LiquidGlassMode].
- * Mirrors FlClash `LiquidGlassStyle._standard`: `STANDARD` collapses dual-stage `haze` into one
- * uniform blur and zeros chromatic `dispersion`; `ULTRA` keeps both plus sharper lens optics.
+ * Resolved optical parameters for a [LiquidGlassKind] using full ultra-tier dual-stage haze
+ * and chromatic dispersion unconditionally when Liquid Glass is enabled.
  */
 internal data class ResolvedGlassOptics(
     val blurDp: Dp,
@@ -102,29 +104,25 @@ internal data class ResolvedGlassOptics(
 
 internal fun resolveGlassOptics(
     kind: LiquidGlassKind,
-    mode: LiquidGlassMode,
     isDark: Boolean,
 ): ResolvedGlassOptics {
-    val ultra = mode == LiquidGlassMode.ULTRA
     val isDock = kind == LiquidGlassKind.Dock
     val isOverlay = kind == LiquidGlassKind.Menu || kind == LiquidGlassKind.Dialog
     val isTinted = kind == LiquidGlassKind.TintedPill
 
     val rawBlur = when (kind) {
-        LiquidGlassKind.Dock -> if (ultra) 1.0.dp else 15.6.dp
+        LiquidGlassKind.Dock -> 1.0.dp
         LiquidGlassKind.Dialog -> 16.dp
         LiquidGlassKind.Menu -> 16.dp
-        LiquidGlassKind.BarButton, LiquidGlassKind.Pill -> if (ultra) 2.2.dp else 11.dp
-        LiquidGlassKind.TintedPill -> if (ultra) 2.5.dp else 10.dp
+        LiquidGlassKind.BarButton, LiquidGlassKind.Pill -> 2.2.dp
+        LiquidGlassKind.TintedPill -> 2.5.dp
     }
     val hazeBlur = when {
-        !ultra -> 0.dp
         isDock -> 15.6.dp
         kind == LiquidGlassKind.BarButton || kind == LiquidGlassKind.Pill || isTinted -> 11.dp
         else -> 0.dp
     }
     val hazeShare = when {
-        !ultra -> 0f
         isDock -> if (isDark) 0.80f else 0.74f
         kind == LiquidGlassKind.BarButton || kind == LiquidGlassKind.Pill -> if (isDark) 0.62f else 0.54f
         isTinted -> 0.48f
@@ -149,8 +147,8 @@ internal fun resolveGlassOptics(
         isTinted -> 0f
         isOverlay && isDark -> -0.34f
         isOverlay -> 0.08f
-        isDark -> if (ultra) -0.22f else -0.14f
-        else -> if (ultra) 0.14f else 0.06f
+        isDark -> -0.22f
+        else -> 0.14f
     }
     val refractionH = when (kind) {
         LiquidGlassKind.Dock -> 14.dp
@@ -166,16 +164,12 @@ internal fun resolveGlassOptics(
         LiquidGlassKind.BarButton -> 14.dp
         LiquidGlassKind.Pill, LiquidGlassKind.TintedPill -> 11.dp
     }
-    val dispersion = if (!ultra) {
-        0.dp
-    } else {
-        when (kind) {
-            LiquidGlassKind.Dock -> 1.3.dp
-            LiquidGlassKind.BarButton, LiquidGlassKind.Pill -> 1.1.dp
-            LiquidGlassKind.TintedPill -> 0.7.dp
-            LiquidGlassKind.Menu -> 1.5.dp
-            LiquidGlassKind.Dialog -> 1.8.dp
-        }
+    val dispersion = when (kind) {
+        LiquidGlassKind.Dock -> 1.3.dp
+        LiquidGlassKind.BarButton, LiquidGlassKind.Pill -> 1.1.dp
+        LiquidGlassKind.TintedPill -> 0.7.dp
+        LiquidGlassKind.Menu -> 1.5.dp
+        LiquidGlassKind.Dialog -> 1.8.dp
     }
     return ResolvedGlassOptics(
         blurDp = rawBlur,
@@ -189,6 +183,40 @@ internal fun resolveGlassOptics(
         dispersionDp = dispersion,
     )
 }
+
+/**
+ * Downscale factor for heavily blurred glass captures (adapted from FlClash `_captureFrost`).
+ * Cuts Gaussian fill-rate by `divisor^2` (9x-16x) while keeping smooth linear haze.
+ */
+internal fun computeCaptureDivisor(blurPx: Float, maxDivisor: Int = 4): Int {
+    if (blurPx < 10f) return 1
+    return (blurPx / 6f).toInt().coerceIn(2, maxDivisor)
+}
+
+/**
+ * Compensates for bilinear upscaling softness (~0.5 texels) when blurring a downscaled capture.
+ */
+internal fun adjustedDownscaledBlurPx(blurPx: Float, divisor: Int): Float {
+    if (divisor <= 1) return blurPx
+    val scaled = blurPx / divisor.toFloat()
+    val softness = 0.5f
+    return if (scaled > softness) sqrt(scaled * scaled - softness * softness) else 0f
+}
+
+/**
+ * Snaps capture dimensions up to multiples of [stepPx] (FlClash `_atlasStep = 32`) so spring
+ * animations reuse pooled Skia scratch `RenderTarget`s instead of allocating a new FBO per frame.
+ */
+internal fun quantizeLayerSize(widthPx: Float, heightPx: Float, stepPx: Int = 32): IntSize {
+    val safeStep = stepPx.coerceAtLeast(1)
+    val w = max(1, ceil(widthPx.coerceAtLeast(1f) / safeStep).toInt() * safeStep)
+    val h = max(1, ceil(heightPx.coerceAtLeast(1f) / safeStep).toInt() * safeStep)
+    return IntSize(w, h)
+}
+
+internal class CachedRenderEffect(
+    val compose: ComposeRenderEffect,
+)
 
 /**
  * Reports the live liquid glass capability supported on the current Android API level.
@@ -276,11 +304,16 @@ internal class BackdropEffectCache {
     private var lastEffectSat = -1f
     private var lastEffectBright = -1f
     private var lastEffectContrast = -99f
-    private var cachedMain: AndroidRenderEffect? = null
+    private var cachedMain: CachedRenderEffect? = null
 
     private var lastHazeBlur = -1f
     private var lastHazeSat = -1f
-    private var cachedHaze: AndroidRenderEffect? = null
+    private var cachedHaze: CachedRenderEffect? = null
+
+    private var lastGooBright = -1f
+    private var lastGooSat = -1f
+    private var lastGooBlur = -1f
+    private var cachedGooFallback: CachedRenderEffect? = null
 
     private fun obtainColorFilter(saturation: Float, brightness: Float): ColorMatrixColorFilter {
         val existing = cachedColorFilter
@@ -317,7 +350,7 @@ internal class BackdropEffectCache {
         saturation: Float = 1.48f,
         brightness: Float = 1f,
         contrast: Float = 0f,
-    ): AndroidRenderEffect {
+    ): CachedRenderEffect {
         val existing = cachedMain
         if (existing != null &&
             abs(size.width - lastW) < 0.5f &&
@@ -368,6 +401,7 @@ internal class BackdropEffectCache {
             baseEffect
         }
 
+        val wrapped = CachedRenderEffect(result.asComposeRenderEffect())
         lastW = size.width
         lastH = size.height
         lastCorner = cornerRadiusPx
@@ -378,13 +412,14 @@ internal class BackdropEffectCache {
         lastEffectSat = saturation
         lastEffectBright = brightness
         lastEffectContrast = contrast
-        cachedMain = result
-        return result
+        cachedMain = wrapped
+        return wrapped
     }
 
     /**
      * Builds a dual-pill `smoothMin` metaball refraction effect chained over the cached
      * blur+saturation layer so animating menus avoid re-creating blur/color-filter chains.
+     * Supports downscaled recording via [scale] (`1f / divisor`).
      */
     fun obtainGoo(
         bounds: Rect,
@@ -399,63 +434,85 @@ internal class BackdropEffectCache {
         saturation: Float,
         brightness: Float,
         contrast: Float,
-    ): AndroidRenderEffect {
-        val baseEffect = obtainHaze(blurPx = blurPx, saturation = saturation)
+        scale: Float = 1f,
+    ): CachedRenderEffect {
+        val baseHaze = obtainHazeAndroid(blurPx = blurPx, saturation = saturation)
         val shader = gooRuntimeShader
+        val scaledW = bounds.width * scale
+        val scaledH = bounds.height * scale
         val needsShader = supportsAgslRefraction() &&
             shader != null &&
-            bounds.width > 4f &&
-            bounds.height > 4f
+            scaledW > 4f &&
+            scaledH > 4f
         if (!needsShader) {
             return if (abs(brightness - 1f) > 0.01f) {
-                val filter = obtainColorFilter(saturation, brightness)
-                val blur = AndroidRenderEffect.createBlurEffect(
-                    blurPx.coerceAtLeast(1f),
-                    blurPx.coerceAtLeast(1f),
-                    Shader.TileMode.CLAMP,
-                )
-                AndroidRenderEffect.createColorFilterEffect(filter, blur)
+                val existing = cachedGooFallback
+                if (existing != null &&
+                    abs(brightness - lastGooBright) < 0.01f &&
+                    abs(saturation - lastGooSat) < 0.01f &&
+                    abs(blurPx - lastGooBlur) < 0.5f
+                ) {
+                    existing
+                } else {
+                    val filter = obtainColorFilter(saturation, brightness)
+                    val blur = AndroidRenderEffect.createBlurEffect(
+                        blurPx.coerceAtLeast(1f),
+                        blurPx.coerceAtLeast(1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    val wrapped = CachedRenderEffect(
+                        AndroidRenderEffect.createColorFilterEffect(filter, blur).asComposeRenderEffect(),
+                    )
+                    lastGooBright = brightness
+                    lastGooSat = saturation
+                    lastGooBlur = blurPx
+                    cachedGooFallback = wrapped
+                    wrapped
+                }
             } else {
-                baseEffect
+                obtainHaze(blurPx = blurPx, saturation = saturation)
             }
         }
-        return runCatching {
+        val androidEffect = runCatching {
             val agsl = shader as RuntimeShader
-            agsl.setFloatUniform("uSize", bounds.width, bounds.height)
+            agsl.setFloatUniform("uSize", scaledW, scaledH)
             agsl.setFloatUniform(
                 "uPlatter",
-                platter.center.x - bounds.left,
-                platter.center.y - bounds.top,
-                platter.width * 0.5f,
-                platter.height * 0.5f,
+                (platter.center.x - bounds.left) * scale,
+                (platter.center.y - bounds.top) * scale,
+                platter.width * 0.5f * scale,
+                platter.height * 0.5f * scale,
             )
-            agsl.setFloatUniform("uPlatterRadius", platterRadiusPx)
+            agsl.setFloatUniform("uPlatterRadius", platterRadiusPx * scale)
             if (droplet != null && !droplet.isEmpty) {
                 agsl.setFloatUniform(
                     "uDroplet",
-                    droplet.center.x - bounds.left,
-                    droplet.center.y - bounds.top,
-                    droplet.width * 0.5f,
-                    droplet.height * 0.5f,
+                    (droplet.center.x - bounds.left) * scale,
+                    (droplet.center.y - bounds.top) * scale,
+                    droplet.width * 0.5f * scale,
+                    droplet.height * 0.5f * scale,
                 )
-                agsl.setFloatUniform("uDropletRadius", droplet.minDimension * 0.5f)
+                agsl.setFloatUniform("uDropletRadius", droplet.minDimension * 0.5f * scale)
             } else {
                 agsl.setFloatUniform("uDroplet", 0f, 0f, 0f, 0f)
                 agsl.setFloatUniform("uDropletRadius", 0f)
             }
-            agsl.setFloatUniform("uBlend", blendPx.coerceAtLeast(0f))
-            agsl.setFloatUniform("uRefractionHeight", refractionHeightPx)
-            agsl.setFloatUniform("uRefractionAmount", refractionAmountPx)
-            agsl.setFloatUniform("uDispersion", dispersionPx)
+            agsl.setFloatUniform("uBlend", blendPx.coerceAtLeast(0f) * scale)
+            agsl.setFloatUniform("uRefractionHeight", refractionHeightPx * scale)
+            agsl.setFloatUniform("uRefractionAmount", refractionAmountPx * scale)
+            agsl.setFloatUniform("uDispersion", dispersionPx * scale)
             agsl.setFloatUniform("uBrightness", brightness)
             agsl.setFloatUniform("uContrast", contrast)
             val lens = AndroidRenderEffect.createRuntimeShaderEffect(agsl, "content")
-            AndroidRenderEffect.createChainEffect(lens, baseEffect)
-        }.getOrDefault(baseEffect)
+            AndroidRenderEffect.createChainEffect(lens, baseHaze)
+        }.getOrDefault(baseHaze)
+        return CachedRenderEffect(androidEffect.asComposeRenderEffect())
     }
 
-    fun obtainHaze(blurPx: Float, saturation: Float): AndroidRenderEffect {
-        val existing = cachedHaze
+    private var cachedHazeAndroid: AndroidRenderEffect? = null
+
+    private fun obtainHazeAndroid(blurPx: Float, saturation: Float): AndroidRenderEffect {
+        val existing = cachedHazeAndroid
         if (existing != null && abs(blurPx - lastHazeBlur) < 0.5f && abs(saturation - lastHazeSat) < 0.01f) {
             return existing
         }
@@ -470,7 +527,13 @@ internal class BackdropEffectCache {
         )
         lastHazeBlur = blurPx
         lastHazeSat = saturation
-        cachedHaze = vibrant
+        cachedHazeAndroid = vibrant
+        cachedHaze = CachedRenderEffect(vibrant.asComposeRenderEffect())
         return vibrant
+    }
+
+    fun obtainHaze(blurPx: Float, saturation: Float): CachedRenderEffect {
+        obtainHazeAndroid(blurPx, saturation)
+        return cachedHaze!!
     }
 }

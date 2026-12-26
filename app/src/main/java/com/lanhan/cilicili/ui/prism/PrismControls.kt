@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,9 +78,7 @@ fun PrismSwitch(
     enabled: Boolean = true,
 ) {
     val scheme = PrismTheme.colors
-    val glassMode = LocalLiquidGlassMode.current
-    val glassEnabled = LocalLiquidGlassEnabled.current && glassMode != LiquidGlassMode.NONE
-    val ultra = glassMode == LiquidGlassMode.ULTRA
+    val glassEnabled = LocalLiquidGlassEnabled.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -91,6 +88,7 @@ fun PrismSwitch(
 
     val toggleAnim = remember { Animatable(if (checked) 1f else 0f) }
     val pressAnim = remember { Animatable(0f) }
+    val thumbScratch = remember { ThumbLensScratch() }
     var isDragging by remember { mutableStateOf(false) }
     var tapLiftJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -240,9 +238,9 @@ fun PrismSwitch(
                         fillColor = knobColor,
                         lift = lift,
                         glassEnabled = glassEnabled,
-                        ultra = ultra,
                         isDark = scheme.isDark,
                         density = density,
+                        scratch = thumbScratch,
                     )
                 },
         )
@@ -301,9 +299,7 @@ fun <T> PrismSegmentedControl(
 ) {
     if (options.isEmpty()) return
     val scheme = PrismTheme.colors
-    val glassMode = LocalLiquidGlassMode.current
-    val glassEnabled = LocalLiquidGlassEnabled.current && glassMode != LiquidGlassMode.NONE
-    val ultra = glassMode == LiquidGlassMode.ULTRA
+    val glassEnabled = LocalLiquidGlassEnabled.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val layoutDirection = LocalLayoutDirection.current
@@ -316,6 +312,9 @@ fun <T> PrismSegmentedControl(
     }
     val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val physics = remember { SegmentedPhysicsState(selectedIndex.toFloat()) }
+    val thumbScratch = remember { ThumbLensScratch() }
+    val outsideClip = remember { Path().apply { fillType = PathFillType.EvenOdd } }
+    val insideClip = remember { Path() }
     var slotWidthPx by remember { mutableStateOf(80f) }
 
     LaunchedEffect(physics.wakeSignal) {
@@ -460,12 +459,10 @@ fun <T> PrismSegmentedControl(
                     val tick = physics.frameTick
                     val rect = currentLensRect()
                     val localRect = rect.translate(-insetPx, -insetPx)
-                    val outside = Path().apply {
-                        fillType = PathFillType.EvenOdd
-                        addRect(Rect(-insetPx * 4f, -insetPx * 4f, size.width + insetPx * 4f, size.height + insetPx * 4f))
-                        addRoundRect(RoundRect(localRect, CornerRadius(localRect.height * 0.5f)))
-                    }
-                    clipPath(outside) { this@drawWithContent.drawContent() }
+                    outsideClip.reset()
+                    outsideClip.addRect(Rect(-insetPx * 4f, -insetPx * 4f, size.width + insetPx * 4f, size.height + insetPx * 4f))
+                    outsideClip.addRoundRect(RoundRect(localRect, CornerRadius(localRect.height * 0.5f)))
+                    clipPath(outsideClip) { this@drawWithContent.drawContent() }
                 },
         ) {
             options.forEach { (value, label) ->
@@ -508,9 +505,9 @@ fun <T> PrismSegmentedControl(
                         fillColor = thumbColor,
                         lift = physics.lift.value,
                         glassEnabled = glassEnabled,
-                        ultra = ultra,
                         isDark = scheme.isDark,
                         density = density,
+                        scratch = thumbScratch,
                     )
                 },
         )
@@ -525,10 +522,9 @@ fun <T> PrismSegmentedControl(
                     val tick = physics.frameTick
                     val rect = currentLensRect()
                     val localRect = rect.translate(-insetPx, -insetPx)
-                    val inside = Path().apply {
-                        addRoundRect(RoundRect(localRect, CornerRadius(localRect.height * 0.5f)))
-                    }
-                    clipPath(inside) { this@drawWithContent.drawContent() }
+                    insideClip.reset()
+                    insideClip.addRoundRect(RoundRect(localRect, CornerRadius(localRect.height * 0.5f)))
+                    clipPath(insideClip) { this@drawWithContent.drawContent() }
                 },
         ) {
             options.forEach { (_, label) ->

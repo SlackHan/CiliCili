@@ -496,6 +496,9 @@ fun PrismNavigationDock(
                     )
                 }
 
+                val outsideClipPath = remember { Path().apply { fillType = PathFillType.EvenOdd } }
+                val insideClipPath = remember { Path() }
+
                 // 2c) Destinations OUTSIDE the lens (`onSurfaceVariant`), cut out with EvenOdd lens hole.
                 DockDestinationsRow(
                     items = items,
@@ -507,12 +510,10 @@ fun PrismNavigationDock(
                         .fillMaxSize()
                         .drawWithContent {
                             val pad = with(density) { 24.dp.toPx() }
-                            val outsidePath = Path().apply {
-                                fillType = PathFillType.EvenOdd
-                                addRect(Rect(-pad, -pad, size.width + pad, size.height + pad))
-                                addRoundRect(RoundRect(lensRect, lensCorner))
-                            }
-                            clipPath(outsidePath) {
+                            outsideClipPath.reset()
+                            outsideClipPath.addRect(Rect(-pad, -pad, size.width + pad, size.height + pad))
+                            outsideClipPath.addRoundRect(RoundRect(lensRect, lensCorner))
+                            clipPath(outsideClipPath) {
                                 this@drawWithContent.drawContent()
                             }
                         },
@@ -529,10 +530,9 @@ fun PrismNavigationDock(
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithContent {
-                            val insidePath = Path().apply {
-                                addRoundRect(RoundRect(lensRect, lensCorner))
-                            }
-                            clipPath(insidePath) {
+                            insideClipPath.reset()
+                            insideClipPath.addRoundRect(RoundRect(lensRect, lensCorner))
+                            clipPath(insideClipPath) {
                                 this@drawWithContent.drawContent()
                             }
                         },

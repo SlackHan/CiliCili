@@ -2,29 +2,23 @@ package com.lanhan.cilicili.ui.prism
 
 import androidx.compose.ui.unit.dp
 import com.lanhan.cilicili.domain.model.AppSettings
-import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure JVM tests covering three-tier [LiquidGlassMode] optical resolution and
- * FlClash `ElasticPress` outward swell / rubber-band directional stretch math.
+ * Pure JVM tests covering boolean ultra-tier Liquid Glass optical resolution,
+ * downscaled capture math, quantized scratch layer sizing, and FlClash `ElasticPress`.
  */
 class PrismElasticAndGlassModeTest {
 
     @Test
-    fun liquidGlassModeLabelsAndDerivedFlagMatchSpec() {
-        assertEquals(listOf("无", "标准", "极致"), LiquidGlassMode.entries.map { it.label })
-        assertFalse(AppSettings(liquidGlassMode = LiquidGlassMode.NONE).liquidGlass)
-        assertTrue(AppSettings(liquidGlassMode = LiquidGlassMode.STANDARD).liquidGlass)
-        assertTrue(AppSettings(liquidGlassMode = LiquidGlassMode.ULTRA).liquidGlass)
-        assertEquals(LiquidGlassMode.ULTRA, AppSettings().liquidGlassMode)
+    fun appSettingsDefaultsToLiquidGlassEnabled() {
+        assertTrue(AppSettings().liquidGlass)
     }
 
     @Test
-    fun standardTierDisablesDualHazeAndDispersionWhileUltraEnablesBoth() {
+    fun ultraOpticsEnableDispersionAcrossAllKindsAndDualHazeOnBars() {
         listOf(
             LiquidGlassKind.Dock,
             LiquidGlassKind.BarButton,
@@ -34,22 +28,36 @@ class PrismElasticAndGlassModeTest {
             LiquidGlassKind.Dialog,
         ).forEach { kind ->
             listOf(false, true).forEach { isDark ->
-                val standard = resolveGlassOptics(kind = kind, mode = LiquidGlassMode.STANDARD, isDark = isDark)
-                val ultra = resolveGlassOptics(kind = kind, mode = LiquidGlassMode.ULTRA, isDark = isDark)
-
-                assertEquals("$kind/$isDark standard hazeShare", 0f, standard.hazeShare, 0.0001f)
-                assertEquals("$kind/$isDark standard hazeBlur", 0.dp, standard.hazeBlurDp)
-                assertEquals("$kind/$isDark standard dispersion", 0.dp, standard.dispersionDp)
-                assertTrue("$kind/$isDark ultra dispersion must be positive", ultra.dispersionDp > 0.dp)
+                val optics = resolveGlassOptics(kind = kind, isDark = isDark)
+                assertTrue("$kind/$isDark dispersion must be positive", optics.dispersionDp > 0.dp)
             }
         }
 
-        val dockUltraLight = resolveGlassOptics(LiquidGlassKind.Dock, LiquidGlassMode.ULTRA, isDark = false)
-        assertTrue("Ultra dock enables dual-stage haze", dockUltraLight.hazeShare > 0.5f)
-        assertTrue("Ultra dock uses crisp low base blur", dockUltraLight.blurDp < dockUltraLight.hazeBlurDp)
+        val dockLight = resolveGlassOptics(LiquidGlassKind.Dock, isDark = false)
+        assertTrue("Dock enables dual-stage haze", dockLight.hazeShare > 0.5f)
+        assertTrue("Dock uses crisp low base blur", dockLight.blurDp < dockLight.hazeBlurDp)
 
-        val barUltraDark = resolveGlassOptics(LiquidGlassKind.BarButton, LiquidGlassMode.ULTRA, isDark = true)
-        assertTrue("Ultra bar button enables dual-stage haze", barUltraDark.hazeShare > 0.4f)
+        val barDark = resolveGlassOptics(LiquidGlassKind.BarButton, isDark = true)
+        assertTrue("Bar button enables dual-stage haze", barDark.hazeShare > 0.4f)
+    }
+
+    @Test
+    fun downscaleDivisorAndQuantizeLayerSizeBoundGpuScratchTargets() {
+        assertEquals(1, computeCaptureDivisor(4f))
+        assertEquals(2, computeCaptureDivisor(12f))
+        assertEquals(3, computeCaptureDivisor(22f))
+        assertEquals(4, computeCaptureDivisor(31.2f))
+        assertEquals(4, computeCaptureDivisor(46.8f))
+
+        assertEquals(10f, adjustedDownscaledBlurPx(10f, divisor = 1), 0.0001f)
+        val scaledBlur = adjustedDownscaledBlurPx(31.2f, divisor = 4)
+        assertTrue("Downscaled blur compensates linear softness", scaledBlur < 7.8f && scaledBlur > 7.7f)
+
+        val s1 = quantizeLayerSize(101f, 33f, stepPx = 32)
+        val s2 = quantizeLayerSize(127f, 64f, stepPx = 32)
+        assertEquals(s1, s2)
+        assertEquals(128, s1.width)
+        assertEquals(64, s1.height)
     }
 
     @Test

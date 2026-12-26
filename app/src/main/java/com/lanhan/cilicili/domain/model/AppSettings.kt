@@ -17,7 +17,7 @@ data class AppSettings(
     val colorStyle: ColorStyle = ColorStyle.VIVID,
     val seedColorArgb: Long = DEFAULT_SEED_COLOR_ARGB,
     val pureBlack: Boolean = false,
-    val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.ULTRA,
+    val liquidGlass: Boolean = true,
     val dynamicColor: Boolean = false,
     val proNodeMode: Boolean = false,
     val subscriptionUrl: String = SubscriptionSources.DEFAULT_URL,
@@ -28,9 +28,6 @@ data class AppSettings(
     val builtInPublicSourcesSeeded: Boolean = false,
     val savedFilterTerms: List<SavedFilterTerm> = emptyList(),
 ) {
-    val liquidGlass: Boolean
-        get() = liquidGlassMode != LiquidGlassMode.NONE
-
     companion object {
         const val DEFAULT_SEED_COLOR_ARGB = 0xFF007AFFL
     }

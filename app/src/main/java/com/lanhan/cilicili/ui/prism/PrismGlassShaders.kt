@@ -33,12 +33,23 @@ half4 main(float2 coord) {
     float sd = sdRoundedBox(p, halfSize, r);
     float depth = max(-sd, 0.0);
 
+    float bevel = max(min(uRefractionHeight, halfMinor * 0.55), 1.0);
+    float innerLimit = max(bevel, uDispersion > 0.01 ? 18.0 : 0.0);
+    if (uRefractionAmount >= 0.0 && depth >= innerLimit) {
+        half4 flatCol = content.eval(coord);
+        half3 flatRgb = flatCol.rgb;
+        if (abs(uContrast) > 0.005) {
+            half3 mid = half3(0.5 * flatCol.a);
+            flatRgb = clamp((flatRgb - mid) * (1.0 + uContrast) + mid, half3(0.0), half3(flatCol.a));
+        }
+        return half4(clamp(flatRgb * uBrightness, half3(0.0), half3(flatCol.a)), flatCol.a);
+    }
+
     float2 eps = float2(1.0, 0.0);
     float gx = sdRoundedBox(p + eps.xy, halfSize, r) - sdRoundedBox(p - eps.xy, halfSize, r);
     float gy = sdRoundedBox(p + eps.yx, halfSize, r) - sdRoundedBox(p - eps.yx, halfSize, r);
     float2 normal = normalize(float2(gx, gy) + float2(0.0001, 0.0001));
 
-    float bevel = max(min(uRefractionHeight, halfMinor * 0.55), 1.0);
     float2 shift = float2(0.0, 0.0);
     if (uRefractionAmount < 0.0) {
         float outerRise = smoothstep(0.0, bevel, depth);
@@ -119,13 +130,24 @@ half4 main(float2 coord) {
     float sd = sceneSdf(coord);
     float depth = max(-sd, 0.0);
 
+    float halfMinor = max(1.0, min(uPlatter.z, uPlatter.w));
+    float bevel = max(min(uRefractionHeight, halfMinor * 0.55), 1.0);
+    float innerLimit = max(bevel, uDispersion > 0.01 ? 18.0 : 0.0);
+    if (depth >= innerLimit) {
+        half4 flatCol = content.eval(coord);
+        half3 flatRgb = flatCol.rgb;
+        if (abs(uContrast) > 0.005) {
+            half3 mid = half3(0.5 * flatCol.a);
+            flatRgb = clamp((flatRgb - mid) * (1.0 + uContrast) + mid, half3(0.0), half3(flatCol.a));
+        }
+        return half4(clamp(flatRgb * uBrightness, half3(0.0), half3(flatCol.a)), flatCol.a);
+    }
+
     float2 eps = float2(1.0, 0.0);
     float gx = sceneSdf(coord + eps.xy) - sceneSdf(coord - eps.xy);
     float gy = sceneSdf(coord + eps.yx) - sceneSdf(coord - eps.yx);
     float2 normal = normalize(float2(gx, gy) + float2(0.0001, 0.0001));
 
-    float halfMinor = max(1.0, min(uPlatter.z, uPlatter.w));
-    float bevel = max(min(uRefractionHeight, halfMinor * 0.55), 1.0);
     float2 shift = float2(0.0, 0.0);
     if (depth < bevel) {
         float rise = 1.0 - clamp(depth / bevel, 0.0, 1.0);

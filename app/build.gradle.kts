@@ -16,8 +16,8 @@ android {
         applicationId = "com.lanhan.cilicili"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.9.0"
+        versionCode = 18
+        versionName = "1.9.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
