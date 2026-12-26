@@ -1,6 +1,9 @@
 package com.lanhan.cilicili.ui.search
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,11 +33,17 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.cos
+import kotlin.math.exp
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
@@ -52,11 +61,58 @@ import com.lanhan.cilicili.ui.prism.PrismSearchField
 import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTopBar
-import androidx.compose.runtime.remember
 import com.lanhan.cilicili.ui.prism.PrismTypography
 import com.lanhan.cilicili.ui.prism.prismPopupAnchor
 import com.lanhan.cilicili.ui.prism.rememberPrismPopupAnchor
 import com.lanhan.cilicili.ui.theme.PrismTheme
+
+private const val StaggeredRowCount = 8
+private const val StaggeredTotalMs = 520
+private const val StaggerStep = 0.068f
+private const val StaggerSpan = 0.52f
+
+/**
+ * Computes damped-spring jelly reveal pose (`alpha`, `translationYFactor`, `scale`) for the
+ * first [StaggeredRowCount] visible rows from one shared `0..1` clock so row entrances stay
+ * synchronized, never allocate per-row coroutines, and never replay during scroll recycling.
+ */
+private fun staggeredRevealPose(globalT: Float, rowIndex: Int): Triple<Float, Float, Float> {
+    if (rowIndex >= StaggeredRowCount || globalT >= 1f) return Triple(1f, 0f, 1f)
+    val start = rowIndex * StaggerStep
+    val u = ((globalT - start) / StaggerSpan).coerceIn(0f, 1f)
+    if (u <= 0f) return Triple(0f, 1f, 0.91f)
+    if (u >= 1f) return Triple(1f, 0f, 1f)
+    val rawJelly = 1f - exp(-3.9f * u) * cos(7.8f * u)
+    val tailBlend = ((u - 0.85f) / 0.15f).coerceIn(0f, 1f)
+    val jelly = rawJelly * (1f - tailBlend) + tailBlend
+    val alpha = (u / 0.34f).coerceIn(0f, 1f)
+    val translateFactor = 1f - jelly
+    val scale = 0.91f + 0.09f * jelly
+    return Triple(alpha, translateFactor, scale)
+}
+
+@Composable
+private fun StaggeredSiteChipArrival(
+    key: Any,
+    content: @Composable () -> Unit,
+) {
+    val pop = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) {
+        pop.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 420f))
+    }
+    Box(
+        modifier = Modifier.graphicsLayer {
+            val v = pop.value
+            val s = 0.80f + 0.20f * v
+            scaleX = s
+            scaleY = s
+            alpha = v.coerceIn(0f, 1f)
+            transformOrigin = TransformOrigin.Center
+        },
+    ) {
+        content()
+    }
+}
 
 @Composable
 internal fun SearchResultsBody(
@@ -83,8 +139,12 @@ internal fun SearchResultsBody(
 ) {
     val scheme = PrismTheme.colors
     val stealth = state.incognitoMode
+    val density = LocalDensity.current
     val listState = rememberLazyListState()
     val hasAnyFilter = state.facets.hasAnyFilter
+    val hasResults = state.displayedResults.isNotEmpty()
+    val revealProgress = remember(state.searchSessionId, state.revealEpoch) { Animatable(0f) }
+    val revealOffsetPx = with(density) { 34.dp.toPx() }
 
     // Scroll to top strictly on new searches or explicit sort/filter/manual-merge actions
     // (never forcibly yank rows during streaming updates).
@@ -93,6 +153,17 @@ internal fun SearchResultsBody(
         state.revealEpoch,
     ) {
         listState.scrollToItem(0)
+    }
+
+    // Play a single lockstep staggered jelly entrance strictly when the settled list appears
+    // (after the 1.8s reveal buffer or on explicit merge/sort), never on scroll or +1 updates.
+    LaunchedEffect(state.searchSessionId, state.revealEpoch, hasResults) {
+        if (hasResults) {
+            revealProgress.snapTo(0f)
+            revealProgress.animateTo(1f, tween(StaggeredTotalMs, easing = LinearEasing))
+        } else {
+            revealProgress.snapTo(0f)
+        }
     }
 
     PrismFloatingHeaderScaffold(
@@ -331,11 +402,13 @@ internal fun SearchResultsBody(
                         }
 
                         visibleSiteChips.forEach { siteState ->
-                            SiteProgressFilterCapsule(
-                                siteState = siteState,
-                                isSelected = siteState.site.name in state.facets.selectedSiteNames,
-                                onClick = { onToggleSiteFilter(siteState.site.name) },
-                            )
+                            StaggeredSiteChipArrival(key = siteState.site.id) {
+                                SiteProgressFilterCapsule(
+                                    siteState = siteState,
+                                    isSelected = siteState.site.name in state.facets.selectedSiteNames,
+                                    onClick = { onToggleSiteFilter(siteState.site.name) },
+                                )
+                            }
                         }
                     }
 
@@ -409,10 +482,21 @@ internal fun SearchResultsBody(
                         onCopyClick = { onCopyClick(item) },
                         onDownloadClick = { onDownloadClick(item) },
                         onSiteClick = { siteName -> onToggleSiteFilter(siteName) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = tween(220),
-                            placementSpec = null,
-                        ),
+                        modifier = Modifier
+                            .graphicsLayer {
+                                val (a, yFactor, s) = staggeredRevealPose(revealProgress.value, idx)
+                                if (a != 1f || yFactor != 0f || s != 1f) {
+                                    alpha = a
+                                    translationY = revealOffsetPx * yFactor
+                                    scaleX = s
+                                    scaleY = s
+                                    transformOrigin = TransformOrigin(0.5f, 0.25f)
+                                }
+                            }
+                            .animateItem(
+                                fadeInSpec = null,
+                                placementSpec = null,
+                            ),
                     )
                 }
 
