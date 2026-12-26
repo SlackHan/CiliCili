@@ -24,7 +24,10 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import kotlin.math.abs
 
 /**
@@ -46,7 +49,9 @@ fun rememberLiquidGlassBackdropState(): LiquidGlassBackdropState {
 }
 
 val LocalLiquidGlassBackdrop = staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
+val LocalBarGlassBackdrop = staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
+val LocalLiquidGlassMode = staticCompositionLocalOf { LiquidGlassMode.ULTRA }
 
 fun Modifier.liquidGlassBackdropSource(
     state: LiquidGlassBackdropState,
@@ -73,8 +78,116 @@ enum class LiquidGlassKind {
     Dock,
     BarButton,
     Pill,
+    TintedPill,
     Menu,
     Dialog,
+}
+
+/**
+ * Resolved optical parameters for a [LiquidGlassKind] at the user's selected [LiquidGlassMode].
+ * Mirrors FlClash `LiquidGlassStyle._standard`: `STANDARD` collapses dual-stage `haze` into one
+ * uniform blur and zeros chromatic `dispersion`; `ULTRA` keeps both plus sharper lens optics.
+ */
+internal data class ResolvedGlassOptics(
+    val blurDp: Dp,
+    val hazeBlurDp: Dp,
+    val hazeShare: Float,
+    val saturation: Float,
+    val brightness: Float,
+    val contrast: Float,
+    val refractionHeightDp: Dp,
+    val refractionAmountDp: Dp,
+    val dispersionDp: Dp,
+)
+
+internal fun resolveGlassOptics(
+    kind: LiquidGlassKind,
+    mode: LiquidGlassMode,
+    isDark: Boolean,
+): ResolvedGlassOptics {
+    val ultra = mode == LiquidGlassMode.ULTRA
+    val isDock = kind == LiquidGlassKind.Dock
+    val isOverlay = kind == LiquidGlassKind.Menu || kind == LiquidGlassKind.Dialog
+    val isTinted = kind == LiquidGlassKind.TintedPill
+
+    val rawBlur = when (kind) {
+        LiquidGlassKind.Dock -> if (ultra) 1.0.dp else 15.6.dp
+        LiquidGlassKind.Dialog -> 16.dp
+        LiquidGlassKind.Menu -> 16.dp
+        LiquidGlassKind.BarButton, LiquidGlassKind.Pill -> if (ultra) 2.2.dp else 11.dp
+        LiquidGlassKind.TintedPill -> if (ultra) 2.5.dp else 10.dp
+    }
+    val hazeBlur = when {
+        !ultra -> 0.dp
+        isDock -> 15.6.dp
+        kind == LiquidGlassKind.BarButton || kind == LiquidGlassKind.Pill || isTinted -> 11.dp
+        else -> 0.dp
+    }
+    val hazeShare = when {
+        !ultra -> 0f
+        isDock -> if (isDark) 0.80f else 0.74f
+        kind == LiquidGlassKind.BarButton || kind == LiquidGlassKind.Pill -> if (isDark) 0.62f else 0.54f
+        isTinted -> 0.48f
+        else -> 0f
+    }
+    val saturation = when {
+        isTinted -> 1.25f
+        isDock && isDark -> 1.925f
+        isDock -> 2.10f
+        isOverlay && isDark -> 1.75f
+        isOverlay -> 1.95f
+        isDark -> 2.30f
+        else -> 2.08f
+    }
+    val brightness = when {
+        isOverlay && isDark -> 1.18f
+        isOverlay -> 1.04f
+        isDark -> 1.06f
+        else -> 1.01f
+    }
+    val contrast = when {
+        isTinted -> 0f
+        isOverlay && isDark -> -0.34f
+        isOverlay -> 0.08f
+        isDark -> if (ultra) -0.22f else -0.14f
+        else -> if (ultra) 0.14f else 0.06f
+    }
+    val refractionH = when (kind) {
+        LiquidGlassKind.Dock -> 14.dp
+        LiquidGlassKind.Menu -> 13.dp
+        LiquidGlassKind.Dialog -> 15.dp
+        LiquidGlassKind.BarButton -> 14.dp
+        LiquidGlassKind.Pill, LiquidGlassKind.TintedPill -> 12.dp
+    }
+    val refractionA = when (kind) {
+        LiquidGlassKind.Dock -> 14.dp
+        LiquidGlassKind.Menu -> 9.dp
+        LiquidGlassKind.Dialog -> 11.dp
+        LiquidGlassKind.BarButton -> 14.dp
+        LiquidGlassKind.Pill, LiquidGlassKind.TintedPill -> 11.dp
+    }
+    val dispersion = if (!ultra) {
+        0.dp
+    } else {
+        when (kind) {
+            LiquidGlassKind.Dock -> 1.3.dp
+            LiquidGlassKind.BarButton, LiquidGlassKind.Pill -> 1.1.dp
+            LiquidGlassKind.TintedPill -> 0.7.dp
+            LiquidGlassKind.Menu -> 1.5.dp
+            LiquidGlassKind.Dialog -> 1.8.dp
+        }
+    }
+    return ResolvedGlassOptics(
+        blurDp = rawBlur,
+        hazeBlurDp = hazeBlur,
+        hazeShare = hazeShare,
+        saturation = saturation,
+        brightness = brightness,
+        contrast = contrast,
+        refractionHeightDp = refractionH,
+        refractionAmountDp = refractionA,
+        dispersionDp = dispersion,
+    )
 }
 
 /**

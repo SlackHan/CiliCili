@@ -69,8 +69,10 @@ fun PrismSearchField(
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Search,
     onImeAction: () -> Unit = {},
+    useGlass: Boolean = false,
 ) {
     val scheme = PrismTheme.colors
+    val glassEnabled = LocalLiquidGlassEnabled.current
     var focused by remember { mutableStateOf(false) }
     val baseBg = containerColor ?: LocalSurfaceLevel.current.next.colorOf(scheme)
     val animatedBg by animateColorAsState(
@@ -83,83 +85,105 @@ fun PrismSearchField(
         label = "searchFieldBg",
     )
 
-    Row(
-        modifier = modifier
-            .height(height)
-            .prismSoftShadow(
-                elevation = if (focused) 2.dp else 0.dp,
-                shape = PrismShape.full,
-                isDark = scheme.isDark,
-                ambientAlpha = 0.05f,
-                spotAlpha = 0.06f,
-            )
-            .clip(PrismShape.full)
-            .background(animatedBg)
-            .padding(start = 14.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (leading != null) {
-            leading()
-        } else if (showLeadingIcon) {
-            Icon(
-                imageVector = CiliIcons.Search,
-                contentDescription = null,
-                tint = if (focused) scheme.primary else scheme.onSurfaceVariant,
-                modifier = Modifier.size(17.dp),
-            )
-        }
-
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+    val innerRow: @Composable () -> Unit = {
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { focused = it.isFocused },
-            singleLine = true,
-            textStyle = PrismTypography.callout.copy(color = scheme.onSurface),
-            cursorBrush = SolidColor(scheme.primary),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = keyboardType,
-                imeAction = imeAction,
-            ),
-            keyboardActions = KeyboardActions(onAny = { onImeAction() }),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            style = PrismTypography.callout,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    inner()
-                }
-            },
-        )
-
-        AnimatedVisibility(
-            visible = value.isNotEmpty(),
-            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.65f, animationSpec = spring(dampingRatio = 0.7f)),
-            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.65f),
+                .fillMaxWidth()
+                .height(height)
+                .padding(start = 14.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(scheme.onSurfaceVariant.copy(alpha = 0.22f))
-                    .clickable { onValueChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
+            if (leading != null) {
+                leading()
+            } else if (showLeadingIcon) {
                 Icon(
-                    imageVector = CiliIcons.Close,
-                    contentDescription = "清除",
-                    tint = scheme.onSurface,
-                    modifier = Modifier.size(11.dp),
+                    imageVector = CiliIcons.Search,
+                    contentDescription = null,
+                    tint = if (focused) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
                 )
             }
+
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focused = it.isFocused },
+                singleLine = true,
+                textStyle = PrismTypography.callout.copy(color = scheme.onSurface),
+                cursorBrush = SolidColor(scheme.primary),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = keyboardType,
+                    imeAction = imeAction,
+                ),
+                keyboardActions = KeyboardActions(onAny = { onImeAction() }),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = PrismTypography.callout,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+
+            AnimatedVisibility(
+                visible = value.isNotEmpty(),
+                enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.65f, animationSpec = spring(dampingRatio = 0.7f)),
+                exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.65f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(scheme.onSurfaceVariant.copy(alpha = 0.22f))
+                        .clickable { onValueChange("") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = CiliIcons.Close,
+                        contentDescription = "清除",
+                        tint = scheme.onSurface,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (useGlass && glassEnabled) {
+        PrismGlassSurface(
+            modifier = modifier.height(height),
+            shape = PrismShape.full,
+            kind = LiquidGlassKind.Pill,
+            useLiveBackdrop = true,
+            shadowElevation = if (scheme.isDark) 5.dp else 4.dp,
+        ) {
+            innerRow()
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .height(height)
+                .prismSoftShadow(
+                    elevation = if (focused) 2.dp else 0.dp,
+                    shape = PrismShape.full,
+                    isDark = scheme.isDark,
+                    ambientAlpha = 0.05f,
+                    spotAlpha = 0.06f,
+                )
+                .clip(PrismShape.full)
+                .background(animatedBg),
+        ) {
+            innerRow()
         }
     }
 }

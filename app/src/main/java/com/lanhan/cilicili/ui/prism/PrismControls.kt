@@ -1,52 +1,46 @@
 package com.lanhan.cilicili.ui.prism
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -59,23 +53,23 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.lanhan.cilicili.ui.components.CiliIcons
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * FlClash / iOS 26 inspired tactile toggle switch (`51×31.dp` capsule track):
+ * FlClash / iOS 26 tactile toggle switch (`51×31.dp` capsule track):
  * - Smooth mid-crossing pill stretch (`sin(π * position)`),
- * - Elastic thumb swell on press (`25×25` → `34×24.dp`),
- * - Supports both taps (with a brief 180ms lens lift) and direct horizontal drags.
+ * - Elastic thumb swell on press (`25×25` → `37×25.dp`),
+ * - Transforms lifted thumb into a clear `LensGlass` droplet when Liquid Glass is active.
  */
 @Composable
 fun PrismSwitch(
@@ -85,6 +79,9 @@ fun PrismSwitch(
     enabled: Boolean = true,
 ) {
     val scheme = PrismTheme.colors
+    val glassMode = LocalLiquidGlassMode.current
+    val glassEnabled = LocalLiquidGlassEnabled.current && glassMode != LiquidGlassMode.NONE
+    val ultra = glassMode == LiquidGlassMode.ULTRA
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -118,8 +115,8 @@ fun PrismSwitch(
     val lift = pressAnim.value.coerceIn(0f, 1f)
     val midStretch = sin(PI.toFloat() * progress)
 
-    val trackColor = androidx.compose.ui.graphics.lerp(inactiveTrack, scheme.primary, progress)
-    val knobColor = androidx.compose.ui.graphics.lerp(Color.White, scheme.onPrimary, progress)
+    val trackColor = lerp(inactiveTrack, scheme.primary, progress)
+    val knobColor = lerp(Color.White, scheme.onPrimary, progress)
 
     val trackW = 51.dp
     val trackH = 31.dp
@@ -127,7 +124,7 @@ fun PrismSwitch(
     val midKnobW = 33.dp
     val midKnobH = 22.dp
     val heldKnobW = 37.dp
-    val heldKnobH = 25.dp
+    val heldKnobH = 26.dp
 
     val baseW = androidx.compose.ui.unit.lerp(restKnob, midKnobW, midStretch)
     val baseH = androidx.compose.ui.unit.lerp(restKnob, midKnobH, midStretch)
@@ -238,28 +235,62 @@ fun PrismSwitch(
                         size.width - cxPx - wPx / 2f
                     }
                     val topPx = (size.height - hPx) / 2f
-                    val corner = CornerRadius(hPx * 0.5f)
-                    // Soft elevated thumb shadow drawn cleanly behind the morphing knob.
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = (0.14f + 0.08f * lift)),
-                        topLeft = Offset(leftPx, topPx + with(density) { 1.5.dp.toPx() }),
-                        size = Size(wPx, hPx),
-                        cornerRadius = corner,
-                    )
-                    drawRoundRect(
-                        color = knobColor,
-                        topLeft = Offset(leftPx, topPx),
-                        size = Size(wPx, hPx),
-                        cornerRadius = corner,
+                    drawThumbLensDroplet(
+                        rect = Rect(leftPx, topPx, leftPx + wPx, topPx + hPx),
+                        fillColor = knobColor,
+                        lift = lift,
+                        glassEnabled = glassEnabled,
+                        ultra = ultra,
+                        isDark = scheme.isDark,
+                        density = density,
                     )
                 },
         )
     }
 }
 
+private val SegFollowSpring = SpringParams(stiffness = 500.0, dampingRatio = 39.0 / (2.0 * kotlin.math.sqrt(500.0)))
+private val SegSlideSpring = SpringParams(stiffness = 240.25, dampingRatio = 26.35 / (2.0 * kotlin.math.sqrt(240.25)))
+private val SegLiftSpring = SpringParams(stiffness = 600.0, dampingRatio = 48.0 / (2.0 * kotlin.math.sqrt(600.0)))
+private val SegStretchSpring = SpringParams(stiffness = 162.0, dampingRatio = 7.6 / (2.0 * kotlin.math.sqrt(162.0)))
+
+private class SegmentedPhysicsState(initialSlot: Float) {
+    val slot = ContinuousSpring(initialSlot, restTolerance = 1e-3)
+    val lift = ContinuousSpring(0f, restTolerance = 2e-3)
+    val stretch = ContinuousSpring(1f, restTolerance = 3e-3)
+
+    var dragging = false
+    var isLoopRunning = false
+    var wakeSignal by mutableIntStateOf(0)
+    var frameTick by mutableLongStateOf(0L)
+
+    val anyActive: Boolean
+        get() = slot.isActive || lift.isActive || stretch.isActive
+
+    fun wake() {
+        if (!isLoopRunning) wakeSignal++
+    }
+
+    fun step(dtSec: Double, slotWidthPx: Float) {
+        slot.advance(dtSec)
+        val velPx = abs(slot.velocity) * slotWidthPx
+        val stretchTarget = (1.0 + 1.2e-4 * velPx).toFloat().coerceIn(0.8f, 1.32f)
+        stretch.springTo(stretchTarget, SegStretchSpring)
+        stretch.advance(dtSec)
+        if (!dragging && abs(slot.target - slot.value) * slotWidthPx <= 22f && lift.target > 0f) {
+            lift.springTo(0f, SegLiftSpring)
+        }
+        lift.advance(dtSec)
+        frameTick++
+    }
+}
+
 /**
- * Calm iOS `UISegmentedControl`-inspired segmented picker with elevated neutral thumb lens,
- * spring physics, and horizontal drag scrubbing.
+ * iOS 27 / FlClash `UISegmentedControl`-inspired picker:
+ * - Closed-form `ContinuousSpring` physics with velocity-driven jelly stretch/squash
+ *   (area-preserving `height / stretch^1.07`),
+ * - Unclipped lifted thumb breaking outside the track and morphing into clear `LensGlass`,
+ * - Dual-layer label clipping across the moving lens edge.
  */
 @Composable
 fun <T> PrismSegmentedControl(
@@ -270,116 +301,183 @@ fun <T> PrismSegmentedControl(
 ) {
     if (options.isEmpty()) return
     val scheme = PrismTheme.colors
+    val glassMode = LocalLiquidGlassMode.current
+    val glassEnabled = LocalLiquidGlassEnabled.current && glassMode != LiquidGlassMode.NONE
+    val ultra = glassMode == LiquidGlassMode.ULTRA
+    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val layoutDirection = LocalLayoutDirection.current
     val currentOnSelect by rememberUpdatedState(onSelect)
+
     val trackColor = if (LocalSurfaceLevel.current == SurfaceLevel.Page) {
         scheme.onSurface.copy(alpha = if (scheme.isDark) 0.11f else 0.07f)
     } else {
         LocalSurfaceLevel.current.next.colorOf(scheme)
     }
     val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val physics = remember { SegmentedPhysicsState(selectedIndex.toFloat()) }
+    var slotWidthPx by remember { mutableStateOf(80f) }
 
-    var draggingIdx by remember { mutableStateOf<Int?>(null) }
-    var dragFraction by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    val isDragging = draggingIdx != null
-    val activeIdx = (draggingIdx ?: selectedIndex).coerceIn(0, options.lastIndex)
-
-    val thumbColor = if (scheme.isDark) {
-        Color.White.copy(alpha = if (isDragging) 0.22f else 0.16f)
-    } else {
-        scheme.surfaceBright
+    LaunchedEffect(physics.wakeSignal) {
+        if (!physics.anyActive) return@LaunchedEffect
+        physics.isLoopRunning = true
+        try {
+            var lastNs = 0L
+            while (physics.anyActive) {
+                withFrameNanos { ns ->
+                    val dt = frameDeltaSec(lastNs, ns)
+                    lastNs = ns
+                    physics.step(dt, slotWidthPx.coerceAtLeast(24f))
+                }
+            }
+        } finally {
+            physics.isLoopRunning = false
+            if (physics.anyActive) physics.wake()
+        }
     }
+
+    LaunchedEffect(selectedIndex, options.size) {
+        if (!physics.dragging) {
+            val target = selectedIndex.toFloat()
+            if (abs(physics.slot.target - target) > 0.001f) {
+                val travelPx = abs(target - physics.slot.value) * slotWidthPx
+                if (travelPx > 22f) physics.lift.springTo(1f, SegLiftSpring)
+                physics.slot.springTo(target, SegSlideSpring)
+                physics.wake()
+            }
+        }
+    }
+
+    val insetPx = with(density) { 3.dp.toPx() }
+    val liftGrowthXPx = with(density) { 7.dp.toPx() }
+    val liftGrowthYPx = with(density) { 4.5.dp.toPx() }
+    val touchSlopPx = with(density) { 5.dp.toPx() }
+    val thumbColor = if (scheme.isDark) Color.White.copy(alpha = 0.18f) else scheme.surfaceBright
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
-            .clip(PrismShape.full)
-            .background(trackColor)
-            .padding(3.dp)
-            .pointerInput(options.size) {
-                var startX = 0f
-                val slotW = size.width / options.size.toFloat()
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        startX = offset.x
-                        val idx = (offset.x / slotW).toInt().coerceIn(0, options.lastIndex)
-                        draggingIdx = idx
-                        dragFraction = idx.toFloat()
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        startX += dragAmount
-                        val raw = ((startX / slotW) - 0.5f).coerceIn(0f, options.lastIndex.toFloat())
-                        dragFraction = raw
-                        val idx = raw.roundToInt().coerceIn(0, options.lastIndex)
-                        if (idx != draggingIdx) {
-                            draggingIdx = idx
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            .pointerInput(options.size, layoutDirection) {
+                val count = options.size
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val innerW = (size.width - insetPx * 2f).coerceAtLeast(1f)
+                    val segW = innerW / count
+                    slotWidthPx = segW
+                    val dirX = if (layoutDirection == LayoutDirection.Ltr) down.position.x else size.width - down.position.x
+                    val startIdx = (((dirX - insetPx) / segW).toInt()).coerceIn(0, count - 1)
+                    var hoveredIdx = startIdx
+                    var dragging = false
+                    val startX = down.position.x
+                    var pointerUp = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            pointerUp = true
+                            break
                         }
-                    },
-                    onDragEnd = {
-                        val target = draggingIdx ?: selectedIndex
-                        draggingIdx = null
-                        currentOnSelect(options[target].first)
-                    },
-                    onDragCancel = {
-                        draggingIdx = null
-                    },
-                )
+                        val moveDx = abs(change.position.x - startX)
+                        if (!dragging && moveDx >= touchSlopPx) {
+                            dragging = true
+                            physics.dragging = true
+                            physics.lift.springTo(1f, SegLiftSpring)
+                            physics.wake()
+                        }
+                        if (dragging) {
+                            change.consume()
+                            val curX = if (layoutDirection == LayoutDirection.Ltr) change.position.x else size.width - change.position.x
+                            val rawSlot = ((curX - insetPx) / segW) - 0.5f
+                            val clamped = when {
+                                rawSlot < 0f -> dockRubberBand(rawSlot, 0.22f)
+                                rawSlot > count - 1 -> (count - 1) + dockRubberBand(rawSlot - (count - 1), 0.22f)
+                                else -> rawSlot
+                            }
+                            physics.slot.springTo(clamped, SegFollowSpring)
+                            physics.wake()
+                            val idx = rawSlot.roundToInt().coerceIn(0, count - 1)
+                            if (idx != hoveredIdx) {
+                                hoveredIdx = idx
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                    }
+
+                    physics.dragging = false
+                    if (dragging) {
+                        physics.lift.springTo(0f, SegLiftSpring)
+                        physics.slot.springTo(hoveredIdx.toFloat(), SegSlideSpring)
+                        physics.wake()
+                        if (pointerUp && hoveredIdx != selectedIndex) {
+                            currentOnSelect(options[hoveredIdx].first)
+                        }
+                    } else if (pointerUp && startIdx != selectedIndex) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        physics.lift.springTo(1f, SegLiftSpring)
+                        physics.slot.springTo(startIdx.toFloat(), SegSlideSpring)
+                        physics.wake()
+                        currentOnSelect(options[startIdx].first)
+                    }
+                }
             },
     ) {
-        val segmentWidth = maxWidth / options.size
-        val targetSlot = if (isDragging) dragFraction else selectedIndex.toFloat()
-        val animatedSlot by animateFloatAsState(
-            targetValue = targetSlot,
-            animationSpec = spring(
-                dampingRatio = if (isDragging) 0.85f else 0.80f,
-                stiffness = if (isDragging) 780f else 420f,
-            ),
-            label = "segmentedThumb",
-        )
-        val thumbScale by animateFloatAsState(
-            targetValue = if (isDragging) 1.03f else 1f,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
-            label = "segmentedThumbScale",
-        )
+        val barWidthPx = with(density) { maxWidth.toPx() }
+        val barHeightPx = with(density) { maxHeight.toPx() }
+        val innerWPx = (barWidthPx - insetPx * 2f).coerceAtLeast(1f)
+        val innerHPx = (barHeightPx - insetPx * 2f).coerceAtLeast(1f)
+        val segWPx = innerWPx / options.size
+        slotWidthPx = segWPx
 
+        // 1) Track capsule clipped neatly to pill.
         Box(
             modifier = Modifier
-                .offset(x = segmentWidth * animatedSlot)
-                .width(segmentWidth)
-                .fillMaxHeight()
-                .scale(thumbScale)
-                .prismSoftShadow(
-                    elevation = 2.5.dp,
-                    shape = PrismShape.full,
-                    isDark = scheme.isDark,
-                    ambientAlpha = 0.06f,
-                    spotAlpha = 0.09f,
-                )
+                .fillMaxSize()
                 .clip(PrismShape.full)
-                .background(thumbColor),
+                .background(trackColor),
         )
 
-        Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-            options.forEachIndexed { idx, (value, label) ->
-                val isSelected = idx == activeIdx
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
-                    animationSpec = spring(stiffness = 440f),
-                    label = "segText_$idx",
-                )
+        fun currentLensRect(): Rect {
+            val lift = physics.lift.value.coerceIn(0f, 1f)
+            val stretch = physics.stretch.value.coerceIn(0.76f, 1.32f)
+            val w = (segWPx + liftGrowthXPx * 2f * lift) * stretch
+            val h = (innerHPx + liftGrowthYPx * 2f * lift) / stretch.toDouble().pow(1.07).toFloat()
+            val pos = physics.slot.value
+            val cxFromStart = insetPx + (pos + 0.5f) * segWPx
+            val cx = if (layoutDirection == LayoutDirection.Ltr) cxFromStart else barWidthPx - cxFromStart
+            val cy = barHeightPx * 0.5f
+            return Rect(cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f)
+        }
+
+        // 2) Labels OUTSIDE the lens (`onSurfaceVariant`).
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp)
+                .drawWithContent {
+                    @Suppress("UNUSED_VARIABLE")
+                    val tick = physics.frameTick
+                    val rect = currentLensRect()
+                    val localRect = rect.translate(-insetPx, -insetPx)
+                    val outside = Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(Rect(-insetPx * 4f, -insetPx * 4f, size.width + insetPx * 4f, size.height + insetPx * 4f))
+                        addRoundRect(RoundRect(localRect, CornerRadius(localRect.height * 0.5f)))
+                    }
+                    clipPath(outside) { this@drawWithContent.drawContent() }
+                },
+        ) {
+            options.forEach { (value, label) ->
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(PrismShape.full)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {
-                                if (!isSelected) {
+                                if (value != selected) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     currentOnSelect(value)
                                 }
@@ -389,195 +487,66 @@ fun <T> PrismSegmentedControl(
                 ) {
                     Text(
                         text = label,
-                        style = PrismTypography.subheadlineMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = textColor,
+                        style = PrismTypography.subheadlineMedium.copy(fontWeight = FontWeight.Medium),
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-    }
-}
 
-/**
- * Modern capsule slider supporting both tap-to-seek and drag scrubbing, with active thumb pop
- * and haptic integer detents.
- */
-@Composable
-fun PrismSlider(
-    label: String,
-    valueText: String,
-    value: Int,
-    valueRange: IntRange,
-    onValueChange: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = PrismTheme.colors
-    val haptic = LocalHapticFeedback.current
-    val currentValue by rememberUpdatedState(value)
-    val currentCallback by rememberUpdatedState(onValueChange)
-    val span = (valueRange.last - valueRange.first).coerceAtLeast(1)
-    val targetFraction = ((value - valueRange.first).toFloat() / span.toFloat()).coerceIn(0f, 1f)
-    val fraction by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f),
-        label = "sliderFraction",
-    )
-    var isDragging by remember { mutableStateOf(false) }
-    val thumbSize by animateDpAsState(
-        targetValue = if (isDragging) 27.dp else 23.dp,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 520f),
-        label = "sliderThumbSize",
-    )
-
-    fun mapOffsetToValue(xPx: Float, widthPx: Int, thumbPadPx: Float): Int {
-        val usable = (widthPx - thumbPadPx).coerceAtLeast(1f)
-        val f = ((xPx - thumbPadPx * 0.5f) / usable).coerceIn(0f, 1f)
-        return (valueRange.first + f * span).roundToInt().coerceIn(valueRange.first, valueRange.last)
-    }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = PrismTypography.bodyMedium,
-                color = scheme.onSurface,
-            )
-            Text(
-                text = valueText,
-                style = PrismTypography.tabularSubheadline.copy(fontWeight = FontWeight.SemiBold),
-                color = scheme.primary,
-            )
-        }
-
-        BoxWithConstraints(
+        // 3) Unclipped morphing thumb lens (breaks cleanly past track bounds during drags/slides).
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(32.dp)
-                .pointerInput(valueRange) {
-                    detectTapGestures { offset ->
-                        val mapped = mapOffsetToValue(offset.x, size.width, 24.dp.toPx())
-                        if (mapped != currentValue) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            currentCallback(mapped)
-                        }
-                    }
-                }
-                .pointerInput(valueRange) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            isDragging = true
-                            val mapped = mapOffsetToValue(offset.x, size.width, 24.dp.toPx())
-                            if (mapped != currentValue) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentCallback(mapped)
-                            }
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            val mapped = mapOffsetToValue(change.position.x, size.width, 24.dp.toPx())
-                            if (mapped != currentValue) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentCallback(mapped)
-                            }
-                        },
-                        onDragEnd = { isDragging = false },
-                        onDragCancel = { isDragging = false },
+                .fillMaxSize()
+                .drawWithContent {
+                    @Suppress("UNUSED_VARIABLE")
+                    val tick = physics.frameTick
+                    drawThumbLensDroplet(
+                        rect = currentLensRect(),
+                        fillColor = thumbColor,
+                        lift = physics.lift.value,
+                        glassEnabled = glassEnabled,
+                        ultra = ultra,
+                        isDark = scheme.isDark,
+                        density = density,
                     )
                 },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val baseThumb = 23.dp
-            val usableWidth = (maxWidth - baseThumb).coerceAtLeast(1.dp)
-            val thumbCenterX = usableWidth * fraction + baseThumb / 2
-            val thumbOffsetX = (thumbCenterX - thumbSize / 2).coerceIn(0.dp, (maxWidth - thumbSize).coerceAtLeast(0.dp))
+        )
 
-            // Track background
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(PrismShape.full)
-                    .background(scheme.surfaceContainerHighest),
-            ) {
+        // 4) Labels INSIDE the lens (`onSurface`, crisp & clipped cleanly to the moving droplet).
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp)
+                .drawWithContent {
+                    @Suppress("UNUSED_VARIABLE")
+                    val tick = physics.frameTick
+                    val rect = currentLensRect()
+                    val localRect = rect.translate(-insetPx, -insetPx)
+                    val inside = Path().apply {
+                        addRoundRect(RoundRect(localRect, CornerRadius(localRect.height * 0.5f)))
+                    }
+                    clipPath(inside) { this@drawWithContent.drawContent() }
+                },
+        ) {
+            options.forEach { (_, label) ->
                 Box(
                     modifier = Modifier
-                        .width(thumbCenterX)
-                        .fillMaxHeight()
-                        .clip(PrismShape.full)
-                        .background(scheme.primary),
-                )
-            }
-
-            // Thumb
-            Box(
-                modifier = Modifier
-                    .offset(x = thumbOffsetX)
-                    .size(thumbSize)
-                    .shadow(
-                        elevation = if (isDragging) 5.dp else 3.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.22f),
-                        spotColor = Color.Black.copy(alpha = 0.22f),
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = PrismTypography.subheadlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    .clip(CircleShape)
-                    .background(Color.White),
-            )
+                }
+            }
         }
-    }
-}
-
-/**
- * Trailing checkmark for selected rows inside a grouped list (no heavy tinted row fill).
- */
-@Composable
-fun PrismSelectionCheck(
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    if (!selected) return
-    Icon(
-        imageVector = CiliIcons.Check,
-        contentDescription = "已选择",
-        tint = PrismTheme.colors.primary,
-        modifier = modifier.size(20.dp),
-    )
-}
-
-/**
- * Filled circular badge checkmark for selected standalone cards or color swatches.
- */
-@Composable
-fun PrismSelectionBadge(
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    size: Dp = 20.dp,
-    badgeColor: Color = PrismTheme.colors.primary,
-    checkColor: Color = PrismTheme.colors.onPrimary,
-) {
-    if (!selected) return
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(badgeColor),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = CiliIcons.Check,
-            contentDescription = "已选择",
-            tint = checkColor,
-            modifier = Modifier.size(size * 0.65f),
-        )
     }
 }

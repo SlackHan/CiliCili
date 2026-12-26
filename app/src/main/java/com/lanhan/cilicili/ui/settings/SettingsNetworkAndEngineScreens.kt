@@ -1,6 +1,5 @@
 package com.lanhan.cilicili.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +31,7 @@ import com.lanhan.cilicili.ui.components.CiliIcons
 import com.lanhan.cilicili.ui.prism.PrismDivider
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismFilledTextField
+import com.lanhan.cilicili.ui.prism.PrismFloatingHeaderScaffold
 import com.lanhan.cilicili.ui.prism.PrismGlyphBadge
 import com.lanhan.cilicili.ui.prism.PrismGroupedSection
 import com.lanhan.cilicili.ui.prism.PrismIconButton
@@ -63,34 +63,33 @@ fun SettingsDnsScreen(
     val isHostValid = ProxyConfig.isValidHost(proxyHost)
     val canApplyProxy = selectedProxyMode == ProxyMode.DIRECT || (isHostValid && parsedPort != null)
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(scheme.pageBackground),
-    ) {
-        PrismTopBar(
-            navigationIcon = {
-                PrismIconButton(
-                    icon = CiliIcons.ArrowBack,
-                    contentDescription = "返回",
-                    onClick = onBack,
-                    size = 38.dp,
-                )
-            },
-            title = {
-                Text(
-                    text = "网络与 DNS",
-                    style = PrismTypography.title2,
-                    color = scheme.onSurface,
-                )
-            },
-        )
-
+    PrismFloatingHeaderScaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            PrismTopBar(
+                navigationIcon = {
+                    PrismIconButton(
+                        icon = CiliIcons.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack,
+                        size = 40.dp,
+                    )
+                },
+                title = {
+                    Text(
+                        text = "网络与 DNS",
+                        style = PrismTypography.title2,
+                        color = scheme.onSurface,
+                    )
+                },
+            )
+        },
+    ) { topContentPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 28.dp + bottomInset),
+                .padding(top = topContentPadding + 8.dp, bottom = 28.dp + bottomInset),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             PrismGroupedSection(title = "加密 DNS (DoH)") {
@@ -225,34 +224,33 @@ fun SettingsEngineScreen(
     val scheme = PrismTheme.colors
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(scheme.pageBackground),
-    ) {
-        PrismTopBar(
-            navigationIcon = {
-                PrismIconButton(
-                    icon = CiliIcons.ArrowBack,
-                    contentDescription = "返回",
-                    onClick = onBack,
-                    size = 38.dp,
-                )
-            },
-            title = {
-                Text(
-                    text = "检索",
-                    style = PrismTypography.title2,
-                    color = scheme.onSurface,
-                )
-            },
-        )
-
+    PrismFloatingHeaderScaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            PrismTopBar(
+                navigationIcon = {
+                    PrismIconButton(
+                        icon = CiliIcons.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack,
+                        size = 40.dp,
+                    )
+                },
+                title = {
+                    Text(
+                        text = "检索",
+                        style = PrismTypography.title2,
+                        color = scheme.onSurface,
+                    )
+                },
+            )
+        },
+    ) { topContentPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 28.dp + bottomInset),
+                .padding(top = topContentPadding + 8.dp, bottom = 28.dp + bottomInset),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             PrismGroupedSection {

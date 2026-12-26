@@ -5,6 +5,7 @@ import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.SavedFilterTerm
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
@@ -144,7 +145,7 @@ class FakeSettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
     override suspend fun setColorStyle(style: ColorStyle) = _settings.update { it.copy(colorStyle = style) }
     override suspend fun setSeedColorArgb(argb: Long) = _settings.update { it.copy(seedColorArgb = argb) }
     override suspend fun setPureBlack(enabled: Boolean) = _settings.update { it.copy(pureBlack = enabled) }
-    override suspend fun setLiquidGlass(enabled: Boolean) = _settings.update { it.copy(liquidGlass = enabled) }
+    override suspend fun setLiquidGlassMode(mode: LiquidGlassMode) = _settings.update { it.copy(liquidGlassMode = mode) }
     override suspend fun setDynamicColor(enabled: Boolean) = _settings.update { it.copy(dynamicColor = enabled) }
     override suspend fun setProNodeMode(enabled: Boolean) = _settings.update { it.copy(proNodeMode = enabled) }
     override suspend fun setSubscriptionUrl(url: String) = _settings.update { it.copy(subscriptionUrl = url.trim()) }

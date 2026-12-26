@@ -3,9 +3,7 @@ package com.lanhan.cilicili.ui.sites
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -34,6 +32,9 @@ import com.lanhan.cilicili.ui.prism.PrismDropdownItem
 import com.lanhan.cilicili.ui.prism.PrismDropdownMenu
 import com.lanhan.cilicili.ui.prism.PrismEmptyState
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
+import com.lanhan.cilicili.ui.prism.PrismFloatingHeaderScaffold
+import com.lanhan.cilicili.ui.prism.PrismGlassButtonGroup
+import com.lanhan.cilicili.ui.prism.PrismGlassGroupIcon
 import com.lanhan.cilicili.ui.prism.PrismIconButton
 import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTopBar
@@ -81,150 +82,183 @@ fun SitesScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = 104.dp + bottomInset
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(scheme.pageBackground),
-    ) {
-        PrismTopBar(
-            title = {
-                Text(
-                    text = "节点",
-                    style = PrismTypography.title1,
-                    color = scheme.onSurface,
-                )
-            },
-            actions = {
-                if (proMode) {
-                    PrismIconButton(
-                        icon = CiliIcons.Plus,
-                        contentDescription = "添加聚合源",
-                        onClick = { showAddApiDialog = true },
-                        size = 38.dp,
+    PrismFloatingHeaderScaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            PrismTopBar(
+                title = {
+                    Text(
+                        text = "节点",
+                        style = PrismTypography.title1,
+                        color = scheme.onSurface,
                     )
-                }
-
-                Box {
-                    val moreAnchor = rememberPrismPopupAnchor()
-                    PrismIconButton(
-                        icon = CiliIcons.MoreVert,
-                        contentDescription = "更多操作",
-                        onClick = { showMoreMenu = true },
-                        size = 38.dp,
-                        modifier = Modifier.prismPopupAnchor(moreAnchor),
-                    )
-                    PrismDropdownMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false },
-                        anchor = moreAnchor,
-                        alignEnd = true,
-                        anchorIcon = CiliIcons.MoreVert,
-                    ) {
-                        if (proMode) {
-                            PrismDropdownItem(
-                                text = "添加 Prowlarr / Torznab 源",
-                                leadingIcon = CiliIcons.Plus,
-                                onClick = {
-                                    showMoreMenu = false
-                                    showAddApiDialog = true
-                                },
+                },
+                actions = {
+                    if (proMode) {
+                        PrismGlassButtonGroup(height = 40.dp) {
+                            PrismGlassGroupIcon(
+                                icon = CiliIcons.Plus,
+                                contentDescription = "添加聚合源",
+                                onClick = { showAddApiDialog = true },
+                                slotSize = 35.dp,
+                                iconSize = 19.dp,
                             )
-                            PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                val moreAnchor = rememberPrismPopupAnchor()
+                                PrismGlassGroupIcon(
+                                    icon = CiliIcons.MoreHoriz,
+                                    contentDescription = "更多操作",
+                                    onClick = { showMoreMenu = true },
+                                    slotSize = 35.dp,
+                                    iconSize = 19.dp,
+                                    modifier = Modifier.prismPopupAnchor(moreAnchor),
+                                )
+                                PrismDropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false },
+                                    anchor = moreAnchor,
+                                    alignEnd = true,
+                                    anchorIcon = CiliIcons.MoreHoriz,
+                                ) {
+                                    PrismDropdownItem(
+                                        text = "添加 Prowlarr / Torznab 源",
+                                        leadingIcon = CiliIcons.Plus,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showAddApiDialog = true
+                                        },
+                                    )
+                                    PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                                    PrismDropdownItem(
+                                        text = "仅启用可用站点",
+                                        leadingIcon = CiliIcons.Check,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            viewModel.enableOnlyHealthy()
+                                        },
+                                    )
+                                    PrismDropdownItem(
+                                        text = "关闭不可用站点",
+                                        leadingIcon = CiliIcons.Check,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            viewModel.disableUnavailable()
+                                        },
+                                    )
+                                    PrismDropdownItem(
+                                        text = "全部启用",
+                                        leadingIcon = CiliIcons.Nodes,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            viewModel.enableAll()
+                                        },
+                                    )
+                                    PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                                    PrismDropdownItem(
+                                        text = "导入 JSON 规则",
+                                        leadingIcon = CiliIcons.Download,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showImportJsonDialog = true
+                                        },
+                                    )
+                                    PrismDropdownItem(
+                                        text = "远程订阅更新",
+                                        leadingIcon = CiliIcons.Refresh,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showSubscriptionDialog = true
+                                        },
+                                    )
+                                    PrismDropdownItem(
+                                        text = "导出 JSON 到剪贴板",
+                                        leadingIcon = CiliIcons.Copy,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            viewModel.exportJson()
+                                        },
+                                    )
+                                    PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                                    PrismDropdownItem(
+                                        text = "重置为内置规则",
+                                        textColor = scheme.destructive,
+                                        leadingIcon = CiliIcons.Trash,
+                                        onClick = {
+                                            showMoreMenu = false
+                                            viewModel.resetDefaults()
+                                        },
+                                    )
+                                }
+                            }
                         }
-                        if (proMode) {
-                            PrismDropdownItem(
-                                text = "仅启用可用站点",
-                                leadingIcon = CiliIcons.Check,
-                                onClick = {
-                                    showMoreMenu = false
-                                    viewModel.enableOnlyHealthy()
-                                },
+                    } else {
+                        Box {
+                            val moreAnchor = rememberPrismPopupAnchor()
+                            PrismIconButton(
+                                icon = CiliIcons.MoreHoriz,
+                                contentDescription = "更多操作",
+                                onClick = { showMoreMenu = true },
+                                size = 40.dp,
+                                iconSize = 19.dp,
+                                modifier = Modifier.prismPopupAnchor(moreAnchor),
                             )
-                        }
-                        PrismDropdownItem(
-                            text = if (proMode) "关闭不可用站点" else "关闭不可用",
-                            leadingIcon = CiliIcons.Check,
-                            onClick = {
-                                showMoreMenu = false
-                                viewModel.disableUnavailable()
-                            },
-                        )
-                        PrismDropdownItem(
-                            text = "全部启用",
-                            leadingIcon = CiliIcons.Nodes,
-                            onClick = {
-                                showMoreMenu = false
-                                viewModel.enableAll()
-                            },
-                        )
-                        PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                        if (proMode) {
-                            PrismDropdownItem(
-                                text = "导入 JSON 规则",
-                                leadingIcon = CiliIcons.Download,
-                                onClick = {
-                                    showMoreMenu = false
-                                    showImportJsonDialog = true
-                                },
-                            )
-                            PrismDropdownItem(
-                                text = "远程订阅更新",
-                                leadingIcon = CiliIcons.Refresh,
-                                onClick = {
-                                    showMoreMenu = false
-                                    showSubscriptionDialog = true
-                                },
-                            )
-                            PrismDropdownItem(
-                                text = "导出 JSON 到剪贴板",
-                                leadingIcon = CiliIcons.Copy,
-                                onClick = {
-                                    showMoreMenu = false
-                                    viewModel.exportJson()
-                                },
-                            )
-                            PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
-                            PrismDropdownItem(
-                                text = "重置为内置规则",
-                                textColor = scheme.destructive,
-                                leadingIcon = CiliIcons.Trash,
-                                onClick = {
-                                    showMoreMenu = false
-                                    viewModel.resetDefaults()
-                                },
-                            )
-                        } else {
-                            PrismDropdownItem(
-                                text = "更新规则",
-                                leadingIcon = CiliIcons.Refresh,
-                                onClick = {
-                                    showMoreMenu = false
-                                    viewModel.importFromUrl(state.subscriptionUrl, replaceAll = false)
-                                },
-                            )
+                            PrismDropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                                anchor = moreAnchor,
+                                alignEnd = true,
+                                anchorIcon = CiliIcons.MoreHoriz,
+                            ) {
+                                PrismDropdownItem(
+                                    text = "关闭不可用",
+                                    leadingIcon = CiliIcons.Check,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        viewModel.disableUnavailable()
+                                    },
+                                )
+                                PrismDropdownItem(
+                                    text = "全部启用",
+                                    leadingIcon = CiliIcons.Nodes,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        viewModel.enableAll()
+                                    },
+                                )
+                                PrismDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                                PrismDropdownItem(
+                                    text = "更新规则",
+                                    leadingIcon = CiliIcons.Refresh,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        viewModel.importFromUrl(state.subscriptionUrl, replaceAll = false)
+                                    },
+                                )
+                            }
                         }
                     }
-                }
 
-                PrismFilledButton(
-                    text = if (state.isCheckingHealth) "停止" else "测活",
-                    onClick = {
-                        when {
-                            state.isCheckingHealth -> viewModel.cancelHealthCheck()
-                            proMode -> showHealthDialog = true
-                            else -> viewModel.runHealthCheck(null)
-                        }
-                    },
-                    height = 38.dp,
-                    containerColor = if (state.isCheckingHealth) scheme.onSurface else scheme.primary,
-                    contentColor = if (state.isCheckingHealth) scheme.pageBackground else scheme.onPrimary,
-                )
-            },
-        )
-
+                    PrismFilledButton(
+                        text = if (state.isCheckingHealth) "停止" else "测活",
+                        onClick = {
+                            when {
+                                state.isCheckingHealth -> viewModel.cancelHealthCheck()
+                                proMode -> showHealthDialog = true
+                                else -> viewModel.runHealthCheck(null)
+                            }
+                        },
+                        height = 40.dp,
+                        useGlass = true,
+                        containerColor = if (state.isCheckingHealth) scheme.onSurface else scheme.primary,
+                        contentColor = if (state.isCheckingHealth) scheme.pageBackground else scheme.onPrimary,
+                    )
+                },
+            )
+        },
+    ) { topContentPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = dockClearance),
+            contentPadding = PaddingValues(top = topContentPadding + 2.dp, bottom = dockClearance),
         ) {
             item(key = "sites_overview_header") {
                 SitesOverviewHeader(

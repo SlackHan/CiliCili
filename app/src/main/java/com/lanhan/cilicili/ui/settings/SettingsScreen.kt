@@ -37,6 +37,7 @@ import com.lanhan.cilicili.BuildConfig
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.ui.components.CiliIcons
 import com.lanhan.cilicili.ui.prism.PrismDivider
+import com.lanhan.cilicili.ui.prism.PrismFloatingHeaderScaffold
 import com.lanhan.cilicili.ui.prism.PrismGlyphBadge
 import com.lanhan.cilicili.ui.prism.PrismGroupedSection
 import com.lanhan.cilicili.ui.prism.PrismListRow
@@ -81,26 +82,25 @@ fun SettingsScreen(
         dnsShortLabel
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(scheme.pageBackground),
-    ) {
-        PrismTopBar(
-            title = {
-                Text(
-                    text = "设置",
-                    style = PrismTypography.title1,
-                    color = scheme.onSurface,
-                )
-            },
-        )
-
+    PrismFloatingHeaderScaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            PrismTopBar(
+                title = {
+                    Text(
+                        text = "设置",
+                        style = PrismTypography.title1,
+                        color = scheme.onSurface,
+                    )
+                },
+            )
+        },
+    ) { topContentPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = 4.dp, bottom = dockClearance),
+                .padding(top = topContentPadding + 4.dp, bottom = dockClearance),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Section 1: Two-level sub-page entries

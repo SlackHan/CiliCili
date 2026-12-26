@@ -5,6 +5,7 @@ import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.SavedFilterTerm
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
@@ -56,7 +57,7 @@ interface SettingsStore {
     suspend fun setColorStyle(style: ColorStyle)
     suspend fun setSeedColorArgb(argb: Long)
     suspend fun setPureBlack(enabled: Boolean)
-    suspend fun setLiquidGlass(enabled: Boolean)
+    suspend fun setLiquidGlassMode(mode: LiquidGlassMode)
     suspend fun setDynamicColor(enabled: Boolean)
     suspend fun setProNodeMode(enabled: Boolean)
     suspend fun setSubscriptionUrl(url: String)

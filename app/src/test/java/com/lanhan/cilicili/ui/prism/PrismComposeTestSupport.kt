@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.ui.theme.CiliTheme
 
@@ -36,12 +37,13 @@ internal object PrismComposeTags {
 @Composable
 internal fun PrismComposeTestHost(
     liquidGlass: Boolean = false,
+    liquidGlassMode: LiquidGlassMode = if (liquidGlass) LiquidGlassMode.ULTRA else LiquidGlassMode.NONE,
     content: @Composable () -> Unit,
 ) {
     val hostState = rememberPrismOverlayHost()
     CiliTheme(
         themeMode = ThemeMode.LIGHT,
-        liquidGlass = liquidGlass,
+        liquidGlassMode = liquidGlassMode,
     ) {
         CompositionLocalProvider(LocalPrismOverlayHost provides hostState) {
             Box(modifier = Modifier.fillMaxSize()) {

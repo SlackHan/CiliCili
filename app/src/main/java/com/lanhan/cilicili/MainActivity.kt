@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
                 colorStyle = settings.colorStyle,
                 seedColorArgb = settings.seedColorArgb,
                 pureBlack = settings.pureBlack,
-                liquidGlass = settings.liquidGlass,
+                liquidGlassMode = settings.liquidGlassMode,
                 dynamicColor = settings.dynamicColor,
             ) {
                 CiliMainApp(

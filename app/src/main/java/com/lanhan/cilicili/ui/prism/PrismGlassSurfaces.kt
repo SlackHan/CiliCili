@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.ui.theme.PrismTheme
 import kotlin.math.min
 
@@ -58,6 +59,7 @@ fun PrismGlassSurface(
     useLiveBackdrop: Boolean = false,
     backdropOverride: LiquidGlassBackdropState? = null,
     rootOffsetOverride: Offset? = null,
+    tintOverride: Color? = null,
     shadowElevation: Dp = defaultGlassShadow(kind),
     rimIntensity: Float = 1f,
     touchGlowCenter: Offset? = null,
@@ -68,8 +70,14 @@ fun PrismGlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scheme = PrismTheme.colors
-    val glassEnabled = LocalLiquidGlassEnabled.current
-    val backdropState = backdropOverride ?: LocalLiquidGlassBackdrop.current
+    val glassMode = LocalLiquidGlassMode.current
+    val glassEnabled = LocalLiquidGlassEnabled.current && glassMode != LiquidGlassMode.NONE
+    val ultra = glassMode == LiquidGlassMode.ULTRA
+    val backdropState = backdropOverride ?: when (kind) {
+        LiquidGlassKind.BarButton, LiquidGlassKind.Pill, LiquidGlassKind.TintedPill ->
+            LocalBarGlassBackdrop.current ?: LocalLiquidGlassBackdrop.current
+        else -> LocalLiquidGlassBackdrop.current
+    }
     val density = LocalDensity.current
 
     val canSampleLive = canSampleLiveBackdrop(
@@ -78,7 +86,12 @@ fun PrismGlassSurface(
         hasBackdrop = backdropState != null,
     )
 
-    val effectiveShadowElevation = if (glassEnabled && kind == LiquidGlassKind.Dock) {
+    // Never place a hardware drop shadow under translucent BarButton/Pill glass:
+    // the shadow shows straight through the glass interior as muddy gray noise (FlClash rule).
+    val isBarChrome = kind == LiquidGlassKind.BarButton ||
+        kind == LiquidGlassKind.Pill ||
+        kind == LiquidGlassKind.TintedPill
+    val effectiveShadowElevation = if (glassEnabled && (kind == LiquidGlassKind.Dock || isBarChrome)) {
         0.dp
     } else {
         shadowElevation
@@ -113,7 +126,7 @@ fun PrismGlassSurface(
     }
 
     if (!glassEnabled) {
-        val solidColor = SurfaceLevel.floatingOf(scheme).colorOf(scheme)
+        val solidColor = tintOverride ?: SurfaceLevel.floatingOf(scheme).colorOf(scheme)
         Box(
             modifier = modifier
                 .then(
@@ -141,78 +154,40 @@ fun PrismGlassSurface(
 
     val isDock = kind == LiquidGlassKind.Dock
     val isOverlayMenuOrDialog = kind == LiquidGlassKind.Menu || kind == LiquidGlassKind.Dialog
-    // FlClash LiquidGlassStyle.pill / .menu / .alert calibrated for Android 12-15.
-    // A whisper 1.8dp base blur on Dock prevents jagged sharp glyph bends inside curved corners.
-    val blurDp = when (kind) {
-        LiquidGlassKind.Dock -> 1.8.dp
-        LiquidGlassKind.Dialog -> 16.dp
-        LiquidGlassKind.Menu -> 16.dp
-        LiquidGlassKind.BarButton -> 10.dp
-        LiquidGlassKind.Pill -> 10.dp
-    }
-    val hazeBlurDp = if (isDock) 16.dp else 0.dp
-    val hazeShare = when {
-        !isDock -> 0f
-        scheme.isDark -> 0.86f
-        else -> 0.82f
-    }
-    val saturation = when {
-        isDock && scheme.isDark -> 1.925f
-        isDock -> 2.1f
-        isOverlayMenuOrDialog && scheme.isDark -> 1.75f
-        isOverlayMenuOrDialog -> 1.95f
-        else -> 1.48f
-    }
-    val brightness = when {
-        isOverlayMenuOrDialog && scheme.isDark -> 1.18f
-        isOverlayMenuOrDialog -> 1.03f
-        else -> 1f
-    }
-    val contrast = when {
-        isOverlayMenuOrDialog && scheme.isDark -> -0.32f
-        else -> 0f
-    }
-    val refractionHeightDp = when (kind) {
-        LiquidGlassKind.Dock -> 14.dp
-        LiquidGlassKind.Menu -> 13.dp
-        LiquidGlassKind.Dialog -> 15.dp
-        LiquidGlassKind.BarButton -> 12.dp
-        LiquidGlassKind.Pill -> 10.dp
-    }
-    val refractionAmountDp = when (kind) {
-        LiquidGlassKind.Dock -> 14.dp
-        LiquidGlassKind.Menu -> 9.dp
-        LiquidGlassKind.Dialog -> 11.dp
-        LiquidGlassKind.BarButton -> 12.dp
-        LiquidGlassKind.Pill -> 10.dp
-    }
-    val dispersionDp = when {
-        kind == LiquidGlassKind.Menu -> 1.3.dp
-        kind == LiquidGlassKind.Dialog -> 1.6.dp
-        kind == LiquidGlassKind.Dock -> 0.9.dp
-        else -> 0.dp
-    }
+    val isTinted = kind == LiquidGlassKind.TintedPill
+    val optics = resolveGlassOptics(kind = kind, mode = glassMode, isDark = scheme.isDark)
+    val blurDp = optics.blurDp
+    val hazeBlurDp = optics.hazeBlurDp
+    val hazeShare = optics.hazeShare
+    val saturation = optics.saturation
+    val brightness = optics.brightness
+    val contrast = optics.contrast
+    val refractionHeightDp = optics.refractionHeightDp
+    val refractionAmountDp = optics.refractionAmountDp
+    val dispersionDp = optics.dispersionDp
 
-    // Exact FlClash LiquidGlassStyle tints when live backdrop is active (same-window OverlayHost),
+    // Exact FlClash LiquidGlassStyle tints when live backdrop is active,
     // and safe high-opacity fallback only when live backdrop cannot be sampled (API 26-30).
-    val containerTint = if (scheme.isDark) {
+    val containerTint = if (isTinted && tintOverride != null) {
+        tintOverride.copy(alpha = if (canSampleLive) 0.86f else 0.94f)
+    } else if (scheme.isDark) {
         when {
-            isDock && canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.56f)
+            isDock && canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.50f)
             isDock -> darkGlassTint(scheme).copy(alpha = 0.80f)
-            kind == LiquidGlassKind.Menu && canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.70f)
-            kind == LiquidGlassKind.Dialog && canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.66f)
-            canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.62f)
+            kind == LiquidGlassKind.Menu && canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.66f)
+            kind == LiquidGlassKind.Dialog && canSampleLive -> darkGlassTint(scheme).copy(alpha = 0.64f)
+            canSampleLive -> darkGlassTint(scheme).copy(alpha = if (glassMode == LiquidGlassMode.ULTRA) 0.54f else 0.62f)
             kind == LiquidGlassKind.Dialog -> darkGlassTint(scheme).copy(alpha = 0.96f)
             kind == LiquidGlassKind.Menu -> darkGlassTint(scheme).copy(alpha = 0.94f)
             else -> darkGlassTint(scheme).copy(alpha = 0.84f)
         }
     } else {
         when {
-            isDock && canSampleLive -> Color(0x93F4F4F4)
+            isDock && canSampleLive -> Color(0x90F4F4F4)
             isDock -> Color(0xD8F4F4F4)
-            kind == LiquidGlassKind.Menu && canSampleLive -> scheme.surfaceBright.copy(alpha = 0.58f)
-            kind == LiquidGlassKind.Dialog && canSampleLive -> scheme.surfaceBright.copy(alpha = 0.62f)
-            canSampleLive -> Color(0x8AFDFDFD)
+            kind == LiquidGlassKind.Menu && canSampleLive -> scheme.surfaceBright.copy(alpha = 0.56f)
+            kind == LiquidGlassKind.Dialog && canSampleLive -> scheme.surfaceBright.copy(alpha = 0.60f)
+            canSampleLive -> Color(if (glassMode == LiquidGlassMode.ULTRA) 0x62F8F9FA else 0x85F6F7F8)
             kind == LiquidGlassKind.Dialog -> Color(0xFAFFFFFF)
             kind == LiquidGlassKind.Menu -> Color(0xF6FFFFFF)
             else -> Color(0xE0FCFCFE)
@@ -250,6 +225,35 @@ fun PrismGlassSurface(
                     Modifier
                 },
             )
+            .drawWithContent {
+                // Cast bar-chrome soft shadow strictly OUTSIDE the glass outline so zero gray haze bleeds inside.
+                if (isBarChrome && shadowElevation > 0.dp) {
+                    val outPath = shape.toGlassPath(size, layoutDirection, density)
+                    val blurPx = with(density) { (shadowElevation * 1.4f).toPx().coerceAtLeast(1f) }
+                    val offsetYPx = with(density) { 2.5.dp.toPx() }
+                    val pad = blurPx * 3f + offsetYPx
+                    val outside = Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(Rect(-pad, -pad, size.width + pad, size.height + pad))
+                        addPath(outPath)
+                    }
+                    clipPath(outside) {
+                        drawIntoCanvas { canvas ->
+                            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.Black.copy(
+                                    alpha = if (scheme.isDark) 0.28f else 0.065f,
+                                ).toArgb()
+                                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                            }
+                            canvas.nativeCanvas.save()
+                            canvas.nativeCanvas.translate(0f, offsetYPx)
+                            canvas.nativeCanvas.drawPath(outPath.asAndroidPath(), paint)
+                            canvas.nativeCanvas.restore()
+                        }
+                    }
+                }
+                drawContent()
+            }
             .clip(shape)
             .onGloballyPositioned { coords ->
                 myRootOffset = coords.positionInRoot()
@@ -312,13 +316,13 @@ fun PrismGlassSurface(
                 // 2) FlClash tint fill
                 drawRect(color = containerTint)
 
-                // 3) Subtle pointer touch glow (FlClash LiquidGlassGlow: peak 0.06, wash 0.7)
+                // 3) Subtle pointer touch glow (FlClash LiquidGlassGlow: peak 0.06 Dock / 0.14 BarButton, wash 0.7)
                 if (touchGlowStrength > 0.001f && touchGlowCenter != null && touchGlowReachPx > 1f) {
-                    val washAlpha = touchGlowStrength * 0.7f
+                    val washAlpha = touchGlowStrength * (if (isDock) 0.7f else 0.45f)
                     drawRect(color = Color.White.copy(alpha = washAlpha))
                     drawRect(
                         brush = Brush.radialGradient(
-                            0.0f to Color.White.copy(alpha = touchGlowStrength * 0.6f),
+                            0.0f to Color.White.copy(alpha = touchGlowStrength * 0.7f),
                             1.0f to Color.Transparent,
                             center = touchGlowCenter,
                             radius = touchGlowReachPx,
@@ -349,15 +353,13 @@ fun PrismGlassSurface(
                             else -> min(size.width, size.height) * 0.5f
                         },
                     )
-                    else -> drawOpticalGlassBevel(
+                    else -> drawFlClashBarRim(
                         outlinePath = outlinePath,
                         isDark = scheme.isDark,
-                        intensity = when (kind) {
-                            LiquidGlassKind.BarButton -> 0.85f
-                            LiquidGlassKind.Pill -> 0.78f
-                            else -> 0f
-                        } * rimIntensity,
+                        isTinted = isTinted,
+                        intensity = rimIntensity,
                         density = density,
+                        ultra = ultra,
                     )
                 }
             }
@@ -388,6 +390,8 @@ internal fun PrismLensGlass(
     if (amount <= 1f / 255f || lensRect.width <= 1f || lensRect.height <= 1f) return
 
     val scheme = PrismTheme.colors
+    val glassMode = LocalLiquidGlassMode.current
+    val ultra = glassMode == LiquidGlassMode.ULTRA
     val backdropState = LocalLiquidGlassBackdrop.current
     val density = LocalDensity.current
     val canSampleLive = canSampleLiveLensBackdrop(hasBackdrop = backdropState != null)
@@ -402,11 +406,11 @@ internal fun PrismLensGlass(
     val shadowAlpha = 0.055f * shadowStrength * amount
     val shadowBlurPx = with(density) { 5.dp.toPx() }
     val shadowOffsetYPx = with(density) { 8.dp.toPx() }
-    val lensBlurPx = with(density) { 9.dp.toPx() }
+    val lensBlurPx = with(density) { (if (ultra) 5.5.dp else 10.dp).toPx() }
     val bevelPx = with(density) { 5.5.dp.toPx() }
     val refractionPx = with(density) { (-4.3f * amount).dp.toPx() }
-    val dispersionPx = with(density) { (5.8f * amount).dp.toPx() }
-    val brightness = 1f + (if (scheme.isDark) 0.28f else 0f) * amount
+    val dispersionPx = with(density) { (if (ultra) 6.2f * amount else 0f).dp.toPx() }
+    val brightness = 1f + (if (scheme.isDark) 0.30f else 0f) * amount
 
     Box(
         modifier = modifier
@@ -469,7 +473,7 @@ internal fun PrismLensGlass(
                             brightness = brightness,
                         )
                         lensLayer.renderEffect = effect.asComposeRenderEffect()
-                        lensLayer.alpha = 0.44f * amount
+                        lensLayer.alpha = (if (ultra) 0.56f else 0.36f) * amount
                         lensLayer.record(
                             size = IntSize(
                                 width = lensRect.width.toInt().coerceAtLeast(1),

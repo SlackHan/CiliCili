@@ -304,6 +304,17 @@ object CiliIcons {
         }
     }
 
+    /** Balanced iOS-style horizontal ellipsis for top-bar pill capsules paired with `+`. */
+    val MoreHoriz: ImageVector by lazy {
+        iconBuilder("MoreHoriz") {
+            path(fill = ink) {
+                moveTo(5.6f, 10.25f); arcToRelative(1.75f, 1.75f, 0f, true, true, 0f, 3.5f); arcToRelative(1.75f, 1.75f, 0f, true, true, 0f, -3.5f)
+                moveTo(12f, 10.25f); arcToRelative(1.75f, 1.75f, 0f, true, true, 0f, 3.5f); arcToRelative(1.75f, 1.75f, 0f, true, true, 0f, -3.5f)
+                moveTo(18.4f, 10.25f); arcToRelative(1.75f, 1.75f, 0f, true, true, 0f, 3.5f); arcToRelative(1.75f, 1.75f, 0f, true, true, 0f, -3.5f)
+            }
+        }
+    }
+
     /** Apple SF `arrow.up.arrow.down` dual vertical sort arrows — clean & legible at 14-18.dp. */
     val Sort: ImageVector by lazy {
         iconBuilder("Sort") {

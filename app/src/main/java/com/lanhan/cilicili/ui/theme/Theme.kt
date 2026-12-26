@@ -11,8 +11,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.lanhan.cilicili.domain.model.ColorStyle
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.ui.prism.LocalLiquidGlassEnabled
+import com.lanhan.cilicili.ui.prism.LocalLiquidGlassMode
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismColorScheme
 import com.lanhan.cilicili.ui.prism.PrismShape
@@ -45,7 +47,7 @@ fun CiliTheme(
     colorStyle: ColorStyle = ColorStyle.VIVID,
     seedColorArgb: Long = 0xFF007AFFL,
     pureBlack: Boolean = false,
-    liquidGlass: Boolean = true,
+    liquidGlassMode: LiquidGlassMode = LiquidGlassMode.ULTRA,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
@@ -81,7 +83,8 @@ fun CiliTheme(
     CompositionLocalProvider(
         LocalPrismColors provides prismColors,
         LocalSurfaceLevel provides SurfaceLevel.Page,
-        LocalLiquidGlassEnabled provides liquidGlass,
+        LocalLiquidGlassMode provides liquidGlassMode,
+        LocalLiquidGlassEnabled provides (liquidGlassMode != LiquidGlassMode.NONE),
     ) {
         MaterialTheme(
             colorScheme = materialScheme,

@@ -46,6 +46,7 @@ import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismCorner
 import com.lanhan.cilicili.ui.prism.PrismEmptyState
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
+import com.lanhan.cilicili.ui.prism.PrismFloatingHeaderScaffold
 import com.lanhan.cilicili.ui.prism.PrismIconButton
 import com.lanhan.cilicili.ui.prism.PrismPillChip
 import com.lanhan.cilicili.ui.prism.PrismSearchField
@@ -115,65 +116,70 @@ internal fun SearchResultsBody(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Pinned compact top search bar only — filter strip scrolls away with content (Scheme D)
-        PrismTopBar(
-            navigationIcon = {
-                PrismIconButton(
-                    icon = CiliIcons.ArrowBack,
-                    contentDescription = "返回首页",
-                    onClick = onBackHome,
-                    size = 40.dp,
-                )
-            },
-            title = {
-                PrismSearchField(
-                    value = state.query,
-                    onValueChange = onQueryChange,
-                    placeholder = "搜索…",
-                    modifier = Modifier.fillMaxWidth(),
-                    height = 40.dp,
-                    containerColor = if (stealth) scheme.stealthWash else LocalSurfaceLevel.current.next.colorOf(scheme),
-                    leading = { SearchLeadingGlyph(incognitoMode = stealth, iconSize = 17.dp, label = "resultsPrompt") },
-                    onImeAction = onSubmitSearch,
-                )
-            },
-            actions = {
-                val queryDirty = state.query.trim() != state.activeKeyword.trim()
-                PrismFilledButton(
-                    text = if (state.isSearching) "停止" else "搜索",
-                    onClick = { if (state.isSearching) onCancelSearch() else onSubmitSearch() },
-                    height = 40.dp,
-                    containerColor = when {
-                        state.isSearching -> scheme.onSurface
-                        queryDirty -> scheme.primary
-                        else -> LocalSurfaceLevel.current.next.colorOf(scheme)
-                    },
-                    contentColor = when {
-                        state.isSearching -> scheme.pageBackground
-                        queryDirty -> scheme.onPrimary
-                        else -> scheme.onSurfaceVariant
-                    },
-                )
-            },
-        )
-
-        AnimatedVisibility(
-            visible = state.isSearching || state.isLoadingMore,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(180)),
-        ) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .height(2.dp)
-                    .clip(PrismShape.full),
-                color = scheme.primary,
-                trackColor = scheme.surfaceContainerHighest.copy(alpha = 0.65f),
+    PrismFloatingHeaderScaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            PrismTopBar(
+                navigationIcon = {
+                    PrismIconButton(
+                        icon = CiliIcons.ArrowBack,
+                        contentDescription = "返回首页",
+                        onClick = onBackHome,
+                        size = 40.dp,
+                    )
+                },
+                title = {
+                    PrismSearchField(
+                        value = state.query,
+                        onValueChange = onQueryChange,
+                        placeholder = "搜索…",
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 40.dp,
+                        containerColor = if (stealth) scheme.stealthWash else LocalSurfaceLevel.current.next.colorOf(scheme),
+                        leading = { SearchLeadingGlyph(incognitoMode = stealth, iconSize = 17.dp, label = "resultsPrompt") },
+                        onImeAction = onSubmitSearch,
+                        useGlass = !stealth,
+                    )
+                },
+                actions = {
+                    val queryDirty = state.query.trim() != state.activeKeyword.trim()
+                    PrismFilledButton(
+                        text = if (state.isSearching) "停止" else "搜索",
+                        onClick = { if (state.isSearching) onCancelSearch() else onSubmitSearch() },
+                        height = 40.dp,
+                        useGlass = state.isSearching || queryDirty,
+                        containerColor = when {
+                            state.isSearching -> scheme.onSurface
+                            queryDirty -> scheme.primary
+                            else -> LocalSurfaceLevel.current.next.colorOf(scheme)
+                        },
+                        contentColor = when {
+                            state.isSearching -> scheme.pageBackground
+                            queryDirty -> scheme.onPrimary
+                            else -> scheme.onSurfaceVariant
+                        },
+                    )
+                },
             )
-        }
-
+        },
+        topOverlay = {
+            AnimatedVisibility(
+                visible = state.isSearching || state.isLoadingMore,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(180)),
+            ) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .height(2.dp)
+                        .clip(PrismShape.full),
+                    color = scheme.primary,
+                    trackColor = scheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                )
+            }
+        },
+    ) { topContentPadding ->
         val hitSiteCount = state.siteStates.count {
             it.status is SiteSearchStatus.Success && it.status.count > 0
         }
@@ -190,7 +196,7 @@ internal fun SearchResultsBody(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = dockClearance),
+            contentPadding = PaddingValues(top = topContentPadding + 4.dp, bottom = dockClearance),
         ) {
             // Scroll-away filter chip strip + collapsible secondary filter bar
             item(key = "results_filter_header") {

@@ -3,7 +3,6 @@ package com.lanhan.cilicili.ui.search
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -14,7 +13,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,14 +42,19 @@ import com.lanhan.cilicili.domain.model.SiteExecutionState
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
 import com.lanhan.cilicili.ui.components.CiliIcons
+import com.lanhan.cilicili.ui.prism.LiquidGlassKind
+import com.lanhan.cilicili.ui.prism.LocalLiquidGlassEnabled
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismDropdownItem
 import com.lanhan.cilicili.ui.prism.PrismDropdownMenu
+import com.lanhan.cilicili.ui.prism.PrismGlassSurface
 import com.lanhan.cilicili.ui.prism.PrismPillChip
 import com.lanhan.cilicili.ui.prism.PrismPopupAnchorState
 import com.lanhan.cilicili.ui.prism.PrismSelectionCheck
 import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTypography
+import com.lanhan.cilicili.ui.prism.prismElasticPress
+import com.lanhan.cilicili.ui.prism.rememberPrismElasticPressState
 import com.lanhan.cilicili.ui.theme.PrismTheme
 
 /**
@@ -156,6 +158,7 @@ internal fun BookmarksEntryBadge(
     modifier: Modifier = Modifier,
 ) {
     val scheme = PrismTheme.colors
+    val glassEnabled = LocalLiquidGlassEnabled.current
     val hasItems = count > 0
     val bg by animateColorAsState(
         targetValue = if (hasItems) scheme.primary else LocalSurfaceLevel.current.next.colorOf(scheme),
@@ -168,45 +171,73 @@ internal fun BookmarksEntryBadge(
         label = "bookmarkBadgeFg",
     )
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 560f),
-        label = "bookmarkBadgeScale",
-    )
+    val pressState = rememberPrismElasticPressState()
 
-    Box(
-        modifier = modifier
-            .height(36.dp)
-            .scale(scale)
-            .clip(PrismShape.full)
-            .background(bg)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = if (hasItems) 11.dp else 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = if (hasItems) CiliIcons.Bookmark else CiliIcons.BookmarkOutline,
-                contentDescription = "收藏",
-                tint = fg,
-                modifier = Modifier.size(16.dp),
-            )
-            if (hasItems) {
-                Text(
-                    text = "$count",
-                    style = PrismTypography.tabularCaption.copy(fontWeight = FontWeight.SemiBold),
-                    color = fg,
-                    maxLines = 1,
+    val badgeContent: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .height(40.dp)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
                 )
+                .padding(horizontal = if (hasItems) 12.dp else 11.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = if (hasItems) CiliIcons.Bookmark else CiliIcons.BookmarkOutline,
+                    contentDescription = "收藏",
+                    tint = fg,
+                    modifier = Modifier.size(16.dp),
+                )
+                if (hasItems) {
+                    Text(
+                        text = "$count",
+                        style = PrismTypography.tabularCaption.copy(fontWeight = FontWeight.SemiBold),
+                        color = fg,
+                        maxLines = 1,
+                    )
+                }
             }
+        }
+    }
+
+    if (glassEnabled) {
+        PrismGlassSurface(
+            modifier = modifier
+                .height(40.dp)
+                .prismElasticPress(
+                    state = pressState,
+                    maxGrowth = 12.dp,
+                    pullEnabled = true,
+                    enableGlow = true,
+                ),
+            shape = PrismShape.full,
+            kind = if (hasItems) LiquidGlassKind.TintedPill else LiquidGlassKind.BarButton,
+            useLiveBackdrop = true,
+            tintOverride = if (hasItems) scheme.primary else null,
+            shadowElevation = if (scheme.isDark) 5.dp else 4.dp,
+            touchGlowCenter = pressState.glowCenter,
+            touchGlowStrength = 0.14f * pressState.glow.value * pressState.glow.value,
+            touchGlowReachPx = 76f * (1f + 3f * pressState.glowSpread.value),
+        ) {
+            badgeContent()
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .height(40.dp)
+                .prismElasticPress(state = pressState, maxGrowth = 10.dp, pullEnabled = false)
+                .clip(PrismShape.full)
+                .background(bg),
+            contentAlignment = Alignment.Center,
+        ) {
+            badgeContent()
         }
     }
 }

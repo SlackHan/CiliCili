@@ -120,6 +120,8 @@ class DesignSystemLintTest {
             "ui/prism/PrismAlertDialog.kt",
             "ui/prism/PrismBottomSheet.kt",
             "ui/prism/PrismNavigationDock.kt",
+            "ui/prism/PrismElasticPress.kt",
+            "ui/prism/PrismControls.kt",
         )
         val violations = mutableListOf<String>()
         files.forEach { rel ->

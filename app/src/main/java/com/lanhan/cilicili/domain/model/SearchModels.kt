@@ -158,6 +158,12 @@ enum class ColorStyle(val label: String, val description: String) {
     MONOCHROME("单色", "去除色相，仅保留纯粹明暗层次"),
 }
 
+enum class LiquidGlassMode(val label: String) {
+    NONE("无"),
+    STANDARD("标准"),
+    ULTRA("极致"),
+}
+
 enum class ProxyMode(val label: String) {
     DIRECT("直连"),
     HTTP("HTTP"),

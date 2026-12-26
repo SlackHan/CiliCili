@@ -65,6 +65,7 @@ import com.lanhan.cilicili.ui.theme.PrismTheme
 internal fun SearchHomeBody(
     state: SearchUiState,
     showSortMenu: Boolean,
+    topContentPadding: androidx.compose.ui.unit.Dp,
     dockClearance: androidx.compose.ui.unit.Dp,
     onToggleSortMenu: (Boolean) -> Unit,
     onQueryChange: (String) -> Unit,
@@ -87,7 +88,7 @@ internal fun SearchHomeBody(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 18.dp, bottom = dockClearance),
+        contentPadding = PaddingValues(top = topContentPadding + 14.dp, bottom = dockClearance),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         // Minimal Hero Search Command Stage (zero layout shift on stealth toggle)

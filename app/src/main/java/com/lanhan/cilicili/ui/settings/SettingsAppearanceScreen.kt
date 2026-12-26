@@ -38,12 +38,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanhan.cilicili.domain.model.ColorStyle
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.ui.components.CiliIcons
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PresetSeedColors
 import com.lanhan.cilicili.ui.prism.PrismCard
 import com.lanhan.cilicili.ui.prism.PrismDivider
+import com.lanhan.cilicili.ui.prism.PrismFloatingHeaderScaffold
 import com.lanhan.cilicili.ui.prism.PrismGlyphBadge
 import com.lanhan.cilicili.ui.prism.darkGlassTint
 import com.lanhan.cilicili.ui.prism.dockPlatterColor
@@ -72,38 +74,37 @@ fun SettingsAppearanceScreen(
     var showHexDialog by remember { mutableStateOf(false) }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(scheme.pageBackground),
-    ) {
-        PrismTopBar(
-            navigationIcon = {
-                PrismIconButton(
-                    icon = CiliIcons.ArrowBack,
-                    contentDescription = "返回",
-                    onClick = onBack,
-                    size = 38.dp,
-                )
-            },
-            title = {
-                Text(
-                    text = "外观",
-                    style = PrismTypography.title2,
-                    color = scheme.onSurface,
-                )
-            },
-        )
-
+    PrismFloatingHeaderScaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            PrismTopBar(
+                navigationIcon = {
+                    PrismIconButton(
+                        icon = CiliIcons.ArrowBack,
+                        contentDescription = "返回",
+                        onClick = onBack,
+                        size = 40.dp,
+                    )
+                },
+                title = {
+                    Text(
+                        text = "外观",
+                        style = PrismTypography.title2,
+                        color = scheme.onSurface,
+                    )
+                },
+            )
+        },
+    ) { topContentPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 28.dp + bottomInset),
+                .padding(top = topContentPadding + 8.dp, bottom = 28.dp + bottomInset),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             AppearanceLivePreviewCard(
-                liquidGlass = settings.liquidGlass,
+                liquidGlassMode = settings.liquidGlassMode,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
 
@@ -251,17 +252,29 @@ fun SettingsAppearanceScreen(
             }
 
             PrismGroupedSection {
-                PrismListRow(
-                    title = "液态玻璃",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Sparkle) },
-                    trailing = {
-                        PrismSwitch(
-                            checked = settings.liquidGlass,
-                            onCheckedChange = viewModel::setLiquidGlass,
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        PrismGlyphBadge(icon = CiliIcons.Sparkle)
+                        Text(
+                            text = "液态玻璃",
+                            style = PrismTypography.bodyMedium,
+                            color = scheme.onSurface,
                         )
-                    },
-                    onClick = { viewModel.setLiquidGlass(!settings.liquidGlass) },
-                )
+                    }
+                    PrismSegmentedControl(
+                        options = LiquidGlassMode.entries.map { it to it.label },
+                        selected = settings.liquidGlassMode,
+                        onSelect = viewModel::setLiquidGlassMode,
+                    )
+                }
 
                 PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
 
@@ -310,10 +323,12 @@ fun SettingsAppearanceScreen(
 
 @Composable
 private fun AppearanceLivePreviewCard(
-    liquidGlass: Boolean,
+    liquidGlassMode: LiquidGlassMode,
     modifier: Modifier = Modifier,
 ) {
     val scheme = PrismTheme.colors
+    val liquidGlass = liquidGlassMode != LiquidGlassMode.NONE
+    val ultra = liquidGlassMode == LiquidGlassMode.ULTRA
     // Clear contrast against Page background in both light mode and OLED pure black dark mode.
     val stageColor = if (scheme.isDark) {
         SurfaceLevel.Card.colorOf(scheme)
@@ -327,7 +342,8 @@ private fun AppearanceLivePreviewCard(
     }
     val insetColor = SurfaceLevel.Inset.colorOf(scheme)
     val miniDockBg = if (liquidGlass) {
-        if (scheme.isDark) darkGlassTint(scheme).copy(alpha = 0.48f) else Color(0x93F4F4F4)
+        if (scheme.isDark) darkGlassTint(scheme).copy(alpha = if (ultra) 0.44f else 0.62f)
+        else Color(if (ultra) 0x80F4F4F4 else 0xB8F4F4F4)
     } else {
         SurfaceLevel.floatingOf(scheme).colorOf(scheme)
     }
@@ -428,12 +444,24 @@ private fun AppearanceLivePreviewCard(
                         .then(
                             if (liquidGlass) {
                                 Modifier.border(
-                                    0.65.dp,
+                                    if (ultra) 0.85.dp else 0.65.dp,
                                     androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        0.0f to Color.White.copy(alpha = if (scheme.isDark) 0.16f else 0.54f),
-                                        0.24f to Color.Transparent,
-                                        0.76f to Color.Transparent,
-                                        1.0f to Color.White.copy(alpha = if (scheme.isDark) 0.14f else 0.42f),
+                                        0.0f to Color.White.copy(
+                                            alpha = if (scheme.isDark) {
+                                                if (ultra) 0.28f else 0.14f
+                                            } else {
+                                                if (ultra) 0.78f else 0.46f
+                                            },
+                                        ),
+                                        0.26f to Color.Transparent,
+                                        0.74f to Color.Transparent,
+                                        1.0f to Color.White.copy(
+                                            alpha = if (scheme.isDark) {
+                                                if (ultra) 0.22f else 0.12f
+                                            } else {
+                                                if (ultra) 0.62f else 0.36f
+                                            },
+                                        ),
                                     ),
                                     PrismShape.full,
                                 )

@@ -8,6 +8,7 @@ import com.lanhan.cilicili.domain.model.AppSettings
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.domain.port.SearchHistoryStore
@@ -111,8 +112,8 @@ class SettingsViewModel(
         viewModelScope.launch { settingsStore.setPureBlack(enabled) }
     }
 
-    fun setLiquidGlass(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setLiquidGlass(enabled) }
+    fun setLiquidGlassMode(mode: LiquidGlassMode) {
+        viewModelScope.launch { settingsStore.setLiquidGlassMode(mode) }
     }
 
     fun setDynamicColor(enabled: Boolean) {

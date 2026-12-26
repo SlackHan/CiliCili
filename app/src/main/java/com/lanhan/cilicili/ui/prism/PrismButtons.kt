@@ -25,26 +25,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lanhan.cilicili.ui.theme.PrismTheme
 
+private const val ButtonGlowPeak = 0.14f
+private const val ButtonGlowGrowth = 3f
+private val ButtonGlowReach = 32.dp
+
 /**
- * Capsule primary filled action button with tactile spring press scale & fade.
+ * Capsule primary filled action button with FlClash `ElasticPress` outward swell,
+ * rubber-band finger pull, and optional live tinted Liquid Glass (`LiquidGlassStyle.tinted`).
  */
 @Composable
 fun PrismFilledButton(
@@ -56,42 +57,37 @@ fun PrismFilledButton(
     contentColor: Color = PrismTheme.colors.onPrimary,
     height: Dp = 44.dp,
     leadingIcon: ImageVector? = null,
+    useGlass: Boolean = false,
 ) {
+    val scheme = PrismTheme.colors
+    val density = LocalDensity.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val pressState = rememberPrismElasticPressState()
+    val glowReachBasePx = with(density) { ButtonGlowReach.toPx() }
     val alpha by animateFloatAsState(
         targetValue = when {
             !enabled -> 0.42f
-            pressed -> 0.84f
+            pressed && !useGlass -> 0.86f
             else -> 1f
         },
         animationSpec = spring(stiffness = 620f),
         label = "filledBtnAlpha",
     )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 560f),
-        label = "filledBtnScale",
-    )
 
-    Box(
-        modifier = modifier
-            .height(height)
-            .scale(scale)
-            .alpha(alpha)
-            .clip(PrismShape.full)
-            .background(containerColor)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
+            modifier = Modifier
+                .height(height)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -112,11 +108,53 @@ fun PrismFilledButton(
             )
         }
     }
+
+    if (useGlass && glassEnabled) {
+        PrismGlassSurface(
+            modifier = modifier
+                .height(height)
+                .alpha(if (enabled) 1f else 0.42f)
+                .prismElasticPress(
+                    state = pressState,
+                    enabled = enabled,
+                    maxGrowth = 12.dp,
+                    pullEnabled = true,
+                    enableGlow = true,
+                ),
+            shape = PrismShape.full,
+            kind = LiquidGlassKind.TintedPill,
+            useLiveBackdrop = true,
+            tintOverride = containerColor,
+            shadowElevation = if (scheme.isDark) 5.dp else 4.dp,
+            touchGlowCenter = pressState.glowCenter,
+            touchGlowStrength = ButtonGlowPeak * pressState.glow.value * pressState.glow.value,
+            touchGlowReachPx = glowReachBasePx * (1f + ButtonGlowGrowth * pressState.glowSpread.value),
+        ) {
+            rowContent()
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .height(height)
+                .prismElasticPress(
+                    state = pressState,
+                    enabled = enabled,
+                    maxGrowth = 10.dp,
+                    pullEnabled = false,
+                )
+                .alpha(alpha)
+                .clip(PrismShape.full)
+                .background(containerColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            rowContent()
+        }
+    }
 }
 
 /**
  * Capsule neutral secondary button automatically stepping one level above its parent surface,
- * with tactile spring press scale & fade.
+ * with FlClash outward elastic press feedback.
  */
 @Composable
 fun PrismTonalButton(
@@ -136,22 +174,21 @@ fun PrismTonalButton(
     val alpha by animateFloatAsState(
         targetValue = when {
             !enabled -> 0.42f
-            pressed -> 0.80f
+            pressed -> 0.84f
             else -> 1f
         },
         animationSpec = spring(stiffness = 620f),
         label = "tonalBtnAlpha",
     )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 560f),
-        label = "tonalBtnScale",
-    )
 
     Box(
         modifier = modifier
             .height(height)
-            .scale(scale)
+            .prismElasticPress(
+                enabled = enabled,
+                maxGrowth = 10.dp,
+                pullEnabled = false,
+            )
             .alpha(alpha)
             .clip(PrismShape.full)
             .background(bg)
@@ -189,8 +226,9 @@ fun PrismTonalButton(
 }
 
 /**
- * Borderless capsule pill chip with fluid color transitions, spring press feedback,
- * and optional subtle status dot breathing.
+ * Borderless capsule pill chip with fluid color transitions, outward elastic press swell
+ * (scroll-safe: releases cleanly when an ancestor scroll consumes the gesture), and optional
+ * subtle status dot breathing.
  */
 @Composable
 fun PrismPillChip(
@@ -225,12 +263,6 @@ fun PrismPillChip(
         label = "chipFg",
     )
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 560f),
-        label = "chipScale",
-    )
 
     val dotAlpha = if (pulseDot) {
         val transition = rememberInfiniteTransition(label = "chipDotPulse")
@@ -251,7 +283,10 @@ fun PrismPillChip(
     Box(
         modifier = modifier
             .height(height)
-            .scale(scale)
+            .prismElasticPress(
+                maxGrowth = 8.dp,
+                pullEnabled = false,
+            )
             .clip(PrismShape.full)
             .background(bg)
             .clickable(

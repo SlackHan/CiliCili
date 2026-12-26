@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
+import com.lanhan.cilicili.domain.model.LiquidGlassMode
 import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.ProxyMode
 import com.lanhan.cilicili.domain.model.SavedFilterTerm
@@ -43,6 +44,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         val SEED_COLOR_ARGB = longPreferencesKey("seed_color_argb")
         val PURE_BLACK = booleanPreferencesKey("pure_black")
         val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
+        val LIQUID_GLASS_MODE = stringPreferencesKey("liquid_glass_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val PRO_NODE_MODE = booleanPreferencesKey("pro_node_mode")
         val SUBSCRIPTION_URL = stringPreferencesKey("subscription_url")
@@ -79,7 +81,12 @@ class SettingsRepository(private val context: Context) : SettingsStore {
                 ?: ColorStyle.VIVID,
             seedColorArgb = prefs[Keys.SEED_COLOR_ARGB] ?: DEFAULT_SEED_COLOR_ARGB,
             pureBlack = prefs[Keys.PURE_BLACK] ?: false,
-            liquidGlass = prefs[Keys.LIQUID_GLASS] ?: true,
+            liquidGlassMode = prefs[Keys.LIQUID_GLASS_MODE]
+                ?.let { runCatching { LiquidGlassMode.valueOf(it) }.getOrNull() }
+                ?: when (prefs[Keys.LIQUID_GLASS]) {
+                    false -> LiquidGlassMode.NONE
+                    else -> LiquidGlassMode.ULTRA
+                },
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
             proNodeMode = prefs[Keys.PRO_NODE_MODE] ?: false,
             subscriptionUrl = prefs[Keys.SUBSCRIPTION_URL] ?: DEFAULT_SUBSCRIPTION_URL,
@@ -140,8 +147,11 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         context.dataStore.edit { it[Keys.PURE_BLACK] = enabled }
     }
 
-    override suspend fun setLiquidGlass(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.LIQUID_GLASS] = enabled }
+    override suspend fun setLiquidGlassMode(mode: LiquidGlassMode) {
+        context.dataStore.edit {
+            it[Keys.LIQUID_GLASS_MODE] = mode.name
+            it[Keys.LIQUID_GLASS] = mode != LiquidGlassMode.NONE
+        }
     }
 
     override suspend fun setDynamicColor(enabled: Boolean) {
