@@ -6,6 +6,7 @@ import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.MinSizeFilter
+import com.lanhan.cilicili.domain.model.SavedFilterTerm
 import com.lanhan.cilicili.domain.model.SearchFacetFilter
 import com.lanhan.cilicili.domain.model.SiteExecutionState
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
@@ -55,6 +56,7 @@ data class SearchUiState(
     val sortAscending: Boolean = false,
     val searchSessionId: Long = 0L,
     val facets: SearchFacetFilter = SearchFacetFilter(),
+    val savedFilterTerms: List<SavedFilterTerm> = emptyList(),
     val minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
     val secondaryFilterQuery: String = "",
     val selectedSiteName: String? = null,

@@ -122,13 +122,18 @@ class SearchPagePolishTest {
             multiSourceOnly = true,
             withSeedersOnly = true,
         )
-        assertEquals(6, facets.activeFacetCount)
-        val chips = activeFilterChipLabels(facets)
-        assertEquals(6, chips.size)
+        val saved = listOf(
+            com.lanhan.cilicili.domain.model.SavedFilterTerm("4K", isExclude = false, pinned = true),
+            com.lanhan.cilicili.domain.model.SavedFilterTerm("CAM", isExclude = true, pinned = false),
+        )
+        val chips = activeFilterChipLabels(facets, saved)
+        assertEquals(7, chips.size)
+        assertEquals(Triple("inc:4K", "4K", true), chips.first { it.first == "inc:4K" })
+        assertEquals(Triple("exc:CAM", "不含 CAM", false), chips.first { it.first == "exc:CAM" })
         assertEquals("20M–1G", chips.first { it.first == "size" }.second)
         assertEquals("2026-01-01 – 2026-12-26", chips.first { it.first == "date" }.second)
 
-        val cleared = chips.fold(facets) { acc, (key, _) -> removeActiveFilterChip(acc, key) }
+        val cleared = chips.fold(facets) { acc, (key, _, _) -> removeActiveFilterChip(acc, key) }
         assertEquals(0, cleared.activeFacetCount)
         assertEquals(setOf("BT4G"), cleared.selectedSiteNames)
     }

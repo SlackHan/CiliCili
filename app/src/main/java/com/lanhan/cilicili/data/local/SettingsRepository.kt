@@ -14,6 +14,8 @@ import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.ProxyMode
+import com.lanhan.cilicili.domain.model.SavedFilterTerm
+import com.lanhan.cilicili.domain.model.SavedFilterTermCodec
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.domain.port.SettingsStore
 import com.lanhan.cilicili.domain.subscription.SubscriptionSources
@@ -48,6 +50,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         val LAST_SUBSCRIPTION_SYNC_AT = longPreferencesKey("last_subscription_sync_at")
         val LAST_SUBSCRIPTION_SYNC_SUMMARY = stringPreferencesKey("last_subscription_sync_summary")
         val BUILT_IN_PUBLIC_SOURCES_SEEDED = booleanPreferencesKey("built_in_public_sources_seeded_v2")
+        val SAVED_FILTER_TERMS = stringPreferencesKey("saved_filter_terms_v1")
     }
 
     override val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -85,6 +88,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
             lastSubscriptionSyncAt = prefs[Keys.LAST_SUBSCRIPTION_SYNC_AT] ?: 0L,
             lastSubscriptionSyncSummary = prefs[Keys.LAST_SUBSCRIPTION_SYNC_SUMMARY].orEmpty(),
             builtInPublicSourcesSeeded = prefs[Keys.BUILT_IN_PUBLIC_SOURCES_SEEDED] ?: false,
+            savedFilterTerms = SavedFilterTermCodec.decode(prefs[Keys.SAVED_FILTER_TERMS]),
         )
     }
 
@@ -171,6 +175,10 @@ class SettingsRepository(private val context: Context) : SettingsStore {
 
     override suspend fun markBuiltInPublicSourcesSeeded() {
         context.dataStore.edit { it[Keys.BUILT_IN_PUBLIC_SOURCES_SEEDED] = true }
+    }
+
+    override suspend fun setSavedFilterTerms(terms: List<SavedFilterTerm>) {
+        context.dataStore.edit { it[Keys.SAVED_FILTER_TERMS] = SavedFilterTermCodec.encode(terms) }
     }
 
     companion object {

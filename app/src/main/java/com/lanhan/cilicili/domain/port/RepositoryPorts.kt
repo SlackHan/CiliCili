@@ -6,6 +6,7 @@ import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ProxyConfig
+import com.lanhan.cilicili.domain.model.SavedFilterTerm
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.ThemeMode
@@ -63,6 +64,7 @@ interface SettingsStore {
     suspend fun recordSubscriptionSync(timestampMs: Long, summary: String)
     suspend fun recordSubscriptionSyncFailure(summary: String)
     suspend fun markBuiltInPublicSourcesSeeded()
+    suspend fun setSavedFilterTerms(terms: List<SavedFilterTerm>)
 }
 
 interface BookmarkStore {

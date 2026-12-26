@@ -6,6 +6,7 @@ import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ProxyConfig
+import com.lanhan.cilicili.domain.model.SavedFilterTerm
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
@@ -156,6 +157,9 @@ class FakeSettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
     }
     override suspend fun markBuiltInPublicSourcesSeeded() = _settings.update {
         it.copy(builtInPublicSourcesSeeded = true)
+    }
+    override suspend fun setSavedFilterTerms(terms: List<SavedFilterTerm>) = _settings.update {
+        it.copy(savedFilterTerms = terms)
     }
 }
 

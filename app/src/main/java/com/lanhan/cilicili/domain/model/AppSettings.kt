@@ -26,6 +26,7 @@ data class AppSettings(
     val lastSubscriptionSyncAt: Long = 0L,
     val lastSubscriptionSyncSummary: String = "",
     val builtInPublicSourcesSeeded: Boolean = false,
+    val savedFilterTerms: List<SavedFilterTerm> = emptyList(),
 ) {
     companion object {
         const val DEFAULT_SEED_COLOR_ARGB = 0xFF007AFFL

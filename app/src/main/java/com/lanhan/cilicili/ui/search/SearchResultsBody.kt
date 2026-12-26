@@ -181,10 +181,10 @@ internal fun SearchResultsBody(
         val visibleSiteChips = remember(state.siteStates, state.facets.selectedSiteNames) {
             filterAndSortSiteChips(state.siteStates, state.facets.selectedSiteNames)
         }
-        val activeFacetChips = remember(state.facets) {
-            activeFilterChipLabels(state.facets)
+        val activeFacetChips = remember(state.facets, state.savedFilterTerms) {
+            activeFilterChipLabels(state.facets, state.savedFilterTerms)
         }
-        val activeFacetCount = state.facets.activeFacetCount
+        val activeFacetCount = activeFacetChips.size
         val results = state.displayedResults
 
         LazyColumn(
@@ -281,11 +281,12 @@ internal fun SearchResultsBody(
                             }
                         }
 
-                        activeFacetChips.forEach { (key, label) ->
+                        activeFacetChips.forEach { (key, label, isPinned) ->
                             PrismPillChip(
                                 text = "$label ×",
                                 selected = true,
                                 onClick = { onRemoveFacetChip(key) },
+                                leadingDotColor = if (isPinned) scheme.onPrimary else null,
                                 height = 33.dp,
                             )
                         }
@@ -318,7 +319,9 @@ internal fun SearchResultsBody(
                     ) {
                         PrismEmptyState(
                             icon = CiliIcons.Search,
-                            title = if (state.totalAggregatedCount > 0) {
+                            title = if (state.totalAggregatedCount > 0 && hasAnyFilter) {
+                                "已过滤 ${state.totalAggregatedCount} 条结果"
+                            } else if (state.totalAggregatedCount > 0) {
                                 "无匹配结果"
                             } else {
                                 "未找到「${state.activeKeyword}」"

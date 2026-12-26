@@ -224,11 +224,16 @@ fun SearchScreen(
     if (showFilterSheet) {
         SearchFilterBottomSheet(
             initialFacets = state.facets,
+            savedTerms = state.savedFilterTerms,
             relevantItems = state.relevantResults,
             isSearching = state.isSearching,
             hasAnyMultiSource = state.hasAnyMultiSource,
             hasAnySeeders = state.hasAnySeeders,
             missingDateCount = state.missingDateCount,
+            onAddSavedTerm = viewModel::addSavedFilterTerm,
+            onTogglePinTerm = viewModel::togglePinFilterTerm,
+            onFlipTermPolarity = viewModel::flipFilterTermPolarity,
+            onDeleteSavedTerm = viewModel::deleteFilterTerm,
             onApply = viewModel::applyFacets,
             onDismiss = { showFilterSheet = false },
         )

@@ -8,6 +8,7 @@ import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.MinSizeFilter
 import com.lanhan.cilicili.domain.model.RawSiteResult
+import com.lanhan.cilicili.domain.model.SavedFilterTermCodec
 import com.lanhan.cilicili.domain.model.SearchFacetFilter
 import com.lanhan.cilicili.domain.model.SiteExecutionState
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
@@ -199,6 +200,7 @@ class SearchViewModel(
             sortAscending = criteria.sortAscending,
             searchSessionId = shell.searchSessionId,
             facets = criteria.facets,
+            savedFilterTerms = userData.settings.savedFilterTerms,
             minSizeFilter = criteria.facets.minSizeFilter,
             secondaryFilterQuery = criteria.facets.secondaryQuery,
             selectedSiteName = criteria.facets.selectedSiteNames.firstOrNull(),
@@ -226,7 +228,24 @@ class SearchViewModel(
         _shellState.update { it.copy(query = newValue) }
     }
 
-    fun applyFacets(facets: SearchFacetFilter) { _filterCriteria.update { it.copy(facets = facets) } }
+    fun applyFacets(facets: SearchFacetFilter) {
+        _filterCriteria.update { it.copy(facets = facets) }
+        val updated = SavedFilterTermCodec.splitTokens(facets.secondaryQuery).fold(settingsFlow.value.savedFilterTerms) { acc, t ->
+            SavedFilterTermCodec.upsertTerm(acc, t, isExclude = false)
+        }.let { list ->
+            SavedFilterTermCodec.splitTokens(facets.excludeQuery).fold(list) { acc, t ->
+                SavedFilterTermCodec.upsertTerm(acc, t, isExclude = true)
+            }
+        }
+        if (updated != settingsFlow.value.savedFilterTerms) viewModelScope.launch { settingsStore.setSavedFilterTerms(updated) }
+    }
+    fun addSavedFilterTerm(raw: String, isExclude: Boolean) = viewModelScope.launch {
+        val next = SavedFilterTermCodec.splitTokens(raw).fold(settingsFlow.value.savedFilterTerms) { acc, t -> SavedFilterTermCodec.upsertTerm(acc, t, isExclude) }
+        settingsStore.setSavedFilterTerms(next)
+    }
+    fun togglePinFilterTerm(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.togglePinned(settingsFlow.value.savedFilterTerms, term)) }
+    fun flipFilterTermPolarity(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.flipPolarity(settingsFlow.value.savedFilterTerms, term)) }
+    fun deleteFilterTerm(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.removeTerm(settingsFlow.value.savedFilterTerms, term)) }
     fun removeFacetChip(key: String) { _filterCriteria.update { it.copy(facets = removeActiveFilterChip(it.facets, key)) } }
 
     fun onSecondaryFilterChange(newValue: String) {
@@ -263,7 +282,8 @@ class SearchViewModel(
 
         searchJob?.cancel()
         _rawResults.value = emptyList()
-        _filterCriteria.update { it.copy(activeKeyword = keyword, facets = SearchFacetFilter()) }
+        val settings = settingsFlow.value
+        _filterCriteria.update { it.copy(activeKeyword = keyword, facets = SavedFilterTermCodec.buildDefaultFacets(settings.savedFilterTerms)) }
         _shellState.update {
             it.copy(
                 query = if (keywordOverride != null) keyword else it.query,
@@ -274,8 +294,6 @@ class SearchViewModel(
                 siteStates = sites.map { site -> SiteExecutionState(site, SiteSearchStatus.Pending) },
             )
         }
-
-        val settings = settingsFlow.value
         if (!settings.incognitoMode) {
             viewModelScope.launch {
                 searchHistoryStore.record(keyword)
