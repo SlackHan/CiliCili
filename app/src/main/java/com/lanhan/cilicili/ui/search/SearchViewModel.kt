@@ -11,7 +11,6 @@ import com.lanhan.cilicili.domain.model.RawSiteResult
 import com.lanhan.cilicili.domain.model.SavedFilterTermCodec
 import com.lanhan.cilicili.domain.model.SearchFacetFilter
 import com.lanhan.cilicili.domain.model.SiteExecutionState
-import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
@@ -24,9 +23,10 @@ import com.lanhan.cilicili.domain.port.SettingsStore
 import com.lanhan.cilicili.domain.port.SiteRuleStore
 import com.lanhan.cilicili.domain.search.DetailResolveResult
 import com.lanhan.cilicili.domain.search.PassiveSiteHealthTracker
-import com.lanhan.cilicili.domain.search.ProcessedSearchResults
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
 import com.lanhan.cilicili.domain.search.SearchResultProcessor
+import com.lanhan.cilicili.domain.search.SearchRevealCoordinator
+import com.lanhan.cilicili.domain.search.SearchRevealSnapshot
 import com.lanhan.cilicili.domain.search.SearchStreamEvent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -46,38 +47,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private data class SearchFilterCriteria(
-    val activeKeyword: String = "",
-    val sortOption: SortOption = SortOption.RELEVANCE,
-    val sortAscending: Boolean = false,
-    val facets: SearchFacetFilter = SearchFacetFilter(),
-)
-
-private data class SearchShellState(
-    val query: String = "",
-    val currentPage: Int = 1,
-    val isSearching: Boolean = false,
-    val isLoadingMore: Boolean = false,
-    val resolvingDedupKey: String? = null,
-    val searchSessionId: Long = 0L,
-    val siteStates: List<SiteExecutionState> = emptyList(),
-    val showBookmarksSheet: Boolean = false,
-    val sheetItem: AggregatedMagnetItem? = null,
-    val cfChallengeTarget: CfChallengeTarget? = null,
-)
-
-private data class SiteOverviewSnapshot(
-    val totalSiteCount: Int = 0,
-    val enabledSiteCount: Int = 0,
-    val healthySiteCount: Int = 0,
-    val signalBars: List<SiteSignalBar> = emptyList(),
-)
-
-private data class SearchUserData(
-    val bookmarks: List<Bookmark> = emptyList(),
-    val bookmarkedKeys: Set<String> = emptySet(),
-    val history: List<String> = emptyList(),
-    val settings: AppSettings = AppSettings(),
+private data class RevealTrigger(
+    val sessionId: Long,
+    val isSearching: Boolean,
+    val windowElapsed: Boolean,
+    val flushTick: Long,
 )
 
 class SearchViewModel(
@@ -89,11 +63,13 @@ class SearchViewModel(
     private val searchOrchestrator: SearchOrchestrator,
     computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val batchCoalesceMs: Long = DEFAULT_BATCH_COALESCE_MS,
+    private val revealWindowMs: Long = if (batchCoalesceMs == 0L) 0L else SearchRevealCoordinator.DEFAULT_REVEAL_WINDOW_MS,
 ) : ViewModel() {
 
     private val _shellState = MutableStateFlow(SearchShellState())
     private val _filterCriteria = MutableStateFlow(SearchFilterCriteria())
     private val _rawResults = MutableStateFlow<List<RawSiteResult>>(emptyList())
+    private val _revealSnapshot = MutableStateFlow(SearchRevealSnapshot())
 
     private val _effects = Channel<SearchEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
@@ -110,25 +86,42 @@ class SearchViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private var searchJob: Job? = null
+    private var revealTimerJob: Job? = null
     private var batchResolveJob: Job? = null
     private val passiveHealthTracker = PassiveSiteHealthTracker()
 
+    private val revealTriggerFlow = _shellState
+        .map { RevealTrigger(it.searchSessionId, it.isSearching, it.revealWindowElapsed, it.revealFlushTick) }
+        .distinctUntilChanged()
+
     /**
-     * Runs deduplication, keyword relevance scoring, secondary filtering, and chronological
-     * sorting off the Main thread via [SearchResultProcessor.process].
+     * Stabilizes progressive multi-site search off the Main thread via [SearchRevealCoordinator]:
+     * fast sites coalesce behind the skeleton up to [revealWindowMs], then row order locks while
+     * late duplicates enrich in place and brand-new items wait behind a manual pill.
      */
-    private val computedResultsFlow = combine(_rawResults, _filterCriteria) { rawResults, criteria ->
-        rawResults to criteria
+    private val computedResultsFlow = combine(_rawResults, _filterCriteria, revealTriggerFlow) { raw, criteria, trigger ->
+        Triple(raw, criteria, trigger)
     }
         .conflate()
-        .map { (rawResults, criteria) ->
-            SearchResultProcessor.process(
+        .map { (rawResults, criteria, trigger) ->
+            val currentSnap = _revealSnapshot.value.let {
+                if (it.sessionId == trigger.sessionId) it else SearchRevealSnapshot(sessionId = trigger.sessionId)
+            }
+            val result = SearchRevealCoordinator.evaluate(
                 rawResults = rawResults,
                 activeKeyword = criteria.activeKeyword,
                 sortOption = criteria.sortOption,
                 sortAscending = criteria.sortAscending,
                 facets = criteria.facets,
+                snapshot = currentSnap,
+                isSearching = trigger.isSearching,
+                windowElapsed = trigger.windowElapsed,
+                revealWindowMs = revealWindowMs,
             )
+            if (result.snapshot != currentSnap) {
+                _revealSnapshot.compareAndSet(currentSnap, result.snapshot)
+            }
+            result
         }
         .onEach {
             if (batchCoalesceMs > 0L && _shellState.value.isSearching) {
@@ -137,31 +130,9 @@ class SearchViewModel(
         }
         .flowOn(computeDispatcher)
 
-    private val siteOverviewFlow = allRulesFlow.map { allRules ->
-        val signalSample = allRules
-            .sortedWith(
-                compareBy<SiteRule>(
-                    {
-                        when (it.healthStatus) {
-                            SiteHealthStatus.OK -> 0
-                            SiteHealthStatus.CF_CHALLENGE -> 1
-                            SiteHealthStatus.UNKNOWN -> 2
-                            else -> 3
-                        }
-                    },
-                    { it.lastLatencyMs ?: Long.MAX_VALUE },
-                ),
-            )
-            .take(7)
-            .map { SiteSignalBar(status = it.healthStatus, latencyMs = it.lastLatencyMs) }
-
-        SiteOverviewSnapshot(
-            totalSiteCount = allRules.size,
-            enabledSiteCount = allRules.count { it.enabled },
-            healthySiteCount = allRules.count { it.healthStatus == SiteHealthStatus.OK },
-            signalBars = signalSample,
-        )
-    }.flowOn(computeDispatcher)
+    private val siteOverviewFlow = allRulesFlow
+        .map(::buildSiteOverviewSnapshot)
+        .flowOn(computeDispatcher)
 
     private val userDataFlow = combine(
         bookmarksFlow,
@@ -182,54 +153,28 @@ class SearchViewModel(
         computedResultsFlow,
         siteOverviewFlow,
         userDataFlow,
-    ) { shell, criteria, results, siteOverview, userData ->
-        val safeResults = if (criteria.activeKeyword.isBlank()) ProcessedSearchResults() else results
-        SearchUiState(
-            query = shell.query,
-            activeKeyword = criteria.activeKeyword,
-            currentPage = shell.currentPage,
-            isSearching = shell.isSearching,
-            isLoadingMore = shell.isLoadingMore,
-            resolvingDedupKey = shell.resolvingDedupKey,
-            displayedResults = safeResults.displayed,
-            relevantResults = safeResults.relevantItems,
-            totalAggregatedCount = safeResults.totalRelevantCount,
-            missingDateCount = safeResults.missingDateCount,
-            siteStates = shell.siteStates,
-            sortOption = criteria.sortOption,
-            sortAscending = criteria.sortAscending,
-            searchSessionId = shell.searchSessionId,
-            facets = criteria.facets,
-            savedFilterTerms = userData.settings.savedFilterTerms,
-            minSizeFilter = criteria.facets.minSizeFilter,
-            secondaryFilterQuery = criteria.facets.secondaryQuery,
-            selectedSiteName = criteria.facets.selectedSiteNames.firstOrNull(),
-            multiSourceOnly = criteria.facets.multiSourceOnly,
-            withSeedersOnly = criteria.facets.withSeedersOnly,
-            hasAnySeeders = safeResults.hasAnySeeders,
-            hasAnyMultiSource = safeResults.hasAnyMultiSource,
-            bookmarks = userData.bookmarks,
-            bookmarkedKeys = userData.bookmarkedKeys,
-            showBookmarksSheet = shell.showBookmarksSheet,
-            history = userData.history,
-            incognitoMode = userData.settings.incognitoMode,
-            defaultAction = userData.settings.defaultAction,
-            dohProvider = userData.settings.dohProvider,
-            totalSiteCount = siteOverview.totalSiteCount,
-            enabledSiteCount = siteOverview.enabledSiteCount,
-            healthySiteCount = siteOverview.healthySiteCount,
-            signalBars = siteOverview.signalBars,
-            sheetItem = shell.sheetItem,
-            cfChallengeTarget = shell.cfChallengeTarget,
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchUiState())
+        ::buildSearchUiState,
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchUiState())
 
     fun onQueryChange(newValue: String) {
         _shellState.update { it.copy(query = newValue) }
     }
 
+    private fun flushPendingReveal(scrollToTop: Boolean) {
+        _revealSnapshot.update { it.copy(forceReveal = true) }
+        _shellState.update {
+            it.copy(
+                revealFlushTick = it.revealFlushTick + 1L,
+                revealEpoch = if (scrollToTop) it.revealEpoch + 1L else it.revealEpoch,
+            )
+        }
+    }
+
+    fun applyPendingResults() = flushPendingReveal(scrollToTop = true)
+
     fun applyFacets(facets: SearchFacetFilter) {
         _filterCriteria.update { it.copy(facets = facets) }
+        flushPendingReveal(scrollToTop = true)
         val updated = SavedFilterTermCodec.splitTokens(facets.secondaryQuery).fold(settingsFlow.value.savedFilterTerms) { acc, t ->
             SavedFilterTermCodec.upsertTerm(acc, t, isExclude = false)
         }.let { list ->
@@ -246,10 +191,14 @@ class SearchViewModel(
     fun togglePinFilterTerm(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.togglePinned(settingsFlow.value.savedFilterTerms, term)) }
     fun flipFilterTermPolarity(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.flipPolarity(settingsFlow.value.savedFilterTerms, term)) }
     fun deleteFilterTerm(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.removeTerm(settingsFlow.value.savedFilterTerms, term)) }
-    fun removeFacetChip(key: String) { _filterCriteria.update { it.copy(facets = removeActiveFilterChip(it.facets, key)) } }
+    fun removeFacetChip(key: String) {
+        _filterCriteria.update { it.copy(facets = removeActiveFilterChip(it.facets, key)) }
+        flushPendingReveal(scrollToTop = true)
+    }
 
     fun onSecondaryFilterChange(newValue: String) {
         _filterCriteria.update { it.copy(facets = it.facets.copy(secondaryQuery = newValue)) }
+        flushPendingReveal(scrollToTop = true)
     }
 
     fun toggleSiteFilter(siteName: String?) {
@@ -264,9 +213,13 @@ class SearchViewModel(
             }
             current.copy(facets = current.facets.copy(selectedSiteNames = next))
         }
+        flushPendingReveal(scrollToTop = true)
     }
 
-    fun clearSecondaryFilters() { _filterCriteria.update { it.copy(facets = SearchFacetFilter()) } }
+    fun clearSecondaryFilters() {
+        _filterCriteria.update { it.copy(facets = SearchFacetFilter()) }
+        flushPendingReveal(scrollToTop = true)
+    }
 
     fun submitSearch(keywordOverride: String? = null) {
         val keyword = (keywordOverride ?: _shellState.value.query).trim()
@@ -281,8 +234,12 @@ class SearchViewModel(
         }
 
         searchJob?.cancel()
+        revealTimerJob?.cancel()
         _rawResults.value = emptyList()
         val settings = settingsFlow.value
+        val nextSessionId = _shellState.value.searchSessionId + 1L
+        val prioritizedSites = SearchOrchestrator.orderSitesByPriority(sites)
+        _revealSnapshot.value = SearchRevealSnapshot(sessionId = nextSessionId)
         _filterCriteria.update { it.copy(activeKeyword = keyword, facets = SavedFilterTermCodec.buildDefaultFacets(settings.savedFilterTerms)) }
         _shellState.update {
             it.copy(
@@ -290,8 +247,10 @@ class SearchViewModel(
                 currentPage = 1,
                 isSearching = true,
                 isLoadingMore = false,
-                searchSessionId = it.searchSessionId + 1L,
-                siteStates = sites.map { site -> SiteExecutionState(site, SiteSearchStatus.Pending) },
+                revealWindowElapsed = revealWindowMs <= 0L,
+                revealEpoch = it.revealEpoch + 1L,
+                searchSessionId = nextSessionId,
+                siteStates = prioritizedSites.map { site -> SiteExecutionState(site, SiteSearchStatus.Pending) },
             )
         }
         if (!settings.incognitoMode) {
@@ -300,18 +259,32 @@ class SearchViewModel(
             }
         }
 
+        if (revealWindowMs > 0L) {
+            revealTimerJob = viewModelScope.launch {
+                delay(revealWindowMs)
+                _shellState.update { shell ->
+                    if (shell.searchSessionId == nextSessionId && shell.isSearching) {
+                        shell.copy(revealWindowElapsed = true)
+                    } else {
+                        shell
+                    }
+                }
+            }
+        }
+
         searchJob = viewModelScope.launch {
             try {
                 searchOrchestrator.searchStreaming(
                     keyword = keyword,
                     page = 1,
-                    sites = sites,
+                    sites = prioritizedSites,
                     maxConcurrency = settings.maxConcurrency,
                 ).collect { event ->
                     handleStreamEvent(event)
                 }
             } finally {
-                _shellState.update { it.copy(isSearching = false) }
+                revealTimerJob?.cancel()
+                _shellState.update { it.copy(isSearching = false, revealWindowElapsed = true) }
             }
         }
     }
@@ -338,17 +311,20 @@ class SearchViewModel(
                 }
             } finally {
                 _shellState.update { it.copy(isLoadingMore = false) }
+                flushPendingReveal(scrollToTop = false)
             }
         }
     }
 
     fun cancelSearch() {
         searchJob?.cancel()
-        _shellState.update { it.copy(isSearching = false, isLoadingMore = false) }
+        revealTimerJob?.cancel()
+        _shellState.update { it.copy(isSearching = false, isLoadingMore = false, revealWindowElapsed = true) }
     }
 
     fun setSortOption(option: SortOption) {
         _filterCriteria.update { it.copy(sortOption = option, sortAscending = false) }
+        flushPendingReveal(scrollToTop = true)
     }
 
     fun selectOrToggleSort(option: SortOption) {
@@ -359,10 +335,12 @@ class SearchViewModel(
                 current.copy(sortOption = option, sortAscending = false)
             }
         }
+        flushPendingReveal(scrollToTop = true)
     }
 
     fun setMinSizeFilter(filter: MinSizeFilter) {
         _filterCriteria.update { it.copy(facets = it.facets.copy(minSizeFilter = filter)) }
+        flushPendingReveal(scrollToTop = true)
     }
 
     fun toggleIncognito() {
@@ -373,7 +351,10 @@ class SearchViewModel(
 
     fun clearSearch() {
         searchJob?.cancel()
+        revealTimerJob?.cancel()
         _rawResults.value = emptyList()
+        val nextSessionId = _shellState.value.searchSessionId + 1L
+        _revealSnapshot.value = SearchRevealSnapshot(sessionId = nextSessionId)
         _filterCriteria.update { it.copy(activeKeyword = "", facets = SearchFacetFilter()) }
         _shellState.update {
             it.copy(
@@ -381,7 +362,8 @@ class SearchViewModel(
                 currentPage = 1,
                 isSearching = false,
                 isLoadingMore = false,
-                searchSessionId = it.searchSessionId + 1L,
+                revealWindowElapsed = false,
+                searchSessionId = nextSessionId,
                 siteStates = emptyList(),
             )
         }
@@ -557,6 +539,7 @@ class SearchViewModel(
             val (status, items) = searchOrchestrator.searchSingleSite(site, keyword, _shellState.value.currentPage)
             if (items.isNotEmpty()) {
                 _rawResults.update { it + items }
+                flushPendingReveal(scrollToTop = false)
             }
             updateSiteState(site, status)
             recordPassiveHealth(site, status)
@@ -605,14 +588,7 @@ class SearchViewModel(
 
     private fun updateSiteState(site: SiteRule, status: SiteSearchStatus) {
         _shellState.update { shell ->
-            val list = shell.siteStates
-            val idx = list.indexOfFirst { it.site.id == site.id }
-            val updated = if (idx >= 0) {
-                list.toMutableList().apply { this[idx] = SiteExecutionState(site, status) }
-            } else {
-                list + SiteExecutionState(site, status)
-            }
-            shell.copy(siteStates = updated)
+            shell.copy(siteStates = replaceSiteExecutionState(shell.siteStates, site, status))
         }
     }
 

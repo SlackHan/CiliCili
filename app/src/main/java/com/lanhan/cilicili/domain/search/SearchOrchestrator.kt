@@ -3,6 +3,7 @@ package com.lanhan.cilicili.domain.search
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
 import com.lanhan.cilicili.domain.model.RawSiteResult
 import com.lanhan.cilicili.domain.model.SiteExecutionState
+import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SiteSourceRef
@@ -62,8 +63,9 @@ class SearchOrchestrator(
     ): Flow<SearchStreamEvent> = channelFlow {
         if (keyword.isBlank() || sites.isEmpty()) return@channelFlow
         val semaphore = Semaphore(maxConcurrency.coerceIn(1, 16))
+        val prioritizedSites = orderSitesByPriority(sites)
 
-        sites.forEach { site ->
+        prioritizedSites.forEach { site ->
             launch {
                 send(SearchStreamEvent.SiteUpdated(SiteExecutionState(site, SiteSearchStatus.Running)))
                 val (status, items) = semaphore.withPermit {
@@ -194,6 +196,26 @@ class SearchOrchestrator(
 
     companion object {
         const val DEFAULT_DETAIL_CACHE_SIZE = 512
+
+        /**
+         * Dispatches healthy, lower-latency sites first so initial concurrency slots are not
+         * starved by slow/failing endpoints (compressing the fast-site arrival window).
+         */
+        fun orderSitesByPriority(sites: List<SiteRule>): List<SiteRule> =
+            sites.sortedWith(
+                compareBy<SiteRule>(
+                    { site ->
+                        when (site.healthStatus) {
+                            SiteHealthStatus.OK -> 0
+                            SiteHealthStatus.UNKNOWN, SiteHealthStatus.NO_RESULTS -> 1
+                            SiteHealthStatus.CF_CHALLENGE -> 2
+                            else -> 3
+                        }
+                    },
+                    { it.lastLatencyMs ?: Long.MAX_VALUE },
+                    { it.sortOrder },
+                ),
+            )
 
         /**
          * Aggregates raw results from multiple sites, merging entries that share an InfoHash.

@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,11 +30,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,17 +39,20 @@ import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
 import com.lanhan.cilicili.ui.components.CiliIcons
+import com.lanhan.cilicili.ui.prism.LiquidGlassKind
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismCorner
 import com.lanhan.cilicili.ui.prism.PrismEmptyState
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismFloatingHeaderScaffold
+import com.lanhan.cilicili.ui.prism.PrismGlassSurface
 import com.lanhan.cilicili.ui.prism.PrismIconButton
 import com.lanhan.cilicili.ui.prism.PrismPillChip
 import com.lanhan.cilicili.ui.prism.PrismSearchField
 import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTopBar
+import androidx.compose.runtime.remember
 import com.lanhan.cilicili.ui.prism.PrismTypography
 import com.lanhan.cilicili.ui.prism.prismPopupAnchor
 import com.lanhan.cilicili.ui.prism.rememberPrismPopupAnchor
@@ -79,41 +79,20 @@ internal fun SearchResultsBody(
     onCopyClick: (AggregatedMagnetItem) -> Unit,
     onDownloadClick: (AggregatedMagnetItem) -> Unit,
     onLoadNextPage: () -> Unit,
+    onApplyPendingResults: () -> Unit,
 ) {
     val scheme = PrismTheme.colors
     val stealth = state.incognitoMode
     val listState = rememberLazyListState()
-    var userScrolledAway by remember(state.searchSessionId) { mutableStateOf(false) }
     val hasAnyFilter = state.facets.hasAnyFilter
 
-    // Track whether the user manually scrolled away from the top of the list.
-    LaunchedEffect(listState, state.searchSessionId) {
-        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
-            .collect { (scrolling, firstIdx) ->
-                if (scrolling && firstIdx > 0) {
-                    userScrolledAway = true
-                } else if (firstIdx == 0 && listState.firstVisibleItemScrollOffset == 0) {
-                    userScrolledAway = false
-                }
-            }
-    }
-
-    // Reset list to top on new search session or explicit sort/filter changes.
+    // Scroll to top strictly on new searches or explicit sort/filter/manual-merge actions
+    // (never forcibly yank rows during streaming updates).
     LaunchedEffect(
         state.searchSessionId,
-        state.sortOption,
-        state.sortAscending,
-        state.facets,
+        state.revealEpoch,
     ) {
-        userScrolledAway = false
         listState.scrollToItem(0)
-    }
-
-    // Keep pinned at top during streaming arrivals until the user scrolls down manually.
-    LaunchedEffect(state.displayedResults.firstOrNull()?.dedupKey, state.displayedResults.size) {
-        if (!userScrolledAway && state.displayedResults.isNotEmpty()) {
-            listState.scrollToItem(0)
-        }
     }
 
     PrismFloatingHeaderScaffold(
@@ -179,6 +158,49 @@ internal fun SearchResultsBody(
                 )
             }
         },
+        bottomOverlay = {
+            // Thumb-friendly floating glass pill inside LocalBarGlassBackdrop (zero recursion)
+            // positioned above the navigation dock with zero overlap on top bar or filter strip.
+            AnimatedVisibility(
+                visible = state.pendingNewResultCount > 0 && !state.isBufferingInitialResults,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = dockClearance - 10.dp),
+                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+                exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
+            ) {
+                PrismGlassSurface(
+                    modifier = Modifier.height(36.dp),
+                    shape = PrismShape.full,
+                    kind = LiquidGlassKind.TintedPill,
+                    useLiveBackdrop = true,
+                    tintOverride = scheme.primary,
+                    shadowElevation = if (scheme.isDark) 6.dp else 5.dp,
+                    onClick = onApplyPendingResults,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = CiliIcons.Refresh,
+                            contentDescription = null,
+                            tint = scheme.onPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "+${state.pendingNewResultCount} 条新结果",
+                            style = PrismTypography.tabularCaption.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        },
     ) { topContentPadding ->
         val hitSiteCount = state.siteStates.count {
             it.status is SiteSearchStatus.Success && it.status.count > 0
@@ -209,15 +231,26 @@ internal fun SearchResultsBody(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val statusSummary = buildString {
-                            append("${results.size} · ${hitSiteCount}站")
-                            if (cfCount > 0) append(" · 盾$cfCount")
+                        val doneSiteCount = state.siteStates.count {
+                            it.status !is SiteSearchStatus.Pending && it.status !is SiteSearchStatus.Running
+                        }
+                        val statusSummary = if (state.isBufferingInitialResults) {
+                            "返回 $doneSiteCount/${state.siteStates.size}站"
+                        } else {
+                            buildString {
+                                append("${results.size} · ${hitSiteCount}站")
+                                if (cfCount > 0) append(" · 盾$cfCount")
+                            }
                         }
                         PrismPillChip(
                             text = statusSummary,
                             selected = false,
                             onClick = onOpenSiteStates,
-                            leadingDotColor = if (cfCount > 0) scheme.warning else scheme.success,
+                            leadingDotColor = when {
+                                state.isBufferingInitialResults -> scheme.primary
+                                cfCount > 0 -> scheme.warning
+                                else -> scheme.success
+                            },
                             pulseDot = state.isSearching,
                             height = 33.dp,
                         )

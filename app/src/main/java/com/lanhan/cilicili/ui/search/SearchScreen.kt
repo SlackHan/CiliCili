@@ -240,6 +240,7 @@ fun SearchScreen(
                 onCopyClick = { viewModel.executeMagnetAction(it, MagnetIntentAction.COPY) },
                 onDownloadClick = { viewModel.executeMagnetAction(it, MagnetIntentAction.OPEN_DOWNLOADER) },
                 onLoadNextPage = viewModel::loadNextPage,
+                onApplyPendingResults = viewModel::applyPendingResults,
             )
         }
     }

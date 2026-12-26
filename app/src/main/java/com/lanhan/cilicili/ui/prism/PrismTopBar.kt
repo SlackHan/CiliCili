@@ -56,6 +56,7 @@ fun PrismFloatingHeaderScaffold(
     topBar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     topOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    bottomOverlay: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable (topContentPadding: Dp) -> Unit,
 ) {
     val scheme = PrismTheme.colors
@@ -128,6 +129,15 @@ fun PrismFloatingHeaderScaffold(
                         topOverlay()
                     }
                 }
+            }
+
+            if (bottomOverlay != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter),
+                    content = bottomOverlay,
+                )
             }
         }
     }

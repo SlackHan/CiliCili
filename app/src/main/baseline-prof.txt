@@ -1,0 +1,112 @@
+# CiliCili curated Baseline Profile (AGP/R8 HRF format).
+#
+# Merged automatically with Jetpack library profiles into assets/dexopt/baseline.prof
+# and rewritten against R8-obfuscated symbols during release builds (compileReleaseArtProfile).
+#
+# Note: MuMu #2 runs a `user` / `release-keys` image (ro.debuggable=0), so automated
+# Macrobenchmark capture is not runnable there; keep rules scoped strictly to verified
+# startup (HSPL) and hot UI/scroll (HPL) paths rather than wildcards over the whole app.
+# Cold dialogs, parsers, update checks, and sync workers are intentionally excluded.
+
+# --- App startup & DI ---
+Lcom/lanhan/cilicili/CiliApplication;
+HSPLcom/lanhan/cilicili/CiliApplication;->**(**)**
+Lcom/lanhan/cilicili/MainActivity;
+HSPLcom/lanhan/cilicili/MainActivity;->**(**)**
+Lcom/lanhan/cilicili/di/AppContainer**;
+HSPLcom/lanhan/cilicili/di/AppContainer**;->**(**)**
+
+# --- Theme & navigation shell ---
+Lcom/lanhan/cilicili/ui/theme/**;
+HSPLcom/lanhan/cilicili/ui/theme/**;->**(**)**
+Lcom/lanhan/cilicili/ui/navigation/**;
+HSPLcom/lanhan/cilicili/ui/navigation/**;->**(**)**
+Lcom/lanhan/cilicili/ui/components/CiliIcons**;
+HSPLcom/lanhan/cilicili/ui/components/CiliIcons**;->**(**)**
+
+# --- Core data & models read during first frame ---
+Lcom/lanhan/cilicili/data/local/CiliDatabase**;
+HSPLcom/lanhan/cilicili/data/local/CiliDatabase**;->**(**)**
+Lcom/lanhan/cilicili/data/local/SettingsRepository**;
+HSPLcom/lanhan/cilicili/data/local/SettingsRepository**;->**(**)**
+Lcom/lanhan/cilicili/data/local/SiteRuleRepository**;
+HSPLcom/lanhan/cilicili/data/local/SiteRuleRepository**;->**(**)**
+Lcom/lanhan/cilicili/data/local/BookmarkRepository**;
+HSPLcom/lanhan/cilicili/data/local/BookmarkRepository**;->**(**)**
+Lcom/lanhan/cilicili/data/local/SearchHistoryRepository**;
+HSPLcom/lanhan/cilicili/data/local/SearchHistoryRepository**;->**(**)**
+Lcom/lanhan/cilicili/data/local/*Dao*;
+HSPLcom/lanhan/cilicili/data/local/*Dao*;->**(**)**
+Lcom/lanhan/cilicili/domain/model/AppSettings**;
+HSPLcom/lanhan/cilicili/domain/model/AppSettings**;->**(**)**
+Lcom/lanhan/cilicili/domain/model/SiteRule**;
+HSPLcom/lanhan/cilicili/domain/model/SiteRule**;->**(**)**
+Lcom/lanhan/cilicili/domain/model/SearchModels**;
+HSPLcom/lanhan/cilicili/domain/model/SearchModels**;->**(**)**
+Lcom/lanhan/cilicili/domain/model/SavedFilterTerm**;
+HSPLcom/lanhan/cilicili/domain/model/SavedFilterTerm**;->**(**)**
+
+# --- Prism design system (startup chrome & Liquid Glass pipeline) ---
+Lcom/lanhan/cilicili/ui/prism/PrismColor**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismColor**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismSurface**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismSurface**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismShape**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismShape**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismTypography**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismTypography**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismMotion**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismMotion**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismGlassBackdrop**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismGlassBackdrop**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismGlassOptics**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismGlassOptics**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismGlassSurfaces**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismGlassSurfaces**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismTopBar**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismTopBar**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismNavigationDock**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismNavigationDock**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismOverlayHost**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismOverlayHost**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismInputs**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismInputs**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismButtons**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismButtons**;->**(**)**
+Lcom/lanhan/cilicili/ui/prism/PrismElasticPress**;
+HSPLcom/lanhan/cilicili/ui/prism/PrismElasticPress**;->**(**)**
+
+# --- Initial destination (Search Home) ---
+Lcom/lanhan/cilicili/ui/search/SearchScreen**;
+HSPLcom/lanhan/cilicili/ui/search/SearchScreen**;->**(**)**
+Lcom/lanhan/cilicili/ui/search/SearchHomeBody**;
+HSPLcom/lanhan/cilicili/ui/search/SearchHomeBody**;->**(**)**
+Lcom/lanhan/cilicili/ui/search/SearchChromeWidgets**;
+HSPLcom/lanhan/cilicili/ui/search/SearchChromeWidgets**;->**(**)**
+Lcom/lanhan/cilicili/ui/search/SearchViewModel**;
+HSPLcom/lanhan/cilicili/ui/search/SearchViewModel**;->**(**)**
+Lcom/lanhan/cilicili/ui/search/SearchUiState**;
+HSPLcom/lanhan/cilicili/ui/search/SearchUiState**;->**(**)**
+
+# --- Post-startup hot scrolling, tab switching, controls & overlays ---
+HPLcom/lanhan/cilicili/ui/search/SearchResultsBody**;->**(**)**
+HPLcom/lanhan/cilicili/ui/search/SearchResultRow**;->**(**)**
+HPLcom/lanhan/cilicili/ui/search/SearchFilterSheet**;->**(**)**
+HPLcom/lanhan/cilicili/ui/sites/SitesScreen**;->**(**)**
+HPLcom/lanhan/cilicili/ui/sites/SitesCards**;->**(**)**
+HPLcom/lanhan/cilicili/ui/sites/SitesViewModel**;->**(**)**
+HPLcom/lanhan/cilicili/ui/settings/SettingsScreen**;->**(**)**
+HPLcom/lanhan/cilicili/ui/settings/SettingsAppearanceScreen**;->**(**)**
+HPLcom/lanhan/cilicili/ui/settings/SettingsViewModel**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismControls**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismSlider**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismLists**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismDropdownMenu**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismGoo**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismGooGlassCanvas**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismPopupMotion**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismAlertDialog**;->**(**)**
+HPLcom/lanhan/cilicili/ui/prism/PrismBottomSheet**;->**(**)**
+HPLcom/lanhan/cilicili/domain/search/SearchResultProcessor**;->**(**)**
+HPLcom/lanhan/cilicili/domain/search/SearchRankingEngine**;->**(**)**
+HPLcom/lanhan/cilicili/domain/search/SearchOrchestrator**;->**(**)**
