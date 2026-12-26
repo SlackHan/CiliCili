@@ -161,6 +161,9 @@ class FakeSettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
     override suspend fun setSavedFilterTerms(terms: List<SavedFilterTerm>) = _settings.update {
         it.copy(savedFilterTerms = terms)
     }
+    override suspend fun updateSettings(transform: (AppSettings) -> AppSettings) = _settings.update {
+        transform(it).clamped()
+    }
 }
 
 class FakeBookmarkStore(initial: List<Bookmark> = emptyList()) : BookmarkStore {
@@ -202,6 +205,10 @@ class FakeSearchHistoryStore(initial: List<String> = emptyList()) : SearchHistor
 
     override suspend fun delete(keyword: String) {
         _items.update { list -> list.filterNot { it == keyword } }
+    }
+
+    override suspend fun trimToLimit(limit: Int) {
+        _items.update { list -> list.take(limit.coerceAtLeast(1)) }
     }
 
     override suspend fun clearAll() {

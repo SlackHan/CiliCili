@@ -188,4 +188,47 @@ class SearchRevealCoordinatorTest {
             ordered.map { it.name },
         )
     }
+
+    @Test
+    fun instantStreamingModeNeverLocksOrQueuesNewHitsBehindPill() {
+        val h1 = "1111111111111111111111111111111111111111"
+        val h2 = "2222222222222222222222222222222222222222"
+        val h3 = "3333333333333333333333333333333333333333"
+
+        val batch1 = listOf(raw(1L, "FastA", "Crayon Shin-chan 01", h1, seeders = 10))
+        val step1 = SearchRevealCoordinator.evaluate(
+            rawResults = batch1,
+            activeKeyword = "Crayon",
+            sortOption = SortOption.RELEVANCE,
+            sortAscending = false,
+            facets = SearchFacetFilter(),
+            snapshot = SearchRevealSnapshot(sessionId = 1L),
+            isSearching = true,
+            windowElapsed = false,
+            revealWindowMs = 0L,
+        )
+        assertFalse(step1.isBuffering)
+        assertEquals(0, step1.pendingNewCount)
+        assertEquals(listOf(h1), step1.processed.displayed.map { it.dedupKey })
+
+        val batch2 = batch1 + listOf(
+            raw(2L, "SlowB", "Crayon Shin-chan 02", h2, seeders = 200),
+            raw(3L, "SlowC", "Crayon Shin-chan 03", h3, seeders = 50),
+        )
+        val step2 = SearchRevealCoordinator.evaluate(
+            rawResults = batch2,
+            activeKeyword = "Crayon",
+            sortOption = SortOption.RELEVANCE,
+            sortAscending = false,
+            facets = SearchFacetFilter(),
+            snapshot = step1.snapshot,
+            isSearching = true,
+            windowElapsed = false,
+            revealWindowMs = 0L,
+        )
+        assertFalse(step2.isBuffering)
+        assertEquals(0, step2.pendingNewCount)
+        assertEquals(3, step2.processed.displayed.size)
+        assertEquals(h2, step2.processed.displayed.first().dedupKey)
+    }
 }

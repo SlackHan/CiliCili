@@ -1,7 +1,6 @@
 package com.lanhan.cilicili.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.ProxyMode
@@ -32,14 +30,12 @@ import com.lanhan.cilicili.ui.prism.PrismDivider
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismFilledTextField
 import com.lanhan.cilicili.ui.prism.PrismFloatingHeaderScaffold
-import com.lanhan.cilicili.ui.prism.PrismGlyphBadge
 import com.lanhan.cilicili.ui.prism.PrismGroupedSection
 import com.lanhan.cilicili.ui.prism.PrismIconButton
 import com.lanhan.cilicili.ui.prism.PrismListRow
 import com.lanhan.cilicili.ui.prism.PrismSegmentedControl
 import com.lanhan.cilicili.ui.prism.PrismSelectionCheck
-import com.lanhan.cilicili.ui.prism.PrismSlider
-import com.lanhan.cilicili.ui.prism.PrismSwitch
+import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTopBar
 import com.lanhan.cilicili.ui.prism.PrismTypography
 import com.lanhan.cilicili.ui.theme.PrismTheme
@@ -47,6 +43,7 @@ import com.lanhan.cilicili.ui.theme.PrismTheme
 @Composable
 fun SettingsDnsScreen(
     viewModel: SettingsViewModel,
+    onOpenAdvanced: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -55,13 +52,18 @@ fun SettingsDnsScreen(
     val scheme = PrismTheme.colors
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    var customDohInput by remember(settings.customDohUrl) { mutableStateOf(settings.customDohUrl) }
     var selectedProxyMode by remember(settings.proxyConfig.mode) { mutableStateOf(settings.proxyConfig.mode) }
     var proxyHost by remember(settings.proxyConfig.host) { mutableStateOf(settings.proxyConfig.host) }
     var proxyPortText by remember(settings.proxyConfig.port) { mutableStateOf(settings.proxyConfig.port.toString()) }
+    var showResetConfirm by remember { mutableStateOf(false) }
 
     val parsedPort = proxyPortText.trim().toIntOrNull()?.takeIf { it in 1..65535 }
     val isHostValid = ProxyConfig.isValidHost(proxyHost)
     val canApplyProxy = selectedProxyMode == ProxyMode.DIRECT || (isHostValid && parsedPort != null)
+    val isCustomDohValid = DohProvider.isValidCustomUrl(customDohInput)
+    val modifiedBasic = remember(settings) { SettingsResetSpecs.modifiedCount(settings, SettingsResetScope.DNS_BASIC) }
+    val modifiedAdv = remember(settings) { SettingsResetSpecs.modifiedCount(settings, SettingsResetScope.DNS_ADVANCED) }
 
     PrismFloatingHeaderScaffold(
         modifier = modifier.fillMaxSize(),
@@ -82,6 +84,12 @@ fun SettingsDnsScreen(
                         color = scheme.onSurface,
                     )
                 },
+                actions = {
+                    SettingsResetTopBarButton(
+                        modifiedCount = modifiedBasic,
+                        onClick = { showResetConfirm = true },
+                    )
+                },
             )
         },
     ) { topContentPadding ->
@@ -90,7 +98,7 @@ fun SettingsDnsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(top = topContentPadding + 8.dp, bottom = 28.dp + bottomInset),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             PrismGroupedSection(title = "加密 DNS (DoH)") {
                 DohProvider.entries.forEachIndexed { idx, provider ->
@@ -101,8 +109,12 @@ fun SettingsDnsScreen(
                         DohProvider.ALIDNS -> "阿里 AliDNS"
                         DohProvider.CLOUDFLARE -> "Cloudflare"
                         DohProvider.QUAD9 -> "Quad9"
+                        DohProvider.CUSTOM -> "自定义 DoH"
                     }
-                    val subtitle = provider.bootstrapIps.firstOrNull()
+                    val subtitle = when (provider) {
+                        DohProvider.CUSTOM -> settings.customDohUrl.takeIf { it.isNotBlank() }
+                        else -> provider.bootstrapIps.firstOrNull()
+                    }
                     PrismListRow(
                         title = title,
                         subtitle = subtitle,
@@ -110,15 +122,40 @@ fun SettingsDnsScreen(
                         onClick = { viewModel.setDohProvider(provider) },
                     )
                 }
-            }
 
-            if (settings.dohProvider != DohProvider.SYSTEM) {
-                Text(
-                    text = "若 DoH 解析失败，将自动回退系统 DNS 以保证检索可用。",
-                    style = PrismTypography.caption1,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
+                if (settings.dohProvider == DohProvider.CUSTOM) {
+                    PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PrismFilledTextField(
+                            value = customDohInput,
+                            onValueChange = { customDohInput = it },
+                            placeholder = "https://dns.example.com/dns-query",
+                            textStyle = PrismTypography.codeFootnote,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (customDohInput.isNotBlank() && !isCustomDohValid) "须以 https:// 开头且域名有效" else "兼容 RFC 8484 DoH",
+                                style = PrismTypography.caption1,
+                                color = if (customDohInput.isNotBlank() && !isCustomDohValid) scheme.error else scheme.onSurfaceVariant,
+                            )
+                            PrismFilledButton(
+                                text = "保存",
+                                onClick = { viewModel.setCustomDoh(customDohInput) },
+                                enabled = isCustomDohValid,
+                                height = 34.dp,
+                            )
+                        }
+                    }
+                }
             }
 
             PrismGroupedSection(title = "应用内代理") {
@@ -139,6 +176,8 @@ fun SettingsDnsScreen(
                                         mode = ProxyMode.DIRECT,
                                         host = proxyHost.trim(),
                                         port = parsedPort ?: ProxyConfig.DEFAULT_PORT,
+                                        username = settings.proxyConfig.username,
+                                        password = settings.proxyConfig.password,
                                     ),
                                 )
                             }
@@ -169,7 +208,7 @@ fun SettingsDnsScreen(
 
                         if (proxyHost.isNotBlank() && !isHostValid) {
                             Text(
-                                text = "主机格式无效，请填写纯 IP 或域名（不含 http:// 或端口）",
+                                text = "仅填 IP 或域名（不含协议/端口）",
                                 style = PrismTypography.caption1,
                                 color = scheme.error,
                             )
@@ -185,7 +224,7 @@ fun SettingsDnsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (isCurrentSaved) "已生效 · 局域网/Tailscale 直连" else "局域网与 Tailscale 自动直连",
+                                text = if (isCurrentSaved) "已生效" else "修改后点击应用",
                                 style = PrismTypography.caption1,
                                 color = if (isCurrentSaved) scheme.success else scheme.onSurfaceVariant,
                             )
@@ -199,6 +238,8 @@ fun SettingsDnsScreen(
                                             mode = selectedProxyMode,
                                             host = proxyHost.trim(),
                                             port = port,
+                                            username = if (selectedProxyMode == ProxyMode.HTTP) settings.proxyConfig.username else "",
+                                            password = if (selectedProxyMode == ProxyMode.HTTP) settings.proxyConfig.password else "",
                                         ),
                                     )
                                 },
@@ -209,122 +250,42 @@ fun SettingsDnsScreen(
                     }
                 }
             }
+
+            PrismGroupedSection(title = "连通性自检") {
+                PrismListRow(
+                    title = "测试当前 DoH / 代理",
+                    subtitle = uiState.connectivityTest.summary.ifBlank { null },
+                    trailing = {
+                        PrismTonalButton(
+                            text = if (uiState.connectivityTest.isTesting) "测试中…" else "测试",
+                            onClick = viewModel::testConnectivity,
+                            enabled = !uiState.connectivityTest.isTesting,
+                            height = 34.dp,
+                        )
+                    },
+                    onClick = { if (!uiState.connectivityTest.isTesting) viewModel.testConnectivity() },
+                )
+            }
+
+            AdvancedEntryRow(
+                title = "进阶网络与请求",
+                summary = "回退、绕过、UA、重试",
+                modifiedCount = modifiedAdv,
+                onClick = onOpenAdvanced,
+            )
         }
     }
-}
 
-@Composable
-fun SettingsEngineScreen(
-    viewModel: SettingsViewModel,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val settings = uiState.settings
-    val scheme = PrismTheme.colors
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
-    PrismFloatingHeaderScaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            PrismTopBar(
-                navigationIcon = {
-                    PrismIconButton(
-                        icon = CiliIcons.ArrowBack,
-                        contentDescription = "返回",
-                        onClick = onBack,
-                        size = 40.dp,
-                    )
-                },
-                title = {
-                    Text(
-                        text = "检索",
-                        style = PrismTypography.title2,
-                        color = scheme.onSurface,
-                    )
-                },
-            )
-        },
-    ) { topContentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(top = topContentPadding + 8.dp, bottom = 28.dp + bottomInset),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-        ) {
-            PrismGroupedSection {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    PrismSlider(
-                        label = "并发数",
-                        valueText = "${settings.maxConcurrency}",
-                        value = settings.maxConcurrency,
-                        valueRange = 2..12,
-                        onValueChange = viewModel::setMaxConcurrency,
-                    )
-                    PrismDivider()
-                    PrismSlider(
-                        label = "超时",
-                        valueText = "${settings.timeoutSeconds}s",
-                        value = settings.timeoutSeconds,
-                        valueRange = 5..30,
-                        onValueChange = viewModel::setTimeoutSeconds,
-                    )
-                }
-            }
-
-            PrismGroupedSection(title = "点击行为") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    PrismSegmentedControl(
-                        options = listOf(
-                            DefaultResultAction.ASK to "询问",
-                            DefaultResultAction.COPY to "复制",
-                            DefaultResultAction.OPEN_DOWNLOADER to "下载",
-                        ),
-                        selected = settings.defaultAction,
-                        onSelect = viewModel::setDefaultAction,
-                    )
-                }
-            }
-
-            PrismGroupedSection(title = "磁力增强") {
-                PrismListRow(
-                    title = "自动附加公共 Tracker",
-                    subtitle = "公开源适用，私有站 (PT) 请关闭",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Bolt) },
-                    trailing = {
-                        PrismSwitch(
-                            checked = settings.appendPublicTrackers,
-                            onCheckedChange = viewModel::setAppendPublicTrackers,
-                        )
-                    },
-                    onClick = { viewModel.setAppendPublicTrackers(!settings.appendPublicTrackers) },
-                )
-            }
-
-            PrismGroupedSection(title = "节点") {
-                PrismListRow(
-                    title = "节点专业模式",
-                    subtitle = "域名、延迟、协议与规则调试",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Nodes) },
-                    trailing = {
-                        PrismSwitch(
-                            checked = settings.proNodeMode,
-                            onCheckedChange = viewModel::setProNodeMode,
-                        )
-                    },
-                    onClick = { viewModel.setProNodeMode(!settings.proNodeMode) },
-                )
-            }
-        }
+    if (showResetConfirm) {
+        ConfirmActionDialog(
+            title = "重置网络基础设置？",
+            message = "恢复本页 $modifiedBasic 项为默认。",
+            confirmText = "重置",
+            onDismiss = { showResetConfirm = false },
+            onConfirm = {
+                showResetConfirm = false
+                viewModel.resetScope(SettingsResetScope.DNS_BASIC)
+            },
+        )
     }
 }

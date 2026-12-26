@@ -146,6 +146,9 @@ internal fun CompactMagnetResultRow(
     onCopyClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onSiteClick: ((String) -> Unit)? = null,
+    titleMaxLines: Int = 2,
+    showDateAlways: Boolean = false,
+    showInfoHash: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = PrismTheme.colors
@@ -180,7 +183,7 @@ internal fun CompactMagnetResultRow(
                         letterSpacing = (-0.08).sp,
                     ),
                     color = scheme.onSurface,
-                    maxLines = 2,
+                    maxLines = titleMaxLines.coerceIn(1, 4),
                     overflow = TextOverflow.Ellipsis,
                 )
 
@@ -296,6 +299,31 @@ internal fun CompactMagnetResultRow(
                                 tint = scheme.onSurface.copy(alpha = 0.78f),
                                 backgroundColor = Color.Transparent,
                                 onClick = onDownloadClick,
+                            )
+                        }
+                    }
+                }
+                val extraDate = if (showDateAlways && item.seeders != null && item.dateText.isNotBlank()) item.dateText else null
+                val extraHash = if (showInfoHash && !item.infoHash.isNullOrBlank()) "#${item.infoHash.take(8).uppercase()}" else null
+                if (extraDate != null || extraHash != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        extraDate?.let {
+                            Text(
+                                text = it,
+                                style = PrismTypography.tabularCaption,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        extraHash?.let {
+                            Text(
+                                text = it,
+                                style = PrismTypography.codeFootnote,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
                             )
                         }
                     }

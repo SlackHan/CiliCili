@@ -63,7 +63,7 @@ class SearchViewModel(
     private val searchOrchestrator: SearchOrchestrator,
     computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val batchCoalesceMs: Long = DEFAULT_BATCH_COALESCE_MS,
-    private val revealWindowMs: Long = if (batchCoalesceMs == 0L) 0L else SearchRevealCoordinator.DEFAULT_REVEAL_WINDOW_MS,
+    private val revealWindowMs: Long = if (batchCoalesceMs == 0L) 0L else -1L,
 ) : ViewModel() {
 
     private val _shellState = MutableStateFlow(SearchShellState())
@@ -88,7 +88,21 @@ class SearchViewModel(
     private var searchJob: Job? = null
     private var revealTimerJob: Job? = null
     private var batchResolveJob: Job? = null
+    private var userChangedSort = false
     private val passiveHealthTracker = PassiveSiteHealthTracker()
+
+    init {
+        viewModelScope.launch {
+            settingsStore.settingsFlow.collect { s ->
+                if (!userChangedSort && _filterCriteria.value.activeKeyword.isBlank()) {
+                    _filterCriteria.update { it.copy(sortOption = s.defaultSortOption, sortAscending = s.defaultSortAscending) }
+                }
+            }
+        }
+    }
+
+    private fun effectiveRevealWindowMs(): Long =
+        if (revealWindowMs >= 0L) revealWindowMs else settingsFlow.value.revealWindowMs.toLong()
 
     private val revealTriggerFlow = _shellState
         .map { RevealTrigger(it.searchSessionId, it.isSearching, it.revealWindowElapsed, it.revealFlushTick) }
@@ -116,7 +130,8 @@ class SearchViewModel(
                 snapshot = currentSnap,
                 isSearching = trigger.isSearching,
                 windowElapsed = trigger.windowElapsed,
-                revealWindowMs = revealWindowMs,
+                revealWindowMs = effectiveRevealWindowMs(),
+                strictRelevanceFilter = settingsFlow.value.strictRelevanceFilter,
             )
             if (result.snapshot != currentSnap) {
                 _revealSnapshot.compareAndSet(currentSnap, result.snapshot)
@@ -239,6 +254,7 @@ class SearchViewModel(
         val settings = settingsFlow.value
         val nextSessionId = _shellState.value.searchSessionId + 1L
         val prioritizedSites = SearchOrchestrator.orderSitesByPriority(sites)
+        val activeRevealWindowMs = effectiveRevealWindowMs()
         _revealSnapshot.value = SearchRevealSnapshot(sessionId = nextSessionId)
         _filterCriteria.update { it.copy(activeKeyword = keyword, facets = SavedFilterTermCodec.buildDefaultFacets(settings.savedFilterTerms)) }
         _shellState.update {
@@ -247,27 +263,23 @@ class SearchViewModel(
                 currentPage = 1,
                 isSearching = true,
                 isLoadingMore = false,
-                revealWindowElapsed = revealWindowMs <= 0L,
+                revealWindowElapsed = activeRevealWindowMs <= 0L,
                 revealEpoch = it.revealEpoch + 1L,
                 searchSessionId = nextSessionId,
                 siteStates = prioritizedSites.map { site -> SiteExecutionState(site, SiteSearchStatus.Pending) },
             )
         }
-        if (!settings.incognitoMode) {
+        if (!settings.incognitoMode && settings.historyEnabled) {
             viewModelScope.launch {
                 searchHistoryStore.record(keyword)
+                searchHistoryStore.trimToLimit(settings.historyLimit)
             }
         }
-
-        if (revealWindowMs > 0L) {
+        if (activeRevealWindowMs > 0L) {
             revealTimerJob = viewModelScope.launch {
-                delay(revealWindowMs)
+                delay(activeRevealWindowMs)
                 _shellState.update { shell ->
-                    if (shell.searchSessionId == nextSessionId && shell.isSearching) {
-                        shell.copy(revealWindowElapsed = true)
-                    } else {
-                        shell
-                    }
+                    if (shell.searchSessionId == nextSessionId && shell.isSearching) shell.copy(revealWindowElapsed = true) else shell
                 }
             }
         }
@@ -323,11 +335,13 @@ class SearchViewModel(
     }
 
     fun setSortOption(option: SortOption) {
+        userChangedSort = true
         _filterCriteria.update { it.copy(sortOption = option, sortAscending = false) }
         flushPendingReveal(scrollToTop = true)
     }
 
     fun selectOrToggleSort(option: SortOption) {
+        userChangedSort = true
         _filterCriteria.update { current ->
             if (option == current.sortOption && option.supportsDirection) {
                 current.copy(sortAscending = !current.sortAscending)
@@ -546,12 +560,15 @@ class SearchViewModel(
         }
     }
 
-    private fun formatOutputMagnet(magnetUri: String): String =
-        if (settingsFlow.value.appendPublicTrackers) {
-            MagnetNormalizer.appendTrackers(magnetUri)
-        } else {
-            magnetUri
-        }
+    private fun formatOutputMagnet(magnetUri: String): String {
+        val s = settingsFlow.value
+        return MagnetNormalizer.formatMagnet(
+            magnetUri = magnetUri,
+            includeDisplayName = s.includeDisplayNameInMagnet,
+            appendTrackers = s.appendPublicTrackers,
+            customTrackersRaw = s.customTrackers,
+        )
+    }
 
     private fun dispatchResolvedMagnet(magnetUri: String, action: MagnetIntentAction) {
         val finalMagnet = formatOutputMagnet(magnetUri)
@@ -579,11 +596,11 @@ class SearchViewModel(
     }
 
     private fun recordPassiveHealth(site: SiteRule, status: SiteSearchStatus) {
+        val s = settingsFlow.value
+        if (!s.passiveHealthTracking) return
         val currentStatus = allRulesFlow.value.firstOrNull { it.id == site.id }?.healthStatus ?: site.healthStatus
-        val update = passiveHealthTracker.evaluate(site.id, currentStatus, status) ?: return
-        viewModelScope.launch {
-            siteRuleStore.updateHealth(site.id, update.status, update.latencyMs, update.message)
-        }
+        val update = passiveHealthTracker.evaluate(site.id, currentStatus, status, s.passiveFailureThreshold) ?: return
+        viewModelScope.launch { siteRuleStore.updateHealth(site.id, update.status, update.latencyMs, update.message) }
     }
 
     private fun updateSiteState(site: SiteRule, status: SiteSearchStatus) {

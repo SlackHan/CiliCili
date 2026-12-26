@@ -28,8 +28,11 @@ data class StabilizedSearchResults(
  * Pure coordinator implementing bounded-window initial reveal (`Scheme C`):
  * - Buffers incoming fast sites behind the skeleton until either all sites complete or the
  *   reveal window elapses with at least one relevant item.
- * - Once revealed, locks row ordering so late duplicate InfoHash hits silently enrich badges,
- *   seeders, and magnets in place while brand-new relevant items wait behind a manual pill.
+ * - When `revealWindowMs <= 0L` (instant streaming mode), every incoming batch merges and updates
+ *   `displayed` immediately with zero row locking and zero pending-pill queueing.
+ * - Once revealed with a positive window, locks row ordering so late duplicate InfoHash hits
+ *   silently enrich badges, seeders, and magnets in place while brand-new relevant items wait
+ *   behind a manual pill.
  * - Explicit user actions (sort/filter change, tapping the pill, CF verification, next page)
  *   set `forceReveal = true` to merge and sort cleanly in one pass.
  */
@@ -47,6 +50,7 @@ object SearchRevealCoordinator {
         isSearching: Boolean,
         windowElapsed: Boolean,
         revealWindowMs: Long,
+        strictRelevanceFilter: Boolean = true,
         nowMs: Long = System.currentTimeMillis(),
     ): StabilizedSearchResults {
         if (activeKeyword.isBlank()) {
@@ -59,7 +63,8 @@ object SearchRevealCoordinator {
             )
         }
 
-        val immediate = revealWindowMs <= 0L || snapshot.forceReveal
+        val streamingImmediate = revealWindowMs <= 0L
+        val immediate = streamingImmediate || snapshot.forceReveal
         if (rawResults.isEmpty()) {
             val buffering = !immediate && isSearching
             return StabilizedSearchResults(
@@ -81,8 +86,24 @@ object SearchRevealCoordinator {
             sortOption = sortOption,
             sortAscending = sortAscending,
             facets = facets,
+            strictRelevanceFilter = strictRelevanceFilter,
             nowMs = nowMs,
         )
+
+        if (streamingImmediate) {
+            return StabilizedSearchResults(
+                snapshot = SearchRevealSnapshot(
+                    sessionId = snapshot.sessionId,
+                    revealed = true,
+                    forceReveal = false,
+                    lockedOrderKeys = emptyList(),
+                ),
+                processed = full,
+                allRelevantResults = full.relevantItems,
+                isBuffering = false,
+                pendingNewCount = 0,
+            )
+        }
 
         if (!snapshot.revealed || snapshot.forceReveal) {
             val canRevealNow = immediate ||

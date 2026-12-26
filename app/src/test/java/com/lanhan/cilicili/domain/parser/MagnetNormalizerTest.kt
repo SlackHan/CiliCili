@@ -64,4 +64,25 @@ class MagnetNormalizerTest {
         // Non-magnet URI is returned unchanged
         assertEquals("https://example.org", MagnetNormalizer.appendTrackers("https://example.org"))
     }
+
+    @Test
+    fun `parseTrackerList, stripDisplayName, and formatMagnet apply user magnet preferences`() {
+        val parsed = MagnetNormalizer.parseTrackerList(
+            "udp://a.example:1337/announce\nhttp://b.example/ann, invalid://skip\nUDP://a.example:1337/announce/",
+        )
+        assertEquals(listOf("udp://a.example:1337/announce", "http://b.example/ann"), parsed)
+
+        val base = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample%20File"
+        val stripped = MagnetNormalizer.stripDisplayName(base)
+        assertEquals("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", stripped)
+
+        val formatted = MagnetNormalizer.formatMagnet(
+            magnetUri = base,
+            includeDisplayName = false,
+            appendTrackers = true,
+            customTrackersRaw = "udp://custom.example:6969/announce",
+        )
+        assertTrue(!formatted.contains("&dn="))
+        assertTrue(formatted.contains("custom.example"))
+    }
 }

@@ -65,6 +65,7 @@ interface SettingsStore {
     suspend fun recordSubscriptionSyncFailure(summary: String)
     suspend fun markBuiltInPublicSourcesSeeded()
     suspend fun setSavedFilterTerms(terms: List<SavedFilterTerm>)
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings)
 }
 
 interface BookmarkStore {
@@ -81,5 +82,6 @@ interface SearchHistoryStore {
 
     suspend fun record(keyword: String, searchedAt: Long = System.currentTimeMillis())
     suspend fun delete(keyword: String)
+    suspend fun trimToLimit(limit: Int) {}
     suspend fun clearAll()
 }

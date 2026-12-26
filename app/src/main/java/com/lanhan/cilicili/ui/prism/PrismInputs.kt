@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -201,6 +202,7 @@ fun PrismFilledTextField(
     minHeight: Dp = 46.dp,
     maxLines: Int = if (singleLine) 1 else 6,
     textStyle: androidx.compose.ui.text.TextStyle = PrismTypography.body,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     val scheme = PrismTheme.colors
     val bg = LocalSurfaceLevel.current.next.colorOf(scheme)
@@ -223,6 +225,7 @@ fun PrismFilledTextField(
             maxLines = maxLines,
             textStyle = textStyle.copy(color = scheme.onSurface),
             cursorBrush = SolidColor(scheme.primary),
+            visualTransformation = visualTransformation,
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(

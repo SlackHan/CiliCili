@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,10 +53,15 @@ import com.lanhan.cilicili.ui.prism.rememberPrismOverlayHost
 import com.lanhan.cilicili.ui.search.SearchScreen
 import com.lanhan.cilicili.ui.search.SearchViewModel
 import com.lanhan.cilicili.ui.settings.SettingsAppearanceScreen
+import com.lanhan.cilicili.ui.settings.SettingsDiagnosticsScreen
+import com.lanhan.cilicili.ui.settings.SettingsDnsAdvancedScreen
 import com.lanhan.cilicili.ui.settings.SettingsDnsScreen
+import com.lanhan.cilicili.ui.settings.SettingsEngineAdvancedScreen
 import com.lanhan.cilicili.ui.settings.SettingsEngineScreen
+import com.lanhan.cilicili.ui.settings.SettingsPrivacyScreen
 import com.lanhan.cilicili.ui.settings.SettingsRoutes
 import com.lanhan.cilicili.ui.settings.SettingsScreen
+import com.lanhan.cilicili.ui.settings.SettingsSubscriptionScreen
 import com.lanhan.cilicili.ui.settings.SettingsViewModel
 import com.lanhan.cilicili.ui.sites.SitesScreen
 import com.lanhan.cilicili.ui.sites.SitesViewModel
@@ -109,6 +115,16 @@ fun CiliMainApp(
         viewModelStoreOwner = activityOwner,
         factory = container.searchViewModelFactory(),
     )
+    val settingsViewModel: SettingsViewModel = viewModel(
+        viewModelStoreOwner = activityOwner,
+        factory = container.settingsViewModelFactory(),
+    )
+
+    LaunchedEffect(settingsViewModel) {
+        settingsViewModel.messages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     val backdropState = rememberLiquidGlassBackdropState()
     val overlayBackdropState = rememberLiquidGlassBackdropState()
@@ -190,44 +206,60 @@ fun CiliMainApp(
                         )
                     }
                     composable(TopRoute.SETTINGS.route) {
-                        val settingsViewModel: SettingsViewModel = viewModel(
-                            viewModelStoreOwner = activityOwner,
-                            factory = container.settingsViewModelFactory(),
-                        )
                         SettingsScreen(
                             viewModel = settingsViewModel,
-                            snackbarHostState = snackbarHostState,
-                            onOpenAppearance = { navController.navigate(SettingsRoutes.APPEARANCE) },
-                            onOpenDns = { navController.navigate(SettingsRoutes.DNS) },
-                            onOpenEngine = { navController.navigate(SettingsRoutes.ENGINE) },
+                            onOpenRoute = { route, expandKey ->
+                                if (expandKey != null) settingsViewModel.ensureSectionExpanded(expandKey)
+                                navController.navigate(route)
+                            },
                         )
                     }
                     prismSubScreen(SettingsRoutes.APPEARANCE) {
-                        val settingsViewModel: SettingsViewModel = viewModel(
-                            viewModelStoreOwner = activityOwner,
-                            factory = container.settingsViewModelFactory(),
-                        )
                         SettingsAppearanceScreen(
                             viewModel = settingsViewModel,
                             onBack = { navController.popBackStack() },
                         )
                     }
                     prismSubScreen(SettingsRoutes.DNS) {
-                        val settingsViewModel: SettingsViewModel = viewModel(
-                            viewModelStoreOwner = activityOwner,
-                            factory = container.settingsViewModelFactory(),
-                        )
                         SettingsDnsScreen(
+                            viewModel = settingsViewModel,
+                            onOpenAdvanced = { navController.navigate(SettingsRoutes.DNS_ADVANCED) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    prismSubScreen(SettingsRoutes.DNS_ADVANCED) {
+                        SettingsDnsAdvancedScreen(
                             viewModel = settingsViewModel,
                             onBack = { navController.popBackStack() },
                         )
                     }
                     prismSubScreen(SettingsRoutes.ENGINE) {
-                        val settingsViewModel: SettingsViewModel = viewModel(
-                            viewModelStoreOwner = activityOwner,
-                            factory = container.settingsViewModelFactory(),
-                        )
                         SettingsEngineScreen(
+                            viewModel = settingsViewModel,
+                            onOpenAdvanced = { navController.navigate(SettingsRoutes.ENGINE_ADVANCED) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    prismSubScreen(SettingsRoutes.ENGINE_ADVANCED) {
+                        SettingsEngineAdvancedScreen(
+                            viewModel = settingsViewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    prismSubScreen(SettingsRoutes.SUBSCRIPTION) {
+                        SettingsSubscriptionScreen(
+                            viewModel = settingsViewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    prismSubScreen(SettingsRoutes.PRIVACY) {
+                        SettingsPrivacyScreen(
+                            viewModel = settingsViewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    prismSubScreen(SettingsRoutes.DIAGNOSTICS) {
+                        SettingsDiagnosticsScreen(
                             viewModel = settingsViewModel,
                             onBack = { navController.popBackStack() },
                         )

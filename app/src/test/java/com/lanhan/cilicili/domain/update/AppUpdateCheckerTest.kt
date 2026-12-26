@@ -207,4 +207,54 @@ class AppUpdateCheckerTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun `checkForUpdate returns pre-release entry when includePreRelease is enabled`() = runTest {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/releases.atom" -> MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/atom+xml; charset=utf-8")
+                    .setBody(
+                        """
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <feed xmlns="http://www.w3.org/2005/Atom">
+                          <entry>
+                            <id>tag:github.com,2008:Repository/1/v2.0.0-beta.1</id>
+                            <updated>2026-12-26T00:00:00Z</updated>
+                            <link rel="alternate" href="https://github.com/SlackHan/CiliCili/releases/tag/v2.0.0-beta.1"/>
+                            <title>CiliCili v2.0.0-beta.1</title>
+                            <content type="html">&lt;p&gt;Beta&lt;/p&gt;</content>
+                          </entry>
+                          <entry>
+                            <id>tag:github.com,2008:Repository/1/v1.9.1</id>
+                            <updated>2026-12-25T00:00:00Z</updated>
+                            <link rel="alternate" href="https://github.com/SlackHan/CiliCili/releases/tag/v1.9.1"/>
+                            <title>CiliCili v1.9.1</title>
+                            <content type="html">&lt;p&gt;Stable&lt;/p&gt;</content>
+                          </entry>
+                        </feed>
+                        """.trimIndent(),
+                    )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        try {
+            val base = server.url("/").toString().trimEnd('/')
+            val client = HttpClientFactory.create()
+            val checker = AppUpdateChecker(
+                remoteTextFetcher = SiteHttpFetcher({ client }, SiteSessionStore()),
+                latestReleaseApiUrl = "$base/api/latest",
+                releasesAtomUrl = "$base/releases.atom",
+                latestReleaseWebUrl = "$base/releases/latest",
+            )
+            val result = checker.checkForUpdate("1.9.1", includePreRelease = true).getOrThrow()
+            assertEquals("v2.0.0-beta.1", result.tagName)
+            assertTrue(result.hasUpdate)
+        } finally {
+            server.shutdown()
+        }
+    }
 }

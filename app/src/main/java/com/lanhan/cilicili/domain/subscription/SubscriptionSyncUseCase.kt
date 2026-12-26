@@ -59,6 +59,7 @@ class SubscriptionSyncUseCase(
         modeLabel: String,
     ): Result<Int> {
         val urls = SubscriptionSources.candidateUrls(primaryUrl)
+        val settings = settingsStore.settingsFlow.first()
         val fetched = remoteTextFetcher.fetchTextWithFallback(urls)
         return fetched.fold(
             onSuccess = { text ->
@@ -67,7 +68,7 @@ class SubscriptionSyncUseCase(
                         rawJson = text,
                         replaceAll = replaceAll,
                         preserveApiSources = true,
-                        deactivateMissingPublicSites = !replaceAll,
+                        deactivateMissingPublicSites = settings.syncDeactivateMissing && !replaceAll,
                     )
                 }.onSuccess { count ->
                     settingsStore.recordSubscriptionSync(

@@ -49,16 +49,21 @@ class SiteHealthChecker(
         sites: List<SiteRule>,
         probeKeyword: String? = null,
         maxConcurrency: Int = 8,
+        defaultProbeKeyword: String = DEFAULT_PROBE_KEYWORD,
     ): Flow<HealthCheckProgress> = channelFlow {
         val total = sites.size
         if (total == 0) return@channelFlow
-        val semaphore = Semaphore(maxConcurrency.coerceIn(1, 12))
+        val semaphore = Semaphore(maxConcurrency.coerceIn(1, 16))
         val completed = AtomicInteger(0)
 
         sites.forEach { site ->
             launch {
                 val (status, latency, errorMsg) = semaphore.withPermit {
-                    probeSingleSite(site, probeKeyword)
+                    probeSingleSite(
+                        site = site,
+                        probeKeyword = probeKeyword,
+                        defaultProbeKeyword = defaultProbeKeyword,
+                    )
                 }
                 ruleStore.updateHealth(
                     id = site.id,
@@ -75,8 +80,9 @@ class SiteHealthChecker(
         site: SiteRule,
         probeKeyword: String? = null,
         fallbackKeywords: List<String>? = null,
+        defaultProbeKeyword: String = DEFAULT_PROBE_KEYWORD,
     ): Triple<SiteHealthStatus, Long?, String?> {
-        val targets = resolveProbeTargets(site, probeKeyword, fallbackKeywords)
+        val targets = resolveProbeTargets(site, probeKeyword, fallbackKeywords, defaultProbeKeyword)
         var lastResult: Triple<SiteHealthStatus, Long?, String?> =
             Triple(SiteHealthStatus.UNKNOWN, null, "未检测")
 
@@ -154,10 +160,12 @@ class SiteHealthChecker(
             site: SiteRule,
             requestedKeyword: String? = null,
             explicitFallbacks: List<String>? = null,
+            defaultProbeKeyword: String = DEFAULT_PROBE_KEYWORD,
         ): List<ProbeTarget> {
+            val effectiveDefault = defaultProbeKeyword.trim().ifEmpty { DEFAULT_PROBE_KEYWORD }
             val cleanedRequest = requestedKeyword?.trim().orEmpty()
             val isExplicitCustomKeyword = cleanedRequest.isNotEmpty() &&
-                !cleanedRequest.equals(DEFAULT_PROBE_KEYWORD, ignoreCase = true)
+                !cleanedRequest.equals(effectiveDefault, ignoreCase = true)
 
             if (isExplicitCustomKeyword) {
                 val list = mutableListOf<ProbeTarget>(ProbeTarget.Keyword(cleanedRequest, isFallback = false))
@@ -194,7 +202,7 @@ class SiteHealthChecker(
                 }
             }
 
-            addKeyword(DEFAULT_PROBE_KEYWORD, isFallback = targets.isNotEmpty())
+            addKeyword(effectiveDefault, isFallback = targets.isNotEmpty())
             val fallbacks = explicitFallbacks ?: DEFAULT_FALLBACK_KEYWORDS
             fallbacks.forEach { addKeyword(it, isFallback = true) }
             return targets
@@ -324,6 +332,7 @@ class PassiveSiteHealthTracker(
         siteId: Long,
         previousStatus: SiteHealthStatus,
         searchStatus: SiteSearchStatus,
+        failureThresholdOverride: Int = failureThresholdForHealthySite,
     ): PassiveHealthUpdate? = synchronized(lock) {
         when (searchStatus) {
             is SiteSearchStatus.Success -> {
@@ -349,7 +358,8 @@ class PassiveSiteHealthTracker(
             is SiteSearchStatus.Failed -> {
                 val failures = (consecutiveFailures[siteId] ?: 0) + 1
                 consecutiveFailures[siteId] = failures
-                if (previousStatus == SiteHealthStatus.OK && failures < failureThresholdForHealthySite) {
+                val threshold = failureThresholdOverride.coerceAtLeast(1)
+                if (previousStatus == SiteHealthStatus.OK && failures < threshold) {
                     return null
                 }
                 val health = if (searchStatus.reason.startsWith("HTTP ", ignoreCase = true)) {

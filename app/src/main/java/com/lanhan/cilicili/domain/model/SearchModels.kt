@@ -137,6 +137,34 @@ enum class DohProvider(val label: String, val url: String, val bootstrapIps: Lis
     ALIDNS("阿里 AliDNS", "https://dns.alidns.com/dns-query", listOf("223.5.5.5", "223.6.6.6")),
     CLOUDFLARE("Cloudflare", "https://cloudflare-dns.com/dns-query", listOf("1.1.1.1", "1.0.0.1")),
     QUAD9("Quad9", "https://dns.quad9.net/dns-query", listOf("9.9.9.9", "149.112.112.112")),
+    CUSTOM("自定义 DoH", "", emptyList()),
+    ;
+
+    companion object {
+        fun isValidCustomUrl(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+            return runCatching {
+                val uri = java.net.URI(trimmed)
+                uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+            }.getOrDefault(false)
+        }
+    }
+}
+
+enum class UserAgentPreset(val label: String, val value: String) {
+    DEFAULT(
+        "默认 (Chrome 132)",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
+    ),
+    FIREFOX_DESKTOP("Firefox 桌面", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) Gecko/20100101 Firefox/134.0"),
+    ANDROID_MOBILE("Android 移动", "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Mobile Safari/537.36"),
+    ;
+
+    companion object {
+        const val DEFAULT_CHROME_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+    }
 }
 
 enum class DefaultResultAction(val label: String) {
@@ -168,9 +196,14 @@ data class ProxyConfig(
     val mode: ProxyMode = ProxyMode.DIRECT,
     val host: String = "",
     val port: Int = DEFAULT_PORT,
+    val username: String = "",
+    val password: String = "",
 ) {
     val isActive: Boolean
         get() = mode != ProxyMode.DIRECT && isValidHost(host) && port in 1..65535
+
+    val hasAuth: Boolean
+        get() = mode == ProxyMode.HTTP && username.isNotBlank()
 
     val summaryLabel: String
         get() = if (isActive) "${mode.label} ${host.trim()}:$port" else mode.label

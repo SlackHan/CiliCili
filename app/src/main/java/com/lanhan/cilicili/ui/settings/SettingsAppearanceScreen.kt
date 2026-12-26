@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lanhan.cilicili.domain.model.AppSettings
 import com.lanhan.cilicili.domain.model.ColorStyle
 import com.lanhan.cilicili.domain.model.ThemeMode
 import com.lanhan.cilicili.ui.components.CiliIcons
@@ -71,7 +72,11 @@ fun SettingsAppearanceScreen(
     val settings = uiState.settings
     val scheme = PrismTheme.colors
     var showHexDialog by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val modifiedAll = remember(settings) { SettingsResetSpecs.modifiedCount(settings, SettingsResetScope.APPEARANCE_ALL) }
+    val modifiedAdv = remember(settings) { SettingsResetSpecs.modifiedCount(settings, SettingsResetScope.APPEARANCE_ADVANCED) }
+    val advExpanded = SettingsSearchIndex.KEY_APPEARANCE_ADVANCED in uiState.expandedSections
 
     PrismFloatingHeaderScaffold(
         modifier = modifier.fillMaxSize(),
@@ -90,6 +95,12 @@ fun SettingsAppearanceScreen(
                         text = "外观",
                         style = PrismTypography.title2,
                         color = scheme.onSurface,
+                    )
+                },
+                actions = {
+                    SettingsResetTopBarButton(
+                        modifiedCount = modifiedAll,
+                        onClick = { showResetConfirm = true },
                     )
                 },
             )
@@ -292,7 +303,103 @@ fun SettingsAppearanceScreen(
                     )
                 }
             }
+
+            CollapsibleAdvancedSection(
+                title = "进阶排版与触感",
+                summary = "字体、触感、排版",
+                expanded = advExpanded,
+                modifiedCount = modifiedAdv,
+                onToggle = { viewModel.toggleSectionExpanded(SettingsSearchIndex.KEY_APPEARANCE_ADVANCED) },
+            ) {
+                PrismListRow(
+                    title = "触感反馈",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Bolt) },
+                    trailing = {
+                        PrismSwitch(
+                            checked = settings.hapticFeedback,
+                            onCheckedChange = viewModel::setHapticFeedback,
+                        )
+                    },
+                    onClick = { viewModel.setHapticFeedback(!settings.hapticFeedback) },
+                )
+                PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    DefaultablePrismSlider(
+                        label = "字体缩放",
+                        valueText = "${settings.fontScalePercent}%",
+                        value = settings.fontScalePercent,
+                        defaultValue = AppSettings.DEFAULT_FONT_SCALE_PERCENT,
+                        defaultText = "${AppSettings.DEFAULT_FONT_SCALE_PERCENT}%",
+                        valueRange = AppSettings.MIN_FONT_SCALE_PERCENT..AppSettings.MAX_FONT_SCALE_PERCENT,
+                        onValueChange = viewModel::setFontScalePercent,
+                    )
+                    PrismDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "结果标题行数",
+                            style = PrismTypography.bodyMedium,
+                            color = scheme.onSurface,
+                        )
+                        InlineDefaultResetChip(
+                            defaultText = "${AppSettings.DEFAULT_RESULT_TITLE_MAX_LINES}行",
+                            visible = settings.resultTitleMaxLines != AppSettings.DEFAULT_RESULT_TITLE_MAX_LINES,
+                            onReset = { viewModel.setResultTitleMaxLines(AppSettings.DEFAULT_RESULT_TITLE_MAX_LINES) },
+                        )
+                    }
+                    PrismSegmentedControl(
+                        options = (1..AppSettings.MAX_RESULT_TITLE_LINES).map { it to "${it}行" },
+                        selected = settings.resultTitleMaxLines,
+                        onSelect = viewModel::setResultTitleMaxLines,
+                    )
+                }
+                PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                PrismListRow(
+                    title = "始终显示发布日期",
+                    subtitle = "有做种时仍显示",
+                    trailing = {
+                        PrismSwitch(
+                            checked = settings.showResultDateAlways,
+                            onCheckedChange = viewModel::setShowResultDateAlways,
+                        )
+                    },
+                    onClick = { viewModel.setShowResultDateAlways(!settings.showResultDateAlways) },
+                )
+                PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                PrismListRow(
+                    title = "列表显示短 InfoHash",
+                    subtitle = "前 8 位哈希",
+                    trailing = {
+                        PrismSwitch(
+                            checked = settings.showResultInfoHash,
+                            onCheckedChange = viewModel::setShowResultInfoHash,
+                        )
+                    },
+                    onClick = { viewModel.setShowResultInfoHash(!settings.showResultInfoHash) },
+                )
+            }
         }
+    }
+
+    if (showResetConfirm) {
+        ConfirmActionDialog(
+            title = "重置外观设置？",
+            message = "恢复本页 $modifiedAll 项为默认。",
+            confirmText = "重置",
+            onDismiss = { showResetConfirm = false },
+            onConfirm = {
+                showResetConfirm = false
+                viewModel.resetScope(SettingsResetScope.APPEARANCE_ALL)
+            },
+        )
     }
 
     if (showHexDialog) {

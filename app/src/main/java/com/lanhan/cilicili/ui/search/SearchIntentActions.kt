@@ -11,12 +11,29 @@ internal fun copyText(context: Context, text: String) {
     cm.setPrimaryClip(ClipData.newPlainText("magnet", text))
 }
 
-internal fun launchMagnetIntent(context: Context, magnetUri: String): Boolean {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnetUri)).apply {
+internal fun launchMagnetIntent(
+    context: Context,
+    magnetUri: String,
+    preferredPackage: String = "",
+): Boolean {
+    val uri = Uri.parse(magnetUri)
+    val pkg = preferredPackage.trim()
+    if (pkg.isNotEmpty()) {
+        val targeted = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching {
+            context.startActivity(targeted)
+            true
+        }.getOrDefault(false)
+        if (launched) return true
+    }
+    val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     return runCatching {
-        context.startActivity(intent)
+        context.startActivity(fallback)
         true
     }.getOrDefault(false)
 }

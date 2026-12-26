@@ -16,7 +16,7 @@ data class SearchHistoryEntity(
 
 @Dao
 interface SearchHistoryDao {
-    @Query("SELECT * FROM search_history ORDER BY searchedAt DESC LIMIT 30")
+    @Query("SELECT * FROM search_history ORDER BY searchedAt DESC LIMIT 100")
     fun observeRecent(): Flow<List<SearchHistoryEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -24,6 +24,12 @@ interface SearchHistoryDao {
 
     @Query("DELETE FROM search_history WHERE keyword = :keyword")
     suspend fun delete(keyword: String)
+
+    @Query(
+        "DELETE FROM search_history WHERE keyword NOT IN " +
+            "(SELECT keyword FROM search_history ORDER BY searchedAt DESC LIMIT :limit)",
+    )
+    suspend fun trimToLimit(limit: Int)
 
     @Query("DELETE FROM search_history")
     suspend fun clearAll()

@@ -163,6 +163,7 @@ class SitesViewModel(
                     sites = rules,
                     probeKeyword = normalizedKeyword,
                     maxConcurrency = settingsFlow.value.maxConcurrency,
+                    defaultProbeKeyword = settingsFlow.value.defaultProbeKeyword,
                 ).collect { progress ->
                     _localState.update { it.copy(healthProgress = progress) }
                 }
@@ -282,7 +283,8 @@ class SitesViewModel(
     }
 
     fun openInspect(site: SiteRule) {
-        _localState.update { it.copy(inspectState = SiteInspectState(site = site)) }
+        val defaultKw = settingsFlow.value.defaultProbeKeyword.ifBlank { SiteHealthChecker.DEFAULT_PROBE_KEYWORD }
+        _localState.update { it.copy(inspectState = SiteInspectState(site = site, testKeyword = defaultKw)) }
     }
 
     fun dismissInspect() {
@@ -356,7 +358,11 @@ class SitesViewModel(
 
         viewModelScope.launch {
             if (!proMode) {
-                val (newHealth, latency, diagnosticMsg) = siteHealthChecker.probeSingleSite(liveSite, probeKeyword = null)
+                val (newHealth, latency, diagnosticMsg) = siteHealthChecker.probeSingleSite(
+                    site = liveSite,
+                    probeKeyword = null,
+                    defaultProbeKeyword = settingsFlow.value.defaultProbeKeyword,
+                )
                 siteRuleStore.updateHealth(liveSite.id, newHealth, latency, diagnosticMsg)
                 val simpleSummary = when (newHealth) {
                     SiteHealthStatus.OK -> "可用"
@@ -445,7 +451,10 @@ class SitesViewModel(
         sessionStore.save(host, cookieHeader, userAgent)
 
         viewModelScope.launch {
-            val (status, latency, msg) = siteHealthChecker.probeSingleSite(site)
+            val (status, latency, msg) = siteHealthChecker.probeSingleSite(
+                site = site,
+                defaultProbeKeyword = settingsFlow.value.defaultProbeKeyword,
+            )
             siteRuleStore.updateHealth(site.id, status, latency, msg)
             if (_localState.value.inspectState?.site?.id == site.id) {
                 testSingleSite()

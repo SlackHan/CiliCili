@@ -73,4 +73,39 @@ class HttpClientFactoryTest {
         assertFalse(ProxyConfig(mode = ProxyMode.HTTP, host = "127.0.0.1:7890", port = 7890).isActive)
         assertFalse(ProxyConfig(mode = ProxyMode.HTTP, host = "127.0.0.1", port = 0).isActive)
     }
+
+    @Test
+    fun `supports custom bypass patterns, private bypass toggle, HTTP proxy auth, and custom DoH validation`() {
+        val config = ProxyConfig(mode = ProxyMode.HTTP, host = "127.0.0.1", port = 7890, username = "u", password = "p")
+        assertTrue(config.hasAuth)
+
+        val customSelector = HttpClientFactory.buildBypassProxySelector(
+            proxyConfig = config,
+            bypassPrivateNetworks = false,
+            customBypassList = "*.example.com, .corp.test, direct.host",
+        )
+        assertEquals(Proxy.NO_PROXY, customSelector.select(URI("https://sub.example.com/")).first())
+        assertEquals(Proxy.NO_PROXY, customSelector.select(URI("https://example.com/")).first())
+        assertEquals(Proxy.NO_PROXY, customSelector.select(URI("https://api.corp.test/")).first())
+        assertEquals(Proxy.NO_PROXY, customSelector.select(URI("https://direct.host/")).first())
+        // With private bypass disabled, LAN routes through proxy
+        assertEquals(Proxy.Type.HTTP, customSelector.select(URI("http://192.168.1.50:9696/")).first().type())
+
+        val auth = HttpClientFactory.buildHttpProxyAuthenticator("alice", "pw")
+        val initialReq = okhttp3.Request.Builder().url("https://example.org/").build()
+        val challengeResp = okhttp3.Response.Builder()
+            .request(initialReq)
+            .protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(407)
+            .message("Proxy Auth Required")
+            .build()
+        val retried = auth.authenticate(null, challengeResp)
+        assertTrue(retried?.header("Proxy-Authorization")?.startsWith("Basic ") == true)
+        val loopResp = challengeResp.newBuilder().request(retried!!).build()
+        assertEquals(null, auth.authenticate(null, loopResp))
+
+        assertTrue(com.lanhan.cilicili.domain.model.DohProvider.isValidCustomUrl("https://dns.adguard-dns.com/dns-query"))
+        assertFalse(com.lanhan.cilicili.domain.model.DohProvider.isValidCustomUrl("http://dns.adguard-dns.com/dns-query"))
+        assertFalse(com.lanhan.cilicili.domain.model.DohProvider.isValidCustomUrl("not-a-url"))
+    }
 }

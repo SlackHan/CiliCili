@@ -58,7 +58,20 @@ class AppUpdateChecker(
     private val latestReleaseWebUrl: String = GITHUB_LATEST_RELEASE_WEB_URL,
 ) {
 
-    suspend fun checkForUpdate(currentVersion: String): Result<ReleaseInfo> {
+    suspend fun checkForUpdate(
+        currentVersion: String,
+        includePreRelease: Boolean = false,
+    ): Result<ReleaseInfo> {
+        if (includePreRelease && releasesAtomUrl.isNotBlank()) {
+            val atomResult = remoteTextFetcher.fetchText(
+                url = releasesAtomUrl,
+                headers = GITHUB_ATOM_HEADERS,
+            ).mapCatching { xml ->
+                parseReleasesAtom(rawXml = xml, currentVersion = currentVersion, includePreRelease = true)
+            }
+            if (atomResult.isSuccess) return atomResult
+        }
+
         val primaryResult = remoteTextFetcher.fetchText(
             url = latestReleaseApiUrl,
             headers = GITHUB_API_HEADERS,
@@ -72,7 +85,7 @@ class AppUpdateChecker(
                 url = releasesAtomUrl,
                 headers = GITHUB_ATOM_HEADERS,
             ).mapCatching { xml ->
-                parseReleasesAtom(rawXml = xml, currentVersion = currentVersion)
+                parseReleasesAtom(rawXml = xml, currentVersion = currentVersion, includePreRelease = includePreRelease)
             }
             if (atomResult.isSuccess) return atomResult
         }
@@ -159,7 +172,11 @@ class AppUpdateChecker(
          * Parses GitHub's `releases.atom` feed (immune to `api.github.com` 60 req/hr IP rate limit)
          * and selects the latest stable release entry.
          */
-        fun parseReleasesAtom(rawXml: String, currentVersion: String): ReleaseInfo {
+        fun parseReleasesAtom(
+            rawXml: String,
+            currentVersion: String,
+            includePreRelease: Boolean = false,
+        ): ReleaseInfo {
             val doc = Jsoup.parse(rawXml.trim(), GITHUB_RELEASES_PAGE_URL, Parser.xmlParser())
             val entries = doc.select("entry")
             require(entries.isNotEmpty()) { "Atom 响应未包含发布记录" }
@@ -190,8 +207,12 @@ class AppUpdateChecker(
             }
 
             require(parsedCandidates.isNotEmpty()) { "Atom 响应缺少有效版本标签" }
-            return parsedCandidates.firstOrNull { !isPreReleaseTag(it.tagName) }
-                ?: parsedCandidates.first()
+            return if (includePreRelease) {
+                parsedCandidates.first()
+            } else {
+                parsedCandidates.firstOrNull { !isPreReleaseTag(it.tagName) }
+                    ?: parsedCandidates.first()
+            }
         }
 
         /**

@@ -55,6 +55,7 @@ object SearchResultProcessor {
         multiSourceOnly: Boolean = false,
         withSeedersOnly: Boolean = false,
         facets: SearchFacetFilter? = null,
+        strictRelevanceFilter: Boolean = true,
         nowMs: Long = System.currentTimeMillis(),
     ): ProcessedSearchResults {
         if (rawResults.isEmpty()) return ProcessedSearchResults()
@@ -72,6 +73,7 @@ object SearchResultProcessor {
             sortOption = sortOption,
             activeKeyword = activeKeyword,
             sortAscending = sortAscending,
+            strictRelevanceFilter = strictRelevanceFilter,
             nowMs = nowMs,
         )
     }
@@ -259,6 +261,7 @@ object SearchResultProcessor {
         sortOption: SortOption,
         activeKeyword: String,
         sortAscending: Boolean,
+        strictRelevanceFilter: Boolean = true,
         nowMs: Long,
     ): ProcessedSearchResults {
         val parsed = parseFacetCriteria(facets, nowMs)
@@ -270,7 +273,7 @@ object SearchResultProcessor {
 
         for (item in items) {
             val relevance = if (activeKeyword.isBlank()) 1 else computeRelevanceScore(item, activeKeyword)
-            if (relevance <= 0) continue
+            if (strictRelevanceFilter && relevance <= 0) continue
             relevantItems.add(item)
             if (item.seeders != null) hasAnySeeders = true
             if (item.sources.size > 1) hasAnyMultiSource = true

@@ -167,6 +167,34 @@ class SiteHttpFetcherTest {
         assertEquals(1, server.requestCount)
     }
 
+    @Test
+    fun `applies custom User-Agent, Accept-Language, and retries transient HTTP 503`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(503).setBody("busy"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("recovered"))
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val client = HttpClientFactory.create()
+        val fetcher = SiteHttpFetcher(
+            clientProvider = { client },
+            sessionStore = SiteSessionStore(),
+            requestConfigProvider = {
+                NetworkRequestConfig(
+                    customUserAgent = "CustomBot/2.0",
+                    acceptLanguage = "en-US,en;q=0.9",
+                    retryCount = 1,
+                )
+            },
+        )
+
+        val result = fetcher.fetch(dummyRule(baseUrl), "$baseUrl/retry")
+        assertTrue(result is FetchResult.Success)
+        assertEquals("recovered", (result as FetchResult.Success).html)
+        assertEquals(2, server.requestCount)
+        val firstReq = server.takeRequest()
+        assertEquals("CustomBot/2.0", firstReq.getHeader("User-Agent"))
+        assertEquals("en-US,en;q=0.9", firstReq.getHeader("Accept-Language"))
+    }
+
     private fun dummyRule(baseUrl: String): SiteRule = SiteRule.fromDto(
         SiteRuleDto(
             id = 1L,

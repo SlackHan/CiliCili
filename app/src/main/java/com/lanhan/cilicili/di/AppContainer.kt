@@ -9,10 +9,12 @@ import com.lanhan.cilicili.data.local.SearchHistoryRepository
 import com.lanhan.cilicili.data.local.SettingsRepository
 import com.lanhan.cilicili.data.local.SiteRuleRepository
 import com.lanhan.cilicili.data.network.HttpClientFactory
+import com.lanhan.cilicili.data.network.NetworkClientConfig
+import com.lanhan.cilicili.data.network.NetworkRequestConfig
 import com.lanhan.cilicili.data.network.SiteHttpFetcher
 import com.lanhan.cilicili.data.network.SiteSessionStore
-import com.lanhan.cilicili.domain.model.DohProvider
-import com.lanhan.cilicili.domain.model.ProxyConfig
+import com.lanhan.cilicili.domain.diagnostics.DiagnosticsLog
+import com.lanhan.cilicili.domain.model.AppSettings
 import com.lanhan.cilicili.domain.parser.SiteParserRegistry
 import com.lanhan.cilicili.domain.port.BookmarkStore
 import com.lanhan.cilicili.domain.port.RemoteTextFetcher
@@ -46,6 +48,7 @@ class AppContainer(application: Application) {
 
     private val database: CiliDatabase = CiliDatabase.build(application)
 
+    val diagnosticsLog: DiagnosticsLog = DiagnosticsLog()
     val settingsStore: SettingsStore = SettingsRepository(application)
     val siteRuleStore: SiteRuleStore = SiteRuleRepository(application, database.siteRuleDao())
     val bookmarkStore: BookmarkStore = BookmarkRepository(database.bookmarkDao())
@@ -55,11 +58,13 @@ class AppContainer(application: Application) {
     private val clientInitialized = CompletableDeferred<Unit>()
 
     @Volatile
+    private var latestSettings: AppSettings = AppSettings()
+
+    @Volatile
     private var currentClient: OkHttpClient = HttpClientFactory.create()
 
     @Volatile
-    private var lastConfig: Triple<DohProvider, Int, ProxyConfig> =
-        Triple(DohProvider.SYSTEM, 12, ProxyConfig())
+    private var lastConfig: NetworkClientConfig = NetworkClientConfig()
 
     private val httpFetcher = SiteHttpFetcher(
         clientProvider = {
@@ -67,6 +72,17 @@ class AppContainer(application: Application) {
             currentClient
         },
         sessionStore = sessionStore,
+        requestConfigProvider = {
+            val s = latestSettings
+            NetworkRequestConfig(
+                customUserAgent = s.customUserAgent,
+                acceptLanguage = s.acceptLanguage,
+                maxResponseBytes = s.maxResponseSizeMb * 1024 * 1024,
+                retryCount = s.retryCount,
+                apiReadTimeoutMs = s.apiReadTimeoutSeconds * 1000L,
+            )
+        },
+        diagnosticsLog = diagnosticsLog,
     )
 
     val parserRegistry: SiteParserRegistry = SiteParserRegistry.default()
@@ -76,6 +92,7 @@ class AppContainer(application: Application) {
     val searchOrchestrator: SearchOrchestrator = SearchOrchestrator(
         fetcher = siteFetcher,
         parserRegistry = parserRegistry,
+        maxDetailCacheSizeProvider = { latestSettings.detailCacheSize },
     )
     val siteHealthChecker: SiteHealthChecker = SiteHealthChecker(
         fetcher = siteFetcher,
@@ -104,19 +121,41 @@ class AppContainer(application: Application) {
             subscriptionSyncUseCase.runStartupBootstrap()
         }
         appScope.launch {
+            settingsStore.settingsFlow.collect { s ->
+                latestSettings = s
+            }
+        }
+        appScope.launch {
             settingsStore.settingsFlow
-                .map { Triple(it.dohProvider, it.timeoutSeconds, it.proxyConfig) }
+                .map { it.historyLimit }
+                .distinctUntilChanged()
+                .collect { limit -> searchHistoryStore.trimToLimit(limit) }
+        }
+        appScope.launch {
+            settingsStore.settingsFlow
+                .map {
+                    NetworkClientConfig(
+                        dohProvider = it.dohProvider,
+                        customDohUrl = it.customDohUrl,
+                        dohIncludeIpv6 = it.dohIncludeIpv6,
+                        dohFallbackToSystem = it.dohFallbackToSystem,
+                        timeoutSeconds = it.timeoutSeconds,
+                        proxyConfig = it.proxyConfig,
+                        bypassPrivateNetworks = it.bypassPrivateNetworks,
+                        proxyBypassList = it.proxyBypassList,
+                    )
+                }
                 .distinctUntilChanged()
                 .collect { config ->
                     if (lastConfig != config) {
                         lastConfig = config
                         val previousClient = currentClient
-                        currentClient = HttpClientFactory.create(
-                            dohProvider = config.first,
-                            timeoutSeconds = config.second,
-                            proxyConfig = config.third,
-                        )
+                        currentClient = HttpClientFactory.create(config)
                         previousClient.connectionPool.evictAll()
+                        diagnosticsLog.info(
+                            "net",
+                            "重建网络客户端: dns=${config.dohProvider.name}, proxy=${config.proxyConfig.mode.name}, timeout=${config.timeoutSeconds}s",
+                        )
                     }
                     clientInitialized.complete(Unit)
                 }
@@ -154,6 +193,11 @@ class AppContainer(application: Application) {
             sessionStore = sessionStore,
             searchHistoryStore = searchHistoryStore,
             updateChecker = appUpdateChecker,
+            siteRuleStore = siteRuleStore,
+            bookmarkStore = bookmarkStore,
+            subscriptionSyncUseCase = subscriptionSyncUseCase,
+            remoteTextFetcher = remoteTextFetcher,
+            diagnosticsLog = diagnosticsLog,
         ) as T
     }
 }

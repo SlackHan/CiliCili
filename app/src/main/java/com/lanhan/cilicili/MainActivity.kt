@@ -2,6 +2,7 @@ package com.lanhan.cilicili
 
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -31,6 +32,9 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
 
+            val shouldSecureScreen = settings.secureScreen ||
+                (settings.autoSecureInIncognito && settings.incognitoMode)
+
             SideEffect {
                 val barStyle = if (darkTheme) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -38,6 +42,11 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                 }
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                if (shouldSecureScreen) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
             }
 
             CiliTheme(
@@ -47,6 +56,8 @@ class MainActivity : ComponentActivity() {
                 pureBlack = settings.pureBlack,
                 liquidGlass = settings.liquidGlass,
                 dynamicColor = settings.dynamicColor,
+                fontScalePercent = settings.fontScalePercent,
+                hapticFeedback = settings.hapticFeedback,
             ) {
                 CiliMainApp(
                     container = container,

@@ -482,6 +482,9 @@ internal fun SearchResultsBody(
                         onCopyClick = { onCopyClick(item) },
                         onDownloadClick = { onDownloadClick(item) },
                         onSiteClick = { siteName -> onToggleSiteFilter(siteName) },
+                        titleMaxLines = state.resultTitleMaxLines,
+                        showDateAlways = state.showResultDateAlways,
+                        showInfoHash = state.showResultInfoHash,
                         modifier = Modifier
                             .graphicsLayer {
                                 val (a, yFactor, s) = staggeredRevealPose(revealProgress.value, idx)

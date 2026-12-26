@@ -19,6 +19,10 @@ class SearchHistoryRepository(
         dao.delete(keyword)
     }
 
+    override suspend fun trimToLimit(limit: Int) {
+        dao.trimToLimit(limit.coerceAtLeast(1))
+    }
+
     override suspend fun clearAll() {
         dao.clearAll()
     }

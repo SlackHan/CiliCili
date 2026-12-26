@@ -37,21 +37,41 @@ class SearchOrchestrator(
     private val fetcher: SiteFetcher,
     private val parserRegistry: SiteParserRegistry = SiteParserRegistry.default(),
     private val maxDetailCacheSize: Int = DEFAULT_DETAIL_CACHE_SIZE,
+    private val maxDetailCacheSizeProvider: () -> Int = { maxDetailCacheSize },
 ) {
     private val cacheLock = Any()
     private val detailMagnetCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
-            size > maxDetailCacheSize
+            size > maxDetailCacheSizeProvider().coerceAtLeast(0)
+    }
+
+    private fun trimDetailCacheLocked() {
+        val limit = maxDetailCacheSizeProvider().coerceAtLeast(0)
+        if (limit == 0) {
+            detailMagnetCache.clear()
+            return
+        }
+        val iter = detailMagnetCache.entries.iterator()
+        while (detailMagnetCache.size > limit && iter.hasNext()) {
+            iter.next()
+            iter.remove()
+        }
     }
 
     private fun getCachedMagnet(key: String): String? = synchronized(cacheLock) {
+        trimDetailCacheLocked()
         detailMagnetCache[key]
     }
 
     private fun putCachedMagnet(key: String, magnetUri: String) {
-        if (maxDetailCacheSize <= 0) return
+        val limit = maxDetailCacheSizeProvider().coerceAtLeast(0)
+        if (limit <= 0) {
+            synchronized(cacheLock) { detailMagnetCache.clear() }
+            return
+        }
         synchronized(cacheLock) {
             detailMagnetCache[key] = magnetUri
+            trimDetailCacheLocked()
         }
     }
 

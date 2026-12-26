@@ -131,6 +131,65 @@ object MagnetNormalizer {
         return out.toString(StandardCharsets.UTF_8.name())
     }
 
+    /**
+     * Parses user-entered tracker URLs separated by newlines, commas, or whitespace, keeping
+     * valid `udp://`, `http://`, `https://`, or `wss://` entries deduplicated in order.
+     */
+    fun parseTrackerList(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<String>()
+        for (part in raw.split(TRACKER_SPLIT_REGEX)) {
+            val clean = part.trim()
+            if (clean.isEmpty()) continue
+            val lower = clean.lowercase()
+            val validScheme = lower.startsWith("udp://") ||
+                lower.startsWith("http://") ||
+                lower.startsWith("https://") ||
+                lower.startsWith("wss://")
+            if (!validScheme) continue
+            val key = lower.trimEnd('/')
+            if (seen.add(key)) {
+                result.add(clean)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Removes any `&dn=...` display-name query parameter from a magnet URI.
+     */
+    fun stripDisplayName(magnetUri: String): String {
+        val trimmed = magnetUri.trim()
+        if (!trimmed.startsWith("magnet:?", ignoreCase = true)) return magnetUri
+        val hashIdx = trimmed.indexOf('#')
+        val basePart = if (hashIdx >= 0) trimmed.substring(0, hashIdx) else trimmed
+        val fragmentPart = if (hashIdx >= 0) trimmed.substring(hashIdx) else ""
+        val query = basePart.substringAfter('?', "")
+        val kept = query.split('&').filterNot { it.startsWith("dn=", ignoreCase = true) }
+        return "magnet:?${kept.joinToString("&")}$fragmentPart"
+    }
+
+    /**
+     * Applies user magnet formatting preferences (optional `&dn=` removal and tracker injection).
+     */
+    fun formatMagnet(
+        magnetUri: String,
+        includeDisplayName: Boolean = true,
+        appendTrackers: Boolean = true,
+        customTrackersRaw: String = "",
+    ): String {
+        var result = if (includeDisplayName) magnetUri else stripDisplayName(magnetUri)
+        if (appendTrackers) {
+            val custom = parseTrackerList(customTrackersRaw)
+            val trackers = if (custom.isNotEmpty()) custom else DEFAULT_PUBLIC_TRACKERS
+            result = appendTrackers(result, trackers)
+        }
+        return result
+    }
+
+    private val TRACKER_SPLIT_REGEX = Regex("[\\r\\n,\\s]+")
+
     val DEFAULT_PUBLIC_TRACKERS: List<String> = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
         "udp://open.stealth.si:80/announce",

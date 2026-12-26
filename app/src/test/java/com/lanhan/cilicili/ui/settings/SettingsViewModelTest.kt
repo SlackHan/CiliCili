@@ -120,4 +120,77 @@ class SettingsViewModelTest {
         assertEquals(ColorStyle.TINTED, vm.uiState.value.settings.colorStyle)
         collectJob.cancel()
     }
+
+    @Test
+    fun `updates advanced settings, connectivity test, per-host CF clear, backup restore, and resets`() = runTest(testDispatcher) {
+        val settingsStore = FakeSettingsStore()
+        val sessionStore = FakeSessionStore().apply {
+            save("a.example", "cf_clearance=1", "UA1")
+            save("b.example", "cf_clearance=2", "UA2")
+        }
+        val historyStore = FakeSearchHistoryStore(listOf("k1", "k2", "k3"))
+        val remoteFetcher = FakeRemoteTextFetcher { _, _ -> Result.success("") }
+        val vm = SettingsViewModel(
+            settingsStore = settingsStore,
+            sessionStore = sessionStore,
+            searchHistoryStore = historyStore,
+            updateChecker = AppUpdateChecker(remoteFetcher),
+            remoteTextFetcher = remoteFetcher,
+            currentVersionProvider = { "1.10.0" },
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+
+        vm.setCustomDoh("http://insecure.example/dns-query")
+        advanceUntilIdle()
+        assertEquals(DohProvider.SYSTEM, vm.uiState.value.settings.dohProvider)
+
+        vm.setCustomDoh("https://dns.example.org/dns-query")
+        vm.setFontScalePercent(115)
+        vm.setRevealWindowMs(0)
+        vm.setStrictRelevanceFilter(false)
+        vm.setShowResultInfoHash(true)
+        vm.setHistoryLimit(20)
+        vm.setSubscriptionSyncIntervalHours(72)
+        vm.addSavedFilterTerm("2160p", isExclude = false)
+        vm.clearCfSessionHost("a.example")
+        advanceUntilIdle()
+
+        assertEquals(DohProvider.CUSTOM, vm.uiState.value.settings.dohProvider)
+        assertEquals(115, vm.uiState.value.settings.fontScalePercent)
+        assertEquals(0, vm.uiState.value.settings.revealWindowMs)
+        assertEquals(false, vm.uiState.value.settings.strictRelevanceFilter)
+        assertTrue(vm.uiState.value.settings.showResultInfoHash)
+        assertEquals(72, vm.uiState.value.settings.subscriptionSyncIntervalHours)
+        assertEquals(1, vm.uiState.value.settings.savedFilterTerms.size)
+        assertEquals(listOf("b.example"), vm.uiState.value.verifiedCfHosts)
+
+        val backup = vm.buildSettingsBackupJson(includeSecrets = false)
+        vm.resetAllSettings()
+        advanceUntilIdle()
+        assertEquals(DohProvider.SYSTEM, vm.uiState.value.settings.dohProvider)
+        assertEquals(100, vm.uiState.value.settings.fontScalePercent)
+
+        vm.importSettingsBackupJson(backup)
+        advanceUntilIdle()
+        assertEquals(DohProvider.CUSTOM, vm.uiState.value.settings.dohProvider)
+        assertEquals(115, vm.uiState.value.settings.fontScalePercent)
+
+        vm.testConnectivity()
+        advanceUntilIdle()
+        assertEquals(true, vm.uiState.value.connectivityTest.succeeded)
+
+        vm.ensureSectionExpanded(SettingsSearchIndex.KEY_APPEARANCE_ADVANCED)
+        advanceUntilIdle()
+        assertTrue(SettingsSearchIndex.KEY_APPEARANCE_ADVANCED in vm.uiState.value.expandedSections)
+        vm.toggleSectionExpanded(SettingsSearchIndex.KEY_APPEARANCE_ADVANCED)
+        advanceUntilIdle()
+        assertTrue(SettingsSearchIndex.KEY_APPEARANCE_ADVANCED !in vm.uiState.value.expandedSections)
+
+        vm.resetScope(SettingsResetScope.ENGINE_ADVANCED)
+        advanceUntilIdle()
+        assertEquals(1800, vm.uiState.value.settings.revealWindowMs)
+        assertEquals(true, vm.uiState.value.settings.strictRelevanceFilter)
+        assertEquals(115, vm.uiState.value.settings.fontScalePercent)
+        collectJob.cancel()
+    }
 }

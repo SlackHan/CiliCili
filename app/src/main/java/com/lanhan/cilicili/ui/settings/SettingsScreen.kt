@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,27 +21,36 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lanhan.cilicili.BuildConfig
+import com.lanhan.cilicili.domain.model.AppSettings
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.ui.components.CiliIcons
 import com.lanhan.cilicili.ui.prism.PrismDivider
+import com.lanhan.cilicili.ui.prism.PrismEmptyState
 import com.lanhan.cilicili.ui.prism.PrismFloatingHeaderScaffold
 import com.lanhan.cilicili.ui.prism.PrismGlyphBadge
 import com.lanhan.cilicili.ui.prism.PrismGroupedSection
 import com.lanhan.cilicili.ui.prism.PrismListRow
+import com.lanhan.cilicili.ui.prism.PrismSearchField
+import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismSwitch
 import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTopBar
@@ -50,37 +60,37 @@ import com.lanhan.cilicili.ui.theme.PrismTheme
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    snackbarHostState: SnackbarHostState,
-    onOpenAppearance: () -> Unit,
-    onOpenDns: () -> Unit,
-    onOpenEngine: () -> Unit,
+    onOpenRoute: (route: String, expandKey: String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     val scheme = PrismTheme.colors
     val context = LocalContext.current
-
-    LaunchedEffect(Unit) {
-        viewModel.messages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
-        }
-    }
+    val focusManager = LocalFocusManager.current
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = 104.dp + bottomInset
 
+    val searchMatches = remember(searchQuery) { SettingsSearchIndex.search(searchQuery) }
     val dnsShortLabel = when (settings.dohProvider) {
         DohProvider.SYSTEM -> "系统默认"
         DohProvider.ALIDNS -> "AliDNS"
         DohProvider.CLOUDFLARE -> "Cloudflare"
         DohProvider.QUAD9 -> "Quad9"
+        DohProvider.CUSTOM -> "自定义"
     }
     val networkSummary = if (settings.proxyConfig.isActive) {
         "$dnsShortLabel · ${settings.proxyConfig.mode.label}"
     } else {
         dnsShortLabel
     }
+    val syncIntervalLabel = AppSettings.SYNC_INTERVAL_PRESETS
+        .firstOrNull { it.first == settings.subscriptionSyncIntervalHours }
+        ?.second ?: "${settings.subscriptionSyncIntervalHours}h"
+    val syncSummary = if (settings.autoSyncSubscription) "自动 $syncIntervalLabel" else "手动"
+    val privacySummary = "历史 ${uiState.historyCount} · 盾 ${uiState.verifiedCfHostCount}"
 
     PrismFloatingHeaderScaffold(
         modifier = modifier.fillMaxSize(),
@@ -103,150 +113,192 @@ fun SettingsScreen(
                 .padding(top = topContentPadding + 4.dp, bottom = dockClearance),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Section 1: Two-level sub-page entries
-            PrismGroupedSection {
-                PrismListRow(
-                    title = "外观",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Palette) },
-                    trailing = {
-                        DisclosureValue(
-                            value = "${settings.colorStyle.label} · ${settings.themeMode.label}",
-                            accentDotColor = scheme.primary,
-                        )
-                    },
-                    onClick = onOpenAppearance,
-                    minHeight = 46.dp,
-                    verticalPadding = 9.dp,
-                )
+            PrismSearchField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = "搜索设置项",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                height = 40.dp,
+                imeAction = ImeAction.Search,
+                onImeAction = { focusManager.clearFocus() },
+            )
 
-                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
-
-                PrismListRow(
-                    title = "网络与 DNS",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Globe) },
-                    trailing = { DisclosureValue(networkSummary) },
-                    onClick = onOpenDns,
-                    minHeight = 46.dp,
-                    verticalPadding = 9.dp,
-                )
-
-                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
-
-                PrismListRow(
-                    title = "检索",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Bolt) },
-                    trailing = {
-                        DisclosureValue("${settings.maxConcurrency}并发 · ${settings.timeoutSeconds}s")
-                    },
-                    onClick = onOpenEngine,
-                    minHeight = 46.dp,
-                    verticalPadding = 9.dp,
-                )
-            }
-
-            // Section 2: Privacy & Cache
-            PrismGroupedSection(title = "隐私") {
-                PrismListRow(
-                    title = "无痕模式",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Incognito) },
-                    trailing = {
-                        PrismSwitch(
-                            checked = settings.incognitoMode,
-                            onCheckedChange = viewModel::setIncognitoMode,
-                        )
-                    },
-                    onClick = { viewModel.setIncognitoMode(!settings.incognitoMode) },
-                    minHeight = 46.dp,
-                    verticalPadding = 8.dp,
-                )
-
-                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
-
-                PrismListRow(
-                    title = "过盾缓存",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Key) },
-                    trailing = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "${uiState.verifiedCfHostCount} 个",
-                                style = PrismTypography.tabularSubheadline,
-                                color = scheme.onSurfaceVariant,
-                            )
-                            PrismTonalButton(
-                                text = "清除",
-                                onClick = viewModel::clearCfSessions,
-                                enabled = uiState.verifiedCfHostCount > 0,
-                                height = 30.dp,
+            if (searchQuery.isNotBlank()) {
+                if (searchMatches.isEmpty()) {
+                    PrismEmptyState(
+                        icon = CiliIcons.Search,
+                        title = "未找到「${searchQuery.trim()}」",
+                        subtitle = "试试：代理、超时、缓存、字体、备份",
+                    )
+                } else {
+                    PrismGroupedSection(title = "匹配项 (${searchMatches.size})") {
+                        searchMatches.forEachIndexed { idx, entry ->
+                            if (idx > 0) PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                            PrismListRow(
+                                title = entry.title,
+                                subtitle = entry.pathLabel,
+                                trailing = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (entry.isAdvanced) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(PrismShape.full)
+                                                    .background(scheme.primary.copy(alpha = if (scheme.isDark) 0.18f else 0.10f))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                            ) {
+                                                Text(
+                                                    text = "进阶",
+                                                    style = PrismTypography.caption2.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = scheme.primary,
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = CiliIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onOpenRoute(entry.route, entry.expandSectionKey)
+                                },
+                                minHeight = 48.dp,
+                                verticalPadding = 9.dp,
                             )
                         }
-                    },
-                    minHeight = 46.dp,
-                    verticalPadding = 8.dp,
-                )
-
-                PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
-
-                PrismListRow(
-                    title = "搜索历史",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Trash) },
-                    trailing = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "${uiState.historyCount} 条",
-                                style = PrismTypography.tabularSubheadline,
-                                color = scheme.onSurfaceVariant,
+                    }
+                }
+            } else {
+                PrismGroupedSection {
+                    PrismListRow(
+                        title = "外观",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Palette) },
+                        trailing = {
+                            DisclosureValue(
+                                value = "${settings.colorStyle.label} · ${settings.themeMode.label}",
+                                accentDotColor = scheme.primary,
                             )
-                            PrismTonalButton(
-                                text = "清空",
-                                onClick = viewModel::clearSearchHistory,
-                                enabled = uiState.historyCount > 0,
-                                height = 30.dp,
-                                contentColor = if (uiState.historyCount > 0) scheme.destructive else scheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    minHeight = 46.dp,
-                    verticalPadding = 8.dp,
-                )
-            }
+                        },
+                        onClick = { onOpenRoute(SettingsRoutes.APPEARANCE, null) },
+                        minHeight = 46.dp,
+                        verticalPadding = 9.dp,
+                    )
+                    PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
+                    PrismListRow(
+                        title = "网络与 DNS",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Globe) },
+                        trailing = { DisclosureValue(networkSummary) },
+                        onClick = { onOpenRoute(SettingsRoutes.DNS, null) },
+                        minHeight = 46.dp,
+                        verticalPadding = 9.dp,
+                    )
+                    PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
+                    PrismListRow(
+                        title = "检索与行为",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Bolt) },
+                        trailing = { DisclosureValue(settings.defaultSortOption.label) },
+                        onClick = { onOpenRoute(SettingsRoutes.ENGINE, null) },
+                        minHeight = 46.dp,
+                        verticalPadding = 9.dp,
+                    )
+                    PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
+                    PrismListRow(
+                        title = "规则与订阅",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Refresh) },
+                        trailing = { DisclosureValue(syncSummary) },
+                        onClick = { onOpenRoute(SettingsRoutes.SUBSCRIPTION, null) },
+                        minHeight = 46.dp,
+                        verticalPadding = 9.dp,
+                    )
+                    PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
+                    PrismListRow(
+                        title = "数据与隐私",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Shield) },
+                        trailing = { DisclosureValue(privacySummary) },
+                        onClick = { onOpenRoute(SettingsRoutes.PRIVACY, null) },
+                        minHeight = 46.dp,
+                        verticalPadding = 9.dp,
+                    )
+                }
 
-            // Section 3: About & Updates
-            PrismGroupedSection(title = "关于") {
-                PrismListRow(
-                    title = "CiliCili v${BuildConfig.VERSION_NAME}",
-                    subtitle = "Build ${BuildConfig.VERSION_CODE}",
-                    leading = { PrismGlyphBadge(icon = CiliIcons.Info) },
-                    trailing = {
-                        Crossfade(
-                            targetState = uiState.isCheckingUpdate,
-                            animationSpec = tween(160),
-                            label = "updateSpinner",
-                        ) { checking ->
-                            if (checking) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = scheme.primary,
-                                )
-                            } else {
-                                PrismTonalButton(
-                                    text = "检查更新",
-                                    onClick = viewModel::checkForUpdate,
-                                    height = 32.dp,
-                                )
+                PrismGroupedSection {
+                    PrismListRow(
+                        title = "无痕模式",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Incognito) },
+                        trailing = {
+                            PrismSwitch(
+                                checked = settings.incognitoMode,
+                                onCheckedChange = viewModel::setIncognitoMode,
+                            )
+                        },
+                        onClick = { viewModel.setIncognitoMode(!settings.incognitoMode) },
+                        minHeight = 46.dp,
+                        verticalPadding = 8.dp,
+                    )
+                    PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
+                    PrismListRow(
+                        title = "节点专业模式",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Nodes) },
+                        trailing = {
+                            PrismSwitch(
+                                checked = settings.proNodeMode,
+                                onCheckedChange = viewModel::setProNodeMode,
+                            )
+                        },
+                        onClick = { viewModel.setProNodeMode(!settings.proNodeMode) },
+                        minHeight = 46.dp,
+                        verticalPadding = 8.dp,
+                    )
+                }
+
+                PrismGroupedSection(title = "关于") {
+                    PrismListRow(
+                        title = "高级与诊断",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.SpeedTest) },
+                        trailing = { DisclosureValue("日志 ${uiState.diagnosticLogs.size}") },
+                        onClick = { onOpenRoute(SettingsRoutes.DIAGNOSTICS, null) },
+                        minHeight = 46.dp,
+                        verticalPadding = 9.dp,
+                    )
+                    PrismDivider(insetStart = 52.dp, insetEnd = 16.dp)
+                    PrismListRow(
+                        title = "CiliCili v${BuildConfig.VERSION_NAME}",
+                        subtitle = "Build ${BuildConfig.VERSION_CODE}",
+                        leading = { PrismGlyphBadge(icon = CiliIcons.Info) },
+                        trailing = {
+                            Crossfade(
+                                targetState = uiState.isCheckingUpdate,
+                                animationSpec = tween(160),
+                                label = "updateSpinner",
+                            ) { checking ->
+                                if (checking) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = scheme.primary,
+                                    )
+                                } else {
+                                    PrismTonalButton(
+                                        text = "检查更新",
+                                        onClick = viewModel::checkForUpdate,
+                                        height = 32.dp,
+                                    )
+                                }
                             }
-                        }
-                    },
-                    onClick = { if (!uiState.isCheckingUpdate) viewModel.checkForUpdate() },
-                    minHeight = 48.dp,
-                    verticalPadding = 9.dp,
-                )
+                        },
+                        onClick = { if (!uiState.isCheckingUpdate) viewModel.checkForUpdate() },
+                        minHeight = 48.dp,
+                        verticalPadding = 9.dp,
+                    )
+                }
             }
         }
     }

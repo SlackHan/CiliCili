@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val latestDownloaderPackage by rememberUpdatedState(state.downloaderPackage)
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scheme = PrismTheme.colors
@@ -68,7 +70,7 @@ fun SearchScreen(
                     snackbarHostState.showSnackbar(effect.label)
                 }
                 is SearchEffect.OpenMagnet -> {
-                    val opened = launchMagnetIntent(context, effect.magnetUri)
+                    val opened = launchMagnetIntent(context, effect.magnetUri, latestDownloaderPackage)
                     if (!opened) {
                         copyText(context, effect.magnetUri)
                         snackbarHostState.showSnackbar("未检测到磁力下载器，已自动复制磁力链接")
