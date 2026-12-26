@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,25 +36,23 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
-import com.lanhan.cilicili.domain.model.MinSizeFilter
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
 import com.lanhan.cilicili.ui.components.CiliIcons
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismCorner
-import com.lanhan.cilicili.ui.prism.PrismDropdownItem
-import com.lanhan.cilicili.ui.prism.PrismDropdownMenu
 import com.lanhan.cilicili.ui.prism.PrismEmptyState
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismIconButton
 import com.lanhan.cilicili.ui.prism.PrismPillChip
 import com.lanhan.cilicili.ui.prism.PrismSearchField
-import com.lanhan.cilicili.ui.prism.PrismSelectionCheck
 import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTopBar
+import com.lanhan.cilicili.ui.prism.PrismTypography
 import com.lanhan.cilicili.ui.prism.prismPopupAnchor
 import com.lanhan.cilicili.ui.prism.rememberPrismPopupAnchor
 import com.lanhan.cilicili.ui.theme.PrismTheme
@@ -62,17 +61,15 @@ import com.lanhan.cilicili.ui.theme.PrismTheme
 internal fun SearchResultsBody(
     state: SearchUiState,
     showSortMenu: Boolean,
-    showSizeMenu: Boolean,
     dockClearance: androidx.compose.ui.unit.Dp,
     onToggleSortMenu: (Boolean) -> Unit,
-    onToggleSizeMenu: (Boolean) -> Unit,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
     onCancelSearch: () -> Unit,
     onBackHome: () -> Unit,
     onSelectOrToggleSort: (SortOption) -> Unit,
-    onSelectMinSize: (MinSizeFilter) -> Unit,
-    onSecondaryFilterChange: (String) -> Unit,
+    onOpenFilterSheet: () -> Unit,
+    onRemoveFacetChip: (String) -> Unit,
     onToggleSiteFilter: (String?) -> Unit,
     onClearFilters: () -> Unit,
     onOpenSiteStates: () -> Unit,
@@ -86,9 +83,7 @@ internal fun SearchResultsBody(
     val stealth = state.incognitoMode
     val listState = rememberLazyListState()
     var userScrolledAway by remember(state.searchSessionId) { mutableStateOf(false) }
-    var filterInputExpanded by remember(state.searchSessionId) { mutableStateOf(false) }
-    val hasSecondaryFilter = state.secondaryFilterQuery.isNotBlank() || !state.selectedSiteName.isNullOrBlank()
-    val hasAnyFilter = state.minSizeFilter != MinSizeFilter.ALL || hasSecondaryFilter
+    val hasAnyFilter = state.facets.hasAnyFilter
 
     // Track whether the user manually scrolled away from the top of the list.
     LaunchedEffect(listState, state.searchSessionId) {
@@ -107,8 +102,7 @@ internal fun SearchResultsBody(
         state.searchSessionId,
         state.sortOption,
         state.sortAscending,
-        state.minSizeFilter,
-        state.selectedSiteName,
+        state.facets,
     ) {
         userScrolledAway = false
         listState.scrollToItem(0)
@@ -145,12 +139,21 @@ internal fun SearchResultsBody(
                 )
             },
             actions = {
+                val queryDirty = state.query.trim() != state.activeKeyword.trim()
                 PrismFilledButton(
                     text = if (state.isSearching) "停止" else "搜索",
                     onClick = { if (state.isSearching) onCancelSearch() else onSubmitSearch() },
                     height = 40.dp,
-                    containerColor = if (state.isSearching) scheme.onSurface else scheme.primary,
-                    contentColor = if (state.isSearching) scheme.pageBackground else scheme.onPrimary,
+                    containerColor = when {
+                        state.isSearching -> scheme.onSurface
+                        queryDirty -> scheme.primary
+                        else -> LocalSurfaceLevel.current.next.colorOf(scheme)
+                    },
+                    contentColor = when {
+                        state.isSearching -> scheme.pageBackground
+                        queryDirty -> scheme.onPrimary
+                        else -> scheme.onSurfaceVariant
+                    },
                 )
             },
         )
@@ -171,8 +174,17 @@ internal fun SearchResultsBody(
             )
         }
 
-        val successCount = state.siteStates.count { it.status is SiteSearchStatus.Success }
+        val hitSiteCount = state.siteStates.count {
+            it.status is SiteSearchStatus.Success && it.status.count > 0
+        }
         val cfCount = state.siteStates.count { it.status is SiteSearchStatus.ChallengeRequired }
+        val visibleSiteChips = remember(state.siteStates, state.facets.selectedSiteNames) {
+            filterAndSortSiteChips(state.siteStates, state.facets.selectedSiteNames)
+        }
+        val activeFacetChips = remember(state.facets) {
+            activeFilterChipLabels(state.facets)
+        }
+        val activeFacetCount = state.facets.activeFacetCount
         val results = state.displayedResults
 
         LazyColumn(
@@ -192,7 +204,7 @@ internal fun SearchResultsBody(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val statusSummary = buildString {
-                            append("${results.size} · ${successCount}站")
+                            append("${results.size} · ${hitSiteCount}站")
                             if (cfCount > 0) append(" · 盾$cfCount")
                         }
                         PrismPillChip(
@@ -223,78 +235,68 @@ internal fun SearchResultsBody(
                                 onSelectOrToggle = onSelectOrToggleSort,
                                 anchor = resultsSortAnchor,
                                 alignEnd = false,
+                                showSeedersOption = state.hasAnySeeders,
                             )
                         }
 
-                        Box {
-                            val sizeAnchor = rememberPrismPopupAnchor()
-                            val active = state.minSizeFilter != MinSizeFilter.ALL
-                            PrismPillChip(
-                                text = state.minSizeFilter.label,
-                                selected = active,
-                                onClick = { onToggleSizeMenu(true) },
-                                height = 33.dp,
-                                modifier = Modifier.prismPopupAnchor(sizeAnchor),
-                            )
-                            PrismDropdownMenu(
-                                expanded = showSizeMenu,
-                                onDismissRequest = { onToggleSizeMenu(false) },
-                                anchor = sizeAnchor,
-                                alignEnd = false,
+                        // Filter sheet trigger (shows active count when deep facets are applied)
+                        if (activeFacetCount > 0) {
+                            Row(
+                                modifier = Modifier
+                                    .height(33.dp)
+                                    .clip(PrismShape.full)
+                                    .background(scheme.primary)
+                                    .clickable(onClick = onOpenFilterSheet)
+                                    .padding(horizontal = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                MinSizeFilter.entries.forEach { filter ->
-                                    PrismDropdownItem(
-                                        text = filter.label,
-                                        selected = filter == state.minSizeFilter,
-                                        trailing = { PrismSelectionCheck(selected = filter == state.minSizeFilter) },
-                                        onClick = {
-                                            onSelectMinSize(filter)
-                                            onToggleSizeMenu(false)
-                                        },
-                                    )
-                                }
+                                Icon(
+                                    imageVector = CiliIcons.Filter,
+                                    contentDescription = "筛选",
+                                    tint = scheme.onPrimary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "$activeFacetCount",
+                                    style = PrismTypography.tabularCaption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.onPrimary,
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(33.dp)
+                                    .clip(CircleShape)
+                                    .background(LocalSurfaceLevel.current.next.colorOf(scheme))
+                                    .clickable(onClick = onOpenFilterSheet),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = CiliIcons.Filter,
+                                    contentDescription = "筛选",
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(15.dp),
+                                )
                             }
                         }
 
-                        // Collapsible secondary filter icon toggle
-                        val filterActive = filterInputExpanded || hasSecondaryFilter
-                        Box(
-                            modifier = Modifier
-                                .size(33.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (filterActive) scheme.primary
-                                    else LocalSurfaceLevel.current.next.colorOf(scheme),
-                                )
-                                .clickable { filterInputExpanded = !filterInputExpanded },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = CiliIcons.Filter,
-                                contentDescription = "筛选",
-                                tint = if (filterActive) scheme.onPrimary else scheme.onSurface,
-                                modifier = Modifier.size(15.dp),
+                        activeFacetChips.forEach { (key, label) ->
+                            PrismPillChip(
+                                text = "$label ×",
+                                selected = true,
+                                onClick = { onRemoveFacetChip(key) },
+                                height = 33.dp,
                             )
                         }
 
-                        state.siteStates.forEach { siteState ->
+                        visibleSiteChips.forEach { siteState ->
                             SiteProgressFilterCapsule(
                                 siteState = siteState,
-                                isSelected = state.selectedSiteName == siteState.site.name,
+                                isSelected = siteState.site.name in state.facets.selectedSiteNames,
                                 onClick = { onToggleSiteFilter(siteState.site.name) },
                             )
                         }
-                    }
-
-                    AnimatedVisibility(visible = filterInputExpanded || hasSecondaryFilter) {
-                        SecondaryFilterToolbar(
-                            secondaryQuery = state.secondaryFilterQuery,
-                            selectedSiteName = state.selectedSiteName,
-                            displayedCount = results.size,
-                            totalCount = state.totalAggregatedCount,
-                            onSecondaryQueryChange = onSecondaryFilterChange,
-                            onClearSiteFilter = { onToggleSiteFilter(null) },
-                        )
                     }
 
                     Spacer(Modifier.height(6.dp))

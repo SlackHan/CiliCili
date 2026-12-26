@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,8 @@ fun PrismSearchField(
     height: Dp = 40.dp,
     containerColor: Color? = null,
     leading: (@Composable () -> Unit)? = null,
+    showLeadingIcon: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Search,
     onImeAction: () -> Unit = {},
 ) {
@@ -98,7 +101,7 @@ fun PrismSearchField(
     ) {
         if (leading != null) {
             leading()
-        } else {
+        } else if (showLeadingIcon) {
             Icon(
                 imageVector = CiliIcons.Search,
                 contentDescription = null,
@@ -116,7 +119,10 @@ fun PrismSearchField(
             singleLine = true,
             textStyle = PrismTypography.callout.copy(color = scheme.onSurface),
             cursorBrush = SolidColor(scheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = keyboardType,
+                imeAction = imeAction,
+            ),
             keyboardActions = KeyboardActions(onAny = { onImeAction() }),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {

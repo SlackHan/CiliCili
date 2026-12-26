@@ -211,7 +211,7 @@ class SearchOrchestrator(
                 val bestHash = group.firstNotNullOfOrNull { it.infoHash }
                 val bestSeeders = group.mapNotNull { it.seeders }.maxOrNull()
                 val sources = group
-                    .distinctBy { Triple(it.siteId, it.siteName, it.detailUrl) }
+                    .distinctBy { it.siteId to it.siteName }
                     .map {
                         SiteSourceRef(
                             siteId = it.siteId,

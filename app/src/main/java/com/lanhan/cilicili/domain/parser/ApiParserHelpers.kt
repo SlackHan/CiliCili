@@ -10,10 +10,12 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import org.jsoup.nodes.Element
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Shared JSON, XML attribute, URL, and date normalization utilities for API response parsers.
@@ -23,8 +25,12 @@ internal object ApiParserHelpers {
     const val ZERO_INFO_HASH = "0000000000000000000000000000000000000000"
 
     private val DATE_OUT_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE
+    private val RFC_DATE_ONLY_FORMAT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
     private val EPOCH_10_REGEX = Regex("^\\d{10}$")
     private val EPOCH_13_REGEX = Regex("^\\d{13}$")
+    private val COMMA_MISSING_SPACE_REGEX = Regex(",(?=\\S)")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val RFC_DATE_WITH_DAY_REGEX = Regex("^(?:[A-Za-z]{3},\\s*)?(\\d{1,2}\\s+[A-Za-z]{3}\\s+\\d{4})(?:\\s+.*)?$")
 
     fun resolveJsonArray(root: JsonElement, groupExpr: String): JsonArray? {
         val clean = groupExpr.trim()
@@ -113,14 +119,21 @@ internal object ApiParserHelpers {
                     .format(DATE_OUT_FORMAT)
             }.getOrDefault(clean.take(16))
         }
+        val rfcNormalized = clean
+            .replace(COMMA_MISSING_SPACE_REGEX, ", ")
+            .replace(MULTI_SPACE_REGEX, " ")
         val parsed = runCatching {
             Instant.parse(clean).atOffset(ZoneOffset.UTC).toLocalDate().format(DATE_OUT_FORMAT)
         }.recoverCatching {
             OffsetDateTime.parse(clean).toLocalDate().format(DATE_OUT_FORMAT)
         }.recoverCatching {
-            ZonedDateTime.parse(clean, DateTimeFormatter.RFC_1123_DATE_TIME)
+            ZonedDateTime.parse(rfcNormalized, DateTimeFormatter.RFC_1123_DATE_TIME)
                 .toLocalDate()
                 .format(DATE_OUT_FORMAT)
+        }.recoverCatching {
+            val datePart = RFC_DATE_WITH_DAY_REGEX.matchEntire(rfcNormalized)?.groupValues?.get(1)
+                ?: error("Not an RFC date")
+            LocalDate.parse(datePart, RFC_DATE_ONLY_FORMAT).format(DATE_OUT_FORMAT)
         }.getOrNull()
         return parsed ?: clean.take(16)
     }

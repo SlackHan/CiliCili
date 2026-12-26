@@ -69,9 +69,10 @@ data class SiteExecutionState(
 
 enum class SortOption(val label: String, val supportsDirection: Boolean = true) {
     RELEVANCE("综合", supportsDirection = false),
-    SEEDERS_DESC("做种", supportsDirection = true),
+    MULTI_SOURCE_DESC("命中", supportsDirection = false),
     SIZE_DESC("体积", supportsDirection = true),
     DATE_DESC("时间", supportsDirection = true),
+    SEEDERS_DESC("做种", supportsDirection = true),
 }
 
 enum class MinSizeFilter(val label: String, val minBytes: Long) {
@@ -80,6 +81,55 @@ enum class MinSizeFilter(val label: String, val minBytes: Long) {
     OVER_100_MB("> 100M", 100L * 1024 * 1024),
     OVER_500_MB("> 500M", 500L * 1024 * 1024),
     OVER_1_GB("> 1G", 1024L * 1024 * 1024),
+    OVER_5_GB("> 5G", 5L * 1024 * 1024 * 1024),
+    OVER_20_GB("> 20G", 20L * 1024 * 1024 * 1024),
+}
+
+enum class DateRangeFilter(val label: String, val maxAgeDays: Int) {
+    ALL("不限", -1),
+    LAST_7_DAYS("近一周", 7),
+    LAST_30_DAYS("近一月", 30),
+    LAST_YEAR("近一年", 365),
+}
+
+enum class SizeUnit(val label: String, val bytesPerUnit: Long) {
+    KB("KB", 1024L),
+    MB("MB", 1024L * 1024L),
+    GB("GB", 1024L * 1024L * 1024L),
+}
+
+/**
+ * Minimal user-controlled filter state (free-form include/exclude keywords, numeric byte bounds,
+ * publish recency or custom date range, multi-site selection, and data-backed trust toggles).
+ */
+data class SearchFacetFilter(
+    val secondaryQuery: String = "",
+    val excludeQuery: String = "",
+    val minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
+    val minSizeBytes: Long? = null,
+    val maxSizeBytes: Long? = null,
+    val dateRange: DateRangeFilter = DateRangeFilter.ALL,
+    val startDateMs: Long? = null,
+    val endDateMs: Long? = null,
+    val selectedSiteNames: Set<String> = emptySet(),
+    val multiSourceOnly: Boolean = false,
+    val withSeedersOnly: Boolean = false,
+) {
+    /** Count of deep sheet filters (excludes top-strip site pills so badge matches inline chips). */
+    val activeFacetCount: Int
+        get() {
+            var count = 0
+            if (secondaryQuery.isNotBlank()) count++
+            if (excludeQuery.isNotBlank()) count++
+            if (minSizeBytes != null || maxSizeBytes != null || minSizeFilter != MinSizeFilter.ALL) count++
+            if (dateRange != DateRangeFilter.ALL || startDateMs != null || endDateMs != null) count++
+            if (multiSourceOnly) count++
+            if (withSeedersOnly) count++
+            return count
+        }
+
+    val hasAnyFilter: Boolean
+        get() = activeFacetCount > 0 || selectedSiteNames.isNotEmpty()
 }
 
 enum class DohProvider(val label: String, val url: String, val bootstrapIps: List<String>) {

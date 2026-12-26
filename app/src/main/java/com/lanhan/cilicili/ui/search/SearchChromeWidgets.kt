@@ -3,7 +3,6 @@ package com.lanhan.cilicili.ui.search
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -19,11 +18,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,11 +39,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lanhan.cilicili.domain.model.SiteExecutionState
-import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SortOption
 import com.lanhan.cilicili.ui.components.CiliIcons
@@ -55,7 +50,6 @@ import com.lanhan.cilicili.ui.prism.PrismDropdownItem
 import com.lanhan.cilicili.ui.prism.PrismDropdownMenu
 import com.lanhan.cilicili.ui.prism.PrismPillChip
 import com.lanhan.cilicili.ui.prism.PrismPopupAnchorState
-import com.lanhan.cilicili.ui.prism.PrismSearchField
 import com.lanhan.cilicili.ui.prism.PrismSelectionCheck
 import com.lanhan.cilicili.ui.prism.PrismShape
 import com.lanhan.cilicili.ui.prism.PrismTypography
@@ -238,47 +232,96 @@ internal fun SearchLeadingGlyph(
     }
 }
 
-@Composable
-internal fun NodeSignalBars(
-    bars: List<SiteSignalBar>,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = PrismTheme.colors
-    if (bars.isEmpty()) return
-    Row(
-        modifier = modifier.height(18.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        bars.forEachIndexed { idx, bar ->
-            val (targetHeight, color) = when (bar.status) {
-                SiteHealthStatus.OK -> {
-                    val ms = bar.latencyMs ?: 1000L
-                    val h = when {
-                        ms < 1500L -> 16.dp
-                        ms < 4000L -> 11.dp
-                        else -> 7.5.dp
-                    }
-                    h to scheme.success
-                }
-                SiteHealthStatus.CF_CHALLENGE -> 8.dp to scheme.warning
-                else -> 4.5.dp to scheme.onSurfaceVariant.copy(alpha = 0.25f)
+private val TRAILING_SITE_SUFFIX_REGEX = Regex("\\s+(?:API|(?:磁力\\s*)?RSS)$", RegexOption.IGNORE_CASE)
+
+/**
+ * Inserts zero-width break hints after `.` and `_` in dot-separated release names so
+ * Android's ICU line breaker does not yank a trailing Hanzi onto line 2 (e.g. `钢铁/侠`).
+ * Preserves numeric decimals like `7.1`, `5.1`, and ellipsis `...` intact.
+ */
+internal fun formatWrappableTitle(raw: String): String {
+    if (raw.length < 3) return raw
+    val out = StringBuilder(raw.length + 12)
+    for (i in raw.indices) {
+        val ch = raw[i]
+        out.append(ch)
+        if ((ch == '.' || ch == '_') && i + 1 < raw.length) {
+            val prev = if (i > 0) raw[i - 1] else ' '
+            val next = raw[i + 1]
+            val isNumericDecimal = prev.isDigit() && next.isDigit()
+            val isRepeatedOrSpace = next.isWhitespace() || next == '.' || next == '_' || prev == '.' || prev == '_'
+            if (!isNumericDecimal && !isRepeatedOrSpace) {
+                out.append('\u200B')
             }
-            val animatedH by animateDpAsState(
-                targetValue = targetHeight,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-                label = "signalBar_$idx",
-            )
-            Box(
-                modifier = Modifier
-                    .width(3.5.dp)
-                    .height(animatedH)
-                    .clip(PrismShape.full)
-                    .background(color),
-            )
         }
     }
+    return out.toString()
 }
+
+/**
+ * Strips redundant trailing technical suffixes (`API`, `RSS`, `磁力 RSS`) from compact
+ * result/chip labels while keeping the underlying site name untouched for filtering and diagnostics.
+ */
+internal fun formatSiteDisplayName(rawName: String): String {
+    val trimmed = rawName.trim()
+    val stripped = trimmed.replace(TRAILING_SITE_SUFFIX_REGEX, "").trim()
+    return stripped.ifEmpty { trimmed }
+}
+
+/**
+ * Filter strip shows only sites with hits (plus actively selected sites so users can
+ * always deselect them), sorted by hit count descending then name ascending.
+ */
+internal fun filterAndSortSiteChips(
+    siteStates: List<SiteExecutionState>,
+    selectedSiteNames: Set<String>,
+): List<SiteExecutionState> = siteStates
+    .filter { st ->
+        (st.status is SiteSearchStatus.Success && st.status.count > 0) ||
+            st.site.name in selectedSiteNames
+    }
+    .sortedWith(
+        compareByDescending<SiteExecutionState> { st ->
+            (st.status as? SiteSearchStatus.Success)?.count ?: 0
+        }.thenBy { it.site.name.lowercase() },
+    )
+
+internal fun filterAndSortSiteChips(
+    siteStates: List<SiteExecutionState>,
+    selectedSiteName: String?,
+): List<SiteExecutionState> = filterAndSortSiteChips(
+    siteStates = siteStates,
+    selectedSiteNames = selectedSiteName?.let(::setOf).orEmpty(),
+)
+
+/**
+ * Orders site diagnostics from most actionable/productive down to empty and failed sites.
+ */
+internal fun sortSiteStatesForDiagnostics(
+    siteStates: List<SiteExecutionState>,
+): List<SiteExecutionState> = siteStates.sortedWith(
+    compareBy<SiteExecutionState>(
+        { st ->
+            when (val status = st.status) {
+                is SiteSearchStatus.Success -> if (status.count > 0) 0 else 4
+                is SiteSearchStatus.ChallengeRequired -> 1
+                SiteSearchStatus.Running -> 2
+                SiteSearchStatus.Pending -> 3
+                is SiteSearchStatus.Failed -> 5
+            }
+        },
+        { st -> -((st.status as? SiteSearchStatus.Success)?.count ?: 0) },
+        { st ->
+            when (val status = st.status) {
+                is SiteSearchStatus.Success -> status.latencyMs
+                is SiteSearchStatus.ChallengeRequired -> status.latencyMs
+                is SiteSearchStatus.Failed -> status.latencyMs
+                else -> Long.MAX_VALUE
+            }
+        },
+        { it.site.name.lowercase() },
+    ),
+)
 
 @Composable
 internal fun SiteProgressFilterCapsule(
@@ -298,14 +341,14 @@ internal fun SiteProgressFilterCapsule(
         else -> scheme.error.copy(alpha = 0.78f)
     }
     val countSuffix = when (status) {
-        is SiteSearchStatus.Success -> " ${status.count}"
-        is SiteSearchStatus.ChallengeRequired -> " 盾"
+        is SiteSearchStatus.Success -> " · ${status.count}"
+        is SiteSearchStatus.ChallengeRequired -> " · 盾"
         is SiteSearchStatus.Running -> " …"
         else -> ""
     }
 
     PrismPillChip(
-        text = "${siteState.site.name}$countSuffix",
+        text = "${formatSiteDisplayName(siteState.site.name)}$countSuffix",
         selected = isSelected,
         onClick = onClick,
         leadingDotColor = dotColor,
@@ -314,67 +357,9 @@ internal fun SiteProgressFilterCapsule(
     )
 }
 
-@Composable
-internal fun SecondaryFilterToolbar(
-    secondaryQuery: String,
-    selectedSiteName: String?,
-    displayedCount: Int,
-    totalCount: Int,
-    onSecondaryQueryChange: (String) -> Unit,
-    onClearSiteFilter: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = PrismTheme.colors
-    val hasActiveFilter = secondaryQuery.isNotBlank() || !selectedSiteName.isNullOrBlank()
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (!selectedSiteName.isNullOrBlank()) {
-            PrismPillChip(
-                text = "$selectedSiteName ×",
-                selected = true,
-                onClick = onClearSiteFilter,
-                height = 36.dp,
-            )
-        }
-
-        PrismSearchField(
-            value = secondaryQuery,
-            onValueChange = onSecondaryQueryChange,
-            placeholder = "筛选 / -排除",
-            modifier = Modifier.weight(1f),
-            height = 36.dp,
-            containerColor = LocalSurfaceLevel.current.next.colorOf(scheme),
-            leading = {
-                Icon(
-                    imageVector = CiliIcons.Filter,
-                    contentDescription = null,
-                    tint = if (secondaryQuery.isNotBlank()) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp),
-                )
-            },
-            imeAction = ImeAction.Done,
-        )
-
-        if (hasActiveFilter) {
-            Text(
-                text = "$displayedCount/$totalCount",
-                style = PrismTypography.tabularCaption.copy(fontWeight = FontWeight.SemiBold),
-                color = scheme.primary,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
-        }
-    }
-}
-
 /**
- * Compact 4-item Prism-styled sort dropdown menu.
- * Tapping an already selected directional item (做种 / 体积 / 时间) flips ascending <-> descending.
+ * Compact Prism-styled sort dropdown menu.
+ * Hides `做种` when no current result reports seeders (unless already selected).
  */
 @Composable
 internal fun SortDropdownMenu(
@@ -385,8 +370,12 @@ internal fun SortDropdownMenu(
     onSelectOrToggle: (SortOption) -> Unit,
     anchor: PrismPopupAnchorState? = null,
     alignEnd: Boolean = false,
+    showSeedersOption: Boolean = true,
 ) {
     val scheme = PrismTheme.colors
+    val visibleOptions = SortOption.entries.filter { option ->
+        option != SortOption.SEEDERS_DESC || showSeedersOption || option == selected
+    }
     PrismDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
@@ -394,7 +383,7 @@ internal fun SortDropdownMenu(
         alignEnd = alignEnd,
         anchorIcon = CiliIcons.Sort,
     ) {
-        SortOption.entries.forEach { option ->
+        visibleOptions.forEach { option ->
             val isSelected = option == selected
             PrismDropdownItem(
                 text = option.label,

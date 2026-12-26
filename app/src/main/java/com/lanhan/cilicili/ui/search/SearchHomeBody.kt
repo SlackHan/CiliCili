@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -288,15 +287,6 @@ internal fun SearchHomeBody(
                                 onSelectOrToggle = onSelectOrToggleSort,
                                 anchor = sortAnchor,
                                 alignEnd = false,
-                            )
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        if (state.signalBars.isNotEmpty()) {
-                            NodeSignalBars(
-                                bars = state.signalBars,
-                                modifier = Modifier.padding(end = 4.dp),
                             )
                         }
                     }

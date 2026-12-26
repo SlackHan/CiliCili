@@ -172,8 +172,9 @@ internal fun CompactMagnetResultRow(
                     .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
+                val displayTitle = remember(item.title) { formatWrappableTitle(item.title) }
                 Text(
-                    text = item.title,
+                    text = displayTitle,
                     style = PrismTypography.calloutMedium.copy(
                         lineHeight = 19.5.sp,
                         letterSpacing = (-0.08).sp,
@@ -195,10 +196,11 @@ internal fun CompactMagnetResultRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val displaySite = formatSiteDisplayName(item.primarySource.siteName)
                         val sourceLabel = if (isMultiSource) {
-                            "${item.primarySource.siteName} +${item.sources.size - 1}"
+                            "$displaySite +${item.sources.size - 1}"
                         } else {
-                            item.primarySource.siteName
+                            displaySite
                         }
                         Box(
                             modifier = Modifier
@@ -291,7 +293,7 @@ internal fun CompactMagnetResultRow(
                             CompactActionIcon(
                                 icon = CiliIcons.ExternalLink,
                                 contentDescription = "下载",
-                                tint = scheme.primary,
+                                tint = scheme.onSurface.copy(alpha = 0.78f),
                                 backgroundColor = Color.Transparent,
                                 onClick = onDownloadClick,
                             )

@@ -204,7 +204,7 @@ private fun MetaPill(
 @Composable
 internal fun SiteStatusBottomSheet(
     siteStates: List<SiteExecutionState>,
-    selectedSiteName: String?,
+    selectedSiteNames: Set<String>,
     onDismiss: () -> Unit,
     onToggleSiteFilter: (String) -> Unit,
     onVerifyCf: (SiteExecutionState, String) -> Unit,
@@ -236,18 +236,19 @@ internal fun SiteStatusBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 shape = PrismShape.listGroup,
             ) {
+                val sortedSites = sortSiteStatesForDiagnostics(siteStates)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 400.dp),
                 ) {
-                    itemsIndexed(siteStates, key = { _, st -> st.site.id }) { idx, siteState ->
+                    itemsIndexed(sortedSites, key = { _, st -> st.site.id }) { idx, siteState ->
                         if (idx > 0) {
                             PrismDivider(insetStart = 36.dp, insetEnd = 16.dp)
                         }
                         SiteExecutionRow(
                             siteState = siteState,
-                            isSelected = selectedSiteName == siteState.site.name,
+                            isSelected = siteState.site.name in selectedSiteNames,
                             onToggleFilter = { onToggleSiteFilter(siteState.site.name) },
                             onVerifyCf = { challengeUrl -> onVerifyCf(siteState, challengeUrl) },
                         )

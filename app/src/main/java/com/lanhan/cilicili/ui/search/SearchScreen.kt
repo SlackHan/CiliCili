@@ -56,8 +56,8 @@ fun SearchScreen(
     val scheme = PrismTheme.colors
 
     var showSiteStatusSheet by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
-    var showSizeMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect ->
@@ -183,10 +183,8 @@ fun SearchScreen(
             SearchResultsBody(
                 state = state,
                 showSortMenu = showSortMenu,
-                showSizeMenu = showSizeMenu,
                 dockClearance = dockClearance,
                 onToggleSortMenu = { showSortMenu = it },
-                onToggleSizeMenu = { showSizeMenu = it },
                 onQueryChange = viewModel::onQueryChange,
                 onSubmitSearch = {
                     focusManager.clearFocus()
@@ -198,8 +196,8 @@ fun SearchScreen(
                     viewModel.clearSearch()
                 },
                 onSelectOrToggleSort = viewModel::selectOrToggleSort,
-                onSelectMinSize = viewModel::setMinSizeFilter,
-                onSecondaryFilterChange = viewModel::onSecondaryFilterChange,
+                onOpenFilterSheet = { showFilterSheet = true },
+                onRemoveFacetChip = viewModel::removeFacetChip,
                 onToggleSiteFilter = viewModel::toggleSiteFilter,
                 onClearFilters = viewModel::clearSecondaryFilters,
                 onOpenSiteStates = { showSiteStatusSheet = true },
@@ -223,10 +221,23 @@ fun SearchScreen(
         )
     }
 
+    if (showFilterSheet) {
+        SearchFilterBottomSheet(
+            initialFacets = state.facets,
+            relevantItems = state.relevantResults,
+            isSearching = state.isSearching,
+            hasAnyMultiSource = state.hasAnyMultiSource,
+            hasAnySeeders = state.hasAnySeeders,
+            missingDateCount = state.missingDateCount,
+            onApply = viewModel::applyFacets,
+            onDismiss = { showFilterSheet = false },
+        )
+    }
+
     if (showSiteStatusSheet) {
         SiteStatusBottomSheet(
             siteStates = state.siteStates,
-            selectedSiteName = state.selectedSiteName,
+            selectedSiteNames = state.facets.selectedSiteNames,
             onDismiss = { showSiteStatusSheet = false },
             onToggleSiteFilter = viewModel::toggleSiteFilter,
             onVerifyCf = { siteState, challengeUrl ->

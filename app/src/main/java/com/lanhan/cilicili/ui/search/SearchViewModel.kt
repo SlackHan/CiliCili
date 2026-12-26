@@ -8,6 +8,7 @@ import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.MinSizeFilter
 import com.lanhan.cilicili.domain.model.RawSiteResult
+import com.lanhan.cilicili.domain.model.SearchFacetFilter
 import com.lanhan.cilicili.domain.model.SiteExecutionState
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
@@ -46,11 +47,9 @@ import kotlinx.coroutines.launch
 
 private data class SearchFilterCriteria(
     val activeKeyword: String = "",
-    val minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
     val sortOption: SortOption = SortOption.RELEVANCE,
     val sortAscending: Boolean = false,
-    val secondaryFilterQuery: String = "",
-    val selectedSiteName: String? = null,
+    val facets: SearchFacetFilter = SearchFacetFilter(),
 )
 
 private data class SearchShellState(
@@ -125,11 +124,9 @@ class SearchViewModel(
             SearchResultProcessor.process(
                 rawResults = rawResults,
                 activeKeyword = criteria.activeKeyword,
-                minSizeFilter = criteria.minSizeFilter,
                 sortOption = criteria.sortOption,
-                secondaryQuery = criteria.secondaryFilterQuery,
-                selectedSiteName = criteria.selectedSiteName,
                 sortAscending = criteria.sortAscending,
+                facets = criteria.facets,
             )
         }
         .onEach {
@@ -194,14 +191,21 @@ class SearchViewModel(
             isLoadingMore = shell.isLoadingMore,
             resolvingDedupKey = shell.resolvingDedupKey,
             displayedResults = safeResults.displayed,
+            relevantResults = safeResults.relevantItems,
             totalAggregatedCount = safeResults.totalRelevantCount,
+            missingDateCount = safeResults.missingDateCount,
             siteStates = shell.siteStates,
             sortOption = criteria.sortOption,
             sortAscending = criteria.sortAscending,
             searchSessionId = shell.searchSessionId,
-            minSizeFilter = criteria.minSizeFilter,
-            secondaryFilterQuery = criteria.secondaryFilterQuery,
-            selectedSiteName = criteria.selectedSiteName,
+            facets = criteria.facets,
+            minSizeFilter = criteria.facets.minSizeFilter,
+            secondaryFilterQuery = criteria.facets.secondaryQuery,
+            selectedSiteName = criteria.facets.selectedSiteNames.firstOrNull(),
+            multiSourceOnly = criteria.facets.multiSourceOnly,
+            withSeedersOnly = criteria.facets.withSeedersOnly,
+            hasAnySeeders = safeResults.hasAnySeeders,
+            hasAnyMultiSource = safeResults.hasAnyMultiSource,
             bookmarks = userData.bookmarks,
             bookmarkedKeys = userData.bookmarkedKeys,
             showBookmarksSheet = shell.showBookmarksSheet,
@@ -222,26 +226,28 @@ class SearchViewModel(
         _shellState.update { it.copy(query = newValue) }
     }
 
+    fun applyFacets(facets: SearchFacetFilter) { _filterCriteria.update { it.copy(facets = facets) } }
+    fun removeFacetChip(key: String) { _filterCriteria.update { it.copy(facets = removeActiveFilterChip(it.facets, key)) } }
+
     fun onSecondaryFilterChange(newValue: String) {
-        _filterCriteria.update { it.copy(secondaryFilterQuery = newValue) }
+        _filterCriteria.update { it.copy(facets = it.facets.copy(secondaryQuery = newValue)) }
     }
 
     fun toggleSiteFilter(siteName: String?) {
         _filterCriteria.update { current ->
-            val next = if (siteName == null || current.selectedSiteName == siteName) null else siteName
-            current.copy(selectedSiteName = next)
+            val prev = current.facets.selectedSiteNames
+            val next = if (siteName == null) {
+                emptySet()
+            } else if (siteName in prev) {
+                prev - siteName
+            } else {
+                prev + siteName
+            }
+            current.copy(facets = current.facets.copy(selectedSiteNames = next))
         }
     }
 
-    fun clearSecondaryFilters() {
-        _filterCriteria.update {
-            it.copy(
-                secondaryFilterQuery = "",
-                selectedSiteName = null,
-                minSizeFilter = MinSizeFilter.ALL,
-            )
-        }
-    }
+    fun clearSecondaryFilters() { _filterCriteria.update { it.copy(facets = SearchFacetFilter()) } }
 
     fun submitSearch(keywordOverride: String? = null) {
         val keyword = (keywordOverride ?: _shellState.value.query).trim()
@@ -257,13 +263,7 @@ class SearchViewModel(
 
         searchJob?.cancel()
         _rawResults.value = emptyList()
-        _filterCriteria.update {
-            it.copy(
-                activeKeyword = keyword,
-                secondaryFilterQuery = "",
-                selectedSiteName = null,
-            )
-        }
+        _filterCriteria.update { it.copy(activeKeyword = keyword, facets = SearchFacetFilter()) }
         _shellState.update {
             it.copy(
                 query = if (keywordOverride != null) keyword else it.query,
@@ -344,7 +344,7 @@ class SearchViewModel(
     }
 
     fun setMinSizeFilter(filter: MinSizeFilter) {
-        _filterCriteria.update { it.copy(minSizeFilter = filter) }
+        _filterCriteria.update { it.copy(facets = it.facets.copy(minSizeFilter = filter)) }
     }
 
     fun toggleIncognito() {
@@ -356,13 +356,7 @@ class SearchViewModel(
     fun clearSearch() {
         searchJob?.cancel()
         _rawResults.value = emptyList()
-        _filterCriteria.update {
-            it.copy(
-                activeKeyword = "",
-                secondaryFilterQuery = "",
-                selectedSiteName = null,
-            )
-        }
+        _filterCriteria.update { it.copy(activeKeyword = "", facets = SearchFacetFilter()) }
         _shellState.update {
             it.copy(
                 query = "",

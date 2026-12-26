@@ -1,8 +1,10 @@
 package com.lanhan.cilicili.domain.search
 
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
+import com.lanhan.cilicili.domain.model.DateRangeFilter
 import com.lanhan.cilicili.domain.model.MinSizeFilter
 import com.lanhan.cilicili.domain.model.RawSiteResult
+import com.lanhan.cilicili.domain.model.SearchFacetFilter
 import com.lanhan.cilicili.domain.model.SortOption
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -11,7 +13,11 @@ import java.time.format.DateTimeFormatter
 
 data class ProcessedSearchResults(
     val displayed: List<AggregatedMagnetItem> = emptyList(),
+    val relevantItems: List<AggregatedMagnetItem> = emptyList(),
     val totalRelevantCount: Int = 0,
+    val hasAnySeeders: Boolean = false,
+    val hasAnyMultiSource: Boolean = false,
+    val missingDateCount: Int = 0,
 )
 
 /**
@@ -46,16 +52,24 @@ object SearchResultProcessor {
         secondaryQuery: String = "",
         selectedSiteName: String? = null,
         sortAscending: Boolean = false,
+        multiSourceOnly: Boolean = false,
+        withSeedersOnly: Boolean = false,
+        facets: SearchFacetFilter? = null,
         nowMs: Long = System.currentTimeMillis(),
     ): ProcessedSearchResults {
         if (rawResults.isEmpty()) return ProcessedSearchResults()
         val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults)
+        val effectiveFacets = facets ?: SearchFacetFilter(
+            secondaryQuery = secondaryQuery,
+            minSizeFilter = minSizeFilter,
+            selectedSiteNames = selectedSiteName?.takeIf { it.isNotBlank() }?.let(::setOf).orEmpty(),
+            multiSourceOnly = multiSourceOnly,
+            withSeedersOnly = withSeedersOnly,
+        )
         return filterAndSortWithStats(
             items = aggregated,
-            minSizeFilter = minSizeFilter,
+            facets = effectiveFacets,
             sortOption = sortOption,
-            secondaryQuery = secondaryQuery,
-            selectedSiteName = selectedSiteName,
             activeKeyword = activeKeyword,
             sortAscending = sortAscending,
             nowMs = nowMs,
@@ -127,73 +141,155 @@ object SearchResultProcessor {
         selectedSiteName: String? = null,
         activeKeyword: String = "",
         sortAscending: Boolean = false,
+        multiSourceOnly: Boolean = false,
+        withSeedersOnly: Boolean = false,
+        facets: SearchFacetFilter? = null,
         nowMs: Long = System.currentTimeMillis(),
-    ): List<AggregatedMagnetItem> = filterAndSortWithStats(
-        items = items,
-        minSizeFilter = minSizeFilter,
-        sortOption = sortOption,
-        secondaryQuery = secondaryQuery,
-        selectedSiteName = selectedSiteName,
-        activeKeyword = activeKeyword,
-        sortAscending = sortAscending,
-        nowMs = nowMs,
-    ).displayed
+    ): List<AggregatedMagnetItem> {
+        val effectiveFacets = facets ?: SearchFacetFilter(
+            secondaryQuery = secondaryQuery,
+            minSizeFilter = minSizeFilter,
+            selectedSiteNames = selectedSiteName?.takeIf { it.isNotBlank() }?.let(::setOf).orEmpty(),
+            multiSourceOnly = multiSourceOnly,
+            withSeedersOnly = withSeedersOnly,
+        )
+        return filterAndSortWithStats(
+            items = items,
+            facets = effectiveFacets,
+            sortOption = sortOption,
+            activeKeyword = activeKeyword,
+            sortAscending = sortAscending,
+            nowMs = nowMs,
+        ).displayed
+    }
 
-    private fun filterAndSortWithStats(
-        items: List<AggregatedMagnetItem>,
-        minSizeFilter: MinSizeFilter,
-        sortOption: SortOption,
-        secondaryQuery: String,
-        selectedSiteName: String?,
-        activeKeyword: String,
-        sortAscending: Boolean,
-        nowMs: Long,
-    ): ProcessedSearchResults {
-        val tokens = secondaryQuery
-            .trim()
-            .split(WHITESPACE_REGEX)
-            .filter { it.isNotBlank() }
+    /**
+     * Pure in-memory count used inside the filter bottom sheet so the sticky CTA reflects the
+     * exact post-apply count with zero lag and a single source of truth.
+     */
+    fun countMatchingFacets(
+        relevantItems: List<AggregatedMagnetItem>,
+        facets: SearchFacetFilter,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Int {
+        if (relevantItems.isEmpty()) return 0
+        val parsed = parseFacetCriteria(facets, nowMs)
+        var count = 0
+        for (item in relevantItems) {
+            if (matchesFacets(item, facets, parsed, nowMs)) count += 1
+        }
+        return count
+    }
 
+    private data class ParsedFacetCriteria(
+        val includeTerms: List<String>,
+        val excludeTerms: List<String>,
+        val dateStartMs: Long?,
+        val dateEndMs: Long?,
+    )
+
+    private fun parseFacetCriteria(facets: SearchFacetFilter, nowMs: Long): ParsedFacetCriteria {
+        val tokens = facets.secondaryQuery.trim().split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         val includeTerms = mutableListOf<String>()
         val excludeTerms = mutableListOf<String>()
         for (token in tokens) {
             if (token.startsWith("-") || token.startsWith("!")) {
                 val term = token.substring(1).trim()
-                if (term.isNotEmpty()) {
-                    excludeTerms.add(term)
-                }
+                if (term.isNotEmpty()) excludeTerms.add(term)
             } else {
                 includeTerms.add(token)
             }
         }
+        facets.excludeQuery.trim().split(WHITESPACE_REGEX)
+            .map { it.removePrefix("-").removePrefix("!").trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { excludeTerms.add(it) }
+        val dateStartMs = facets.startDateMs ?: if (facets.dateRange != DateRangeFilter.ALL) {
+            nowMs - facets.dateRange.maxAgeDays * DAY_MS
+        } else {
+            null
+        }
+        return ParsedFacetCriteria(includeTerms, excludeTerms, dateStartMs, facets.endDateMs)
+    }
 
-        val siteFilter = selectedSiteName?.takeIf { it.isNotBlank() }
+    private fun matchesFacets(
+        item: AggregatedMagnetItem,
+        facets: SearchFacetFilter,
+        parsed: ParsedFacetCriteria,
+        nowMs: Long,
+    ): Boolean {
+        if (facets.multiSourceOnly && item.sources.size < 2) return false
+        if (facets.withSeedersOnly && (item.seeders == null || item.seeders <= 0)) return false
+        if (facets.minSizeFilter.minBytes > 0 && item.sizeBytes < facets.minSizeFilter.minBytes) return false
+        val minBytes = facets.minSizeBytes
+        val maxBytes = facets.maxSizeBytes
+        if (minBytes != null || maxBytes != null) {
+            if (item.sizeBytes <= 0L) return false
+            if (minBytes != null && item.sizeBytes < minBytes) return false
+            if (maxBytes != null && item.sizeBytes > maxBytes) return false
+        }
+        if (parsed.dateStartMs != null || parsed.dateEndMs != null) {
+            val ts = parseDateSortKey(item.dateText, nowMs) ?: return false
+            if (parsed.dateStartMs != null && ts < parsed.dateStartMs) return false
+            if (parsed.dateEndMs != null && ts > parsed.dateEndMs) return false
+        }
+        if (facets.selectedSiteNames.isNotEmpty() &&
+            item.sources.none { it.siteName in facets.selectedSiteNames }
+        ) {
+            return false
+        }
+        if (parsed.excludeTerms.isNotEmpty() &&
+            parsed.excludeTerms.any { term -> item.title.contains(term, ignoreCase = true) }
+        ) {
+            return false
+        }
+        if (parsed.includeTerms.isNotEmpty()) {
+            val allMatched = parsed.includeTerms.all { term ->
+                item.title.contains(term, ignoreCase = true) ||
+                    item.sources.any { src -> src.siteName.contains(term, ignoreCase = true) }
+            }
+            if (!allMatched) return false
+        }
+        return true
+    }
+
+    private fun filterAndSortWithStats(
+        items: List<AggregatedMagnetItem>,
+        facets: SearchFacetFilter,
+        sortOption: SortOption,
+        activeKeyword: String,
+        sortAscending: Boolean,
+        nowMs: Long,
+    ): ProcessedSearchResults {
+        val parsed = parseFacetCriteria(facets, nowMs)
+        val relevantItems = ArrayList<AggregatedMagnetItem>(items.size)
         val scored = ArrayList<Pair<AggregatedMagnetItem, Int>>(items.size)
-        var relevantCount = 0
+        var hasAnySeeders = false
+        var hasAnyMultiSource = false
+        var missingDateCount = 0
 
         for (item in items) {
             val relevance = if (activeKeyword.isBlank()) 1 else computeRelevanceScore(item, activeKeyword)
             if (relevance <= 0) continue
-            relevantCount += 1
+            relevantItems.add(item)
+            if (item.seeders != null) hasAnySeeders = true
+            if (item.sources.size > 1) hasAnyMultiSource = true
+            if (parseDateSortKey(item.dateText, nowMs) == null) missingDateCount += 1
 
-            if (minSizeFilter.minBytes > 0 && item.sizeBytes < minSizeFilter.minBytes) continue
-            if (siteFilter != null && item.sources.none { it.siteName == siteFilter }) continue
-            if (excludeTerms.isNotEmpty() && excludeTerms.any { term -> item.title.contains(term, ignoreCase = true) }) {
-                continue
-            }
-            if (includeTerms.isNotEmpty()) {
-                val allMatched = includeTerms.all { term ->
-                    item.title.contains(term, ignoreCase = true) ||
-                        item.sources.any { src -> src.siteName.contains(term, ignoreCase = true) }
-                }
-                if (!allMatched) continue
-            }
+            if (!matchesFacets(item, facets, parsed, nowMs)) continue
             scored.add(item to relevance)
         }
 
         val sorted = when (sortOption) {
             SortOption.RELEVANCE -> scored
                 .sortedByDescending { it.second }
+                .map { it.first }
+
+            SortOption.MULTI_SOURCE_DESC -> scored
+                .sortedWith(
+                    compareByDescending<Pair<AggregatedMagnetItem, Int>> { it.first.sources.size }
+                        .thenByDescending { it.second },
+                )
                 .map { it.first }
 
             SortOption.SEEDERS_DESC -> if (sortAscending) {
@@ -238,7 +334,11 @@ object SearchResultProcessor {
 
         return ProcessedSearchResults(
             displayed = sorted,
-            totalRelevantCount = relevantCount,
+            relevantItems = relevantItems,
+            totalRelevantCount = relevantItems.size,
+            hasAnySeeders = hasAnySeeders,
+            hasAnyMultiSource = hasAnyMultiSource,
+            missingDateCount = missingDateCount,
         )
     }
 

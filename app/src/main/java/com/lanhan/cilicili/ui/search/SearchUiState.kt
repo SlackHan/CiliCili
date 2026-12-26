@@ -6,6 +6,7 @@ import com.lanhan.cilicili.domain.model.Bookmark
 import com.lanhan.cilicili.domain.model.DefaultResultAction
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.MinSizeFilter
+import com.lanhan.cilicili.domain.model.SearchFacetFilter
 import com.lanhan.cilicili.domain.model.SiteExecutionState
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SortOption
@@ -46,14 +47,21 @@ data class SearchUiState(
     val isLoadingMore: Boolean = false,
     val resolvingDedupKey: String? = null,
     val displayedResults: List<AggregatedMagnetItem> = emptyList(),
+    val relevantResults: List<AggregatedMagnetItem> = emptyList(),
     val totalAggregatedCount: Int = 0,
+    val missingDateCount: Int = 0,
     val siteStates: List<SiteExecutionState> = emptyList(),
     val sortOption: SortOption = SortOption.RELEVANCE,
     val sortAscending: Boolean = false,
     val searchSessionId: Long = 0L,
+    val facets: SearchFacetFilter = SearchFacetFilter(),
     val minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
     val secondaryFilterQuery: String = "",
     val selectedSiteName: String? = null,
+    val multiSourceOnly: Boolean = false,
+    val withSeedersOnly: Boolean = false,
+    val hasAnySeeders: Boolean = false,
+    val hasAnyMultiSource: Boolean = false,
     val bookmarks: List<Bookmark> = emptyList(),
     val bookmarkedKeys: Set<String> = emptySet(),
     val showBookmarksSheet: Boolean = false,
