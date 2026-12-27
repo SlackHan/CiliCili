@@ -9,16 +9,17 @@ This file is automatically loaded by coding agents (both local and Remote Agents
 ## Repository Layout
 
 - `app/src/main/java/com/lanhan/cilicili/`
-  - `data/` — Room database (`SiteRuleEntity`, `BookmarkEntity`, `SearchHistoryEntity`), DataStore settings, OkHttp & WebView `cf_clearance` session persistence.
-  - `domain/` — Multi-protocol parsers (`HTML` XPath/CSS, `JSON_API`, `RSS`/Atom, `PROWLARR`, `TORZNAB`), `SearchOrchestrator`, relevance filtering, `SiteHealthChecker`, `AppUpdateChecker`.
-  - `ui/prism/` — Prism / FlClash design system (`PrismColor`, `PrismSurface`, `PrismShape`, `PrismLiquidGlass`, `PrismTypography`, `PrismMotion`, `PrismGoo`, `PrismOverlayHost`, `PrismComponents`).
-  - `ui/{search,sites,settings,components}/` — Compose screens, ViewModels, dialogs, Cloudflare verification dialog.
+  - `data/` — Room database v4 (`app/schemas/`, `SiteRuleEntity` incl. `probeKeyword`/`probeUrl`, `BookmarkEntity`, `SearchHistoryEntity`), DataStore settings, OkHttp & WebView `cf_clearance` session persistence.
+  - `domain/` — Multi-protocol parsers (`HTML` XPath/`css:` selectors, `JSON_API`, `RSS`/Atom, `PROWLARR`, `TORZNAB`), `SearchOrchestrator`, `SearchRevealCoordinator`, relevance filtering, `SiteHealthChecker`, `AppUpdateChecker` (incl. optional pre-release channel), `SettingsBackup`, `SavedFilterTerm`, `DiagnosticsLog`.
+  - `ui/prism/` — Modular Prism / FlClash design system: `PrismColor`, `PrismSurface`, `PrismShape`, `PrismTypography`, `PrismMotion`, `PrismPopupMotion`, `PrismGoo`, `PrismOverlayHost`, `PrismElasticPress`, `PrismGlass{Backdrop,Optics,Shaders,Surfaces}`, `PrismGooGlassCanvas`, `Prism{AlertDialog,BottomSheet,Buttons,Controls,DropdownMenu,Inputs,Lists,NavigationDock,Slider,TopBar}`.
+  - `ui/{search,sites,settings,components,navigation,theme}/` — Compose screens, ViewModels, dialogs, progressive-disclosure settings (`SettingsRoutes`, `SettingsSearchIndex`, `SettingsResetSpecs`, `settings/*/advanced`), Simple/Pro node mode (`SitesSimpleSheet`), Cloudflare verification dialog.
 - `app/src/main/assets/sites_default.json` — Bundled default site rules seeded into Room on first launch.
-- `app/src/test/` — Kotlin JUnit tests (parsers, relevance filter, color engine, `ContinuousSpringTest`, `PrismPopupMotionTest`, repository logic, `ArchitectureGuardTest`, `DesignSystemLintTest`).
-- `scripts/` — `sync_rules.py` compatibility facade over `scripts/rule_sync/` (domain discovery, Prowlarr public Cardigann YAML conversion, live probing), `domain_sources.json`, `test_sync_rules.py`.
+- `app/src/main/baseline-prof.txt` — Baseline Profile rules for startup & scrolling frame stability.
+- `app/src/test/` — Kotlin JUnit & same-BOM Robolectric Compose UI tests (parsers, `SelectorCompatTest`, relevance & reveal coordinator, settings backup/disclosure, `ContinuousSpringTest`, `PrismPopupMotionTest`, `PrismLiquidGlassTier*Test`, `PrismDropdownAntiFlickerLintTest`, `Prism*ComposeTest`, `Node*ComposeTest`, `ArchitectureGuardTest`, `DesignSystemLintTest`).
+- `scripts/` — `sync_rules.py` compatibility facade over `scripts/rule_sync/` (domain discovery, Prowlarr public Cardigann YAML conversion, live probing), `domain_sources.json`, `gradle_retry.py` (bounded transient-flake retry wrapper for CI), `fixtures/selector_compat_cases.json`, and `test_*.py` (`test_sync_rules.py`, `test_selector_compat.py`, `test_gradle_retry.py`).
 - `rules/` — CI-generated subscription output (`sites_live.json`) and daily probe report (`sync_report.md`).
 - `.agents/design-system.md` — Authoritative UI/UX design specification.
-- `.github/workflows/` — `sync-rules.yml` (daily rule sync to `main`) and `release.yml` (tag `v*` APK build & GitHub Release).
+- `.github/workflows/` — `ci.yml` (PR & `main` push Android/Python tests), `sync-rules.yml` (daily rule sync to `main`), and `release.yml` (tag `v*` APK build & GitHub Release).
 
 ## Build & Verification Commands
 
@@ -39,7 +40,8 @@ Run the relevant checks before opening a PR:
 
 Notes:
 - `CI=true` skips Aliyun Maven mirrors in `settings.gradle.kts` and resolves directly from Google Maven / Maven Central (recommended in overseas cloud environments).
-- `gradlew` may not have the executable bit set on Linux checkouts; invoke via `bash ./gradlew` or ensure `+x`.
+- CI workflows (`ci.yml`, `release.yml`) wrap Gradle via `python3 scripts/gradle_retry.py -- bash ./gradlew ...` to retry bounded transient Maven/network flakes while failing fast on compile/test errors.
+- `gradlew` carries the executable bit in git; using `bash ./gradlew` remains safe on any POSIX checkout.
 - Target bytecode is JVM 17 (`sourceCompatibility` / `targetCompatibility` / `jvmTarget = 17`).
 
 ### Local Emulator Deployment (MuMu `#0` & `#2`)
@@ -63,7 +65,7 @@ When asked to build, install, or verify on a local MuMu Android emulator:
 ### Debug vs. Release Signing
 
 - `assembleDebug` signs with the `Android Debug` key; `assembleRelease` signs with the fixed release certificate (`CN=CiliCili`, configured via environment variables or ignored `local.properties`). Because signatures differ, do not overwrite one with the other via `adb install -r`.
-- Use `assembleDebug` for daily deployment to MuMu `#0`. To verify R8 shrinking and release signing locally, run `.\gradlew.bat assembleRelease` and inspect with `apksigner verify` instead of installing over the emulator's Debug build.
+- Use `assembleDebug` for daily deployment to MuMu `#2` (primary) or `#0` (API 32 fallback). To verify R8 shrinking and release signing locally, run `.\gradlew.bat assembleRelease` and inspect with `apksigner verify` instead of installing over the emulator's Debug build.
 
 ## UI & Design System Rules
 
@@ -72,14 +74,15 @@ When asked to build, install, or verify on a local MuMu Android emulator:
   - Four-tier borderless surface ladder (`Page → Card → Block → Inset` via `SurfaceScope`); no structural `1.dp` borders.
   - Four seed color styles (`VIVID`, `TINTED`, `SOFT`, `MONOCHROME`) plus optional OLED pure black, and slate-indigo `stealth*` semantic tokens for stealth mode.
   - Use `PrismShape` / `SquircleShape` and spring motion.
-  - Liquid Glass uses dual sibling backdrop capture (`NavHost` -> `PrismNavigationDock` / `SnackbarHost`; outer `NavHost + Dock` -> same-window `PrismOverlayHost` active strictly when a `Sheet` / `Alert` / `Menu` is mounted) with API 33+ AGSL refraction/dispersion/`uContrast`, API 31-32 `RenderEffect` blur, and API 26-30 frosted fallback.
-  - Lockstep analytical spring motion (`PrismMotion.kt`, `ContinuousSpring`, `DockSprings`, `OverlaySprings`): preserve velocity across pointer retargeting; `PrismDropdownMenu` morphs bidirectionally out of/back into `prismPopupAnchor`, `PrismAlertDialog` enters `1.18 -> 1.0` and dismisses fade-only with press fade-to-40% buttons, and `PrismBottomSheet` floats (`8.dp` inset, `38.dp` corners) with rubber-band drag release.
+  - Liquid Glass uses a single boolean `液态玻璃` toggle (full ultra-tier haze/dispersion when on, solid `SurfaceLevel.floatingOf` fallback when off — no intermediate `标准` tier) with layered sibling backdrop capture (`NavHost` `LocalLiquidGlassBackdrop` -> `PrismNavigationDock` / `SnackbarHost`; screen-local `LocalBarGlassBackdrop` -> floating top bars & pills; outer `NavHost + Dock` `LocalOverlayGlassBackdrop` -> same-window `PrismOverlayHost` active strictly when a `Sheet` / `Alert` / `Menu` is mounted), API 33+ AGSL refraction/dispersion/`uContrast`, API 31-32 `RenderEffect` blur, and API 26-30 frosted fallback.
+  - Lockstep analytical spring motion (`PrismMotion.kt`, `ContinuousSpring`, `DockSprings`, `OverlaySprings`, `PrismElasticPress`): preserve velocity across pointer retargeting; `PrismDropdownMenu` morphs bidirectionally out of/back into `prismPopupAnchor`, `PrismAlertDialog` enters `1.18 -> 1.0` and dismisses fade-only with press fade-to-40% buttons, and `PrismBottomSheet` floats (`8.dp` inset, `38.dp` corners) with rubber-band drag release.
   - Top-level scrollable screens must include `104.dp + navigationBars` bottom clearance for the floating dock.
+  - Settings follow progressive disclosure: root screen search via `SettingsSearchIndex`, everyday 80/20 options inline, heavier modules in `settings/*/advanced`, top-bar `重置` pill driven by `SettingsResetSpecs`, and inline `默认 X · 还原` chips.
   - **Motion discipline:** Interactive state switches (such as stealth mode toggle) must never cause vertical layout shift; prefer color transitions, `Crossfade`, and compact in-place pill badges.
 - **Icons & launcher icon:**
   - Use `CiliIcons` cohesive SF-style `24×24` vector icons across business UI, and `PrismGlyphBadge` pure **two-tier inverted** icons (`24.dp` slot, `21.dp` `onSurface` glyph directly on the card surface with zero extra background plate) as settings item prefixes.
   - The launcher icon follows a minimal black / white / orange geometric design; when modifying it, keep `app/src/main/res/values/colors.xml`, `app/src/main/res/values-night/colors.xml`, and `app/src/main/res/drawable/ic_launcher_monochrome.xml` in sync.
-- **Automated guardrails:** `DesignSystemLintTest` enforces zero legacy `Instrument*` references, explicit `bounds`/`PorterDuff.Mode.ADD` on `drawFlClashOverlayRim`, `PrismDropdownMenu` unmount/anchor-measure guards, no `load_more_footer` while search results are empty, and shared `frameDeltaSec(...)` clamping; `ArchitectureGuardTest` enforces layering, `650`-line budget, zero unused explicit imports, and Android ICU-safe regexes.
+- **Automated guardrails:** `DesignSystemLintTest` enforces zero legacy `Instrument*` references, explicit `bounds`/`PorterDuff.Mode.ADD` on `drawFlClashOverlayRim`, `PrismDropdownMenu` unmount/anchor-measure guards, no `load_more_footer` while search results are empty, shared `frameDeltaSec(...)` clamping, and centralized `resolveLiquidGlassTier` thresholds; `PrismDropdownAntiFlickerLintTest` and `Prism*ComposeTest`/`Node*ComposeTest` cover overlay/menu/node interactions; `ArchitectureGuardTest` enforces layering, `650`-line budget, zero unused explicit imports, and Android ICU-safe regexes.
 
 ## Site Rules & Subscription Pipeline Conventions
 
@@ -87,7 +90,8 @@ When asked to build, install, or verify on a local MuMu Android emulator:
 - Edit rules at their source of truth instead:
   - Bundled default rules: `app/src/main/assets/sites_default.json`
   - Domain publish-page discovery: `scripts/domain_sources.json`
-  - Prowlarr public Cardigann sync & probing logic: `scripts/sync_rules.py` (add/update unit tests in `scripts/test_sync_rules.py`)
+  - Prowlarr public Cardigann sync & probing logic: `scripts/rule_sync/` (`cardigann.py`, `domain_discovery.py`, `prober.py`, `validators.py`; `scripts/sync_rules.py` is the compatibility facade) — add/update unit tests in `scripts/test_sync_rules.py`.
+  - When changing `css:` selectors in `sites_default.json` or selector normalization in `validators.py`, avoid descendant combinators inside `:has()` (for strict `soupsieve` CI compatibility) and run both `SelectorCompatTest` and `scripts/test_selector_compat.py`.
 - **Rule ID ranges (see `SiteRuleRepository`):**
   - `10001–10099`: Bundled HTML sites in `sites_default.json`.
   - `10100–10199` (`BUILTIN_PUBLIC_MIN_ID = 10100`): Built-in public `JSON_API` / `RSS` sources auto-seeded for existing installs via `seedMissingPublicSources()`.

@@ -32,9 +32,9 @@ Adopted from FlClash (`prism_ui`, `.agents/surfaces.md`, `.agents/ios-measuremen
 | `SOFT` | Muted lower-chroma seed | Near-gray |
 | `MONOCHROME` | Ink black / bright white | Pure neutral gray |
 
-## Liquid Glass (`PrismLiquidGlass.kt` + `PrismOverlayHost.kt`)
+## Liquid Glass (`PrismGlassBackdrop.kt`, `PrismGlassOptics.kt`, `PrismGlassShaders.kt`, `PrismGlassSurfaces.kt`, `PrismGooGlassCanvas.kt`, `PrismOverlayHost.kt`)
 
-- **Dual sibling backdrop capture** (zero recursive drawing):
+- **Layered sibling backdrop capture** (zero recursive drawing):
   - Inner source (`NavHost` via `LocalLiquidGlassBackdrop`) feeds `PrismNavigationDock` and floating `SnackbarHost`.
   - Screen-local source (`PrismFloatingHeaderScaffold` via `LocalBarGlassBackdrop`) records each screen's scrolling body beneath its floating `PrismTopBar` and `bottomOverlay`, feeding live `PrismIconButton`, `PrismGlassButtonGroup` (unified `+` / `⋯` pill capsule), tinted `PrismFilledButton`, floating `PrismSearchField`, and the `+N 条新结果` pill with zero recursion — never mount a live `PrismGlassSurface` inside `NavHost` outside `LocalBarGlassBackdrop` (falling back to ancestor `LocalLiquidGlassBackdrop` causes `RenderNode` recursion).
   - Outer source (`NavHost + Dock` via `LocalOverlayGlassBackdrop`) records **only while an overlay is mounted** and feeds same-window `PrismOverlayHost` (`Sheet -> Alert -> Menu`).
@@ -54,7 +54,7 @@ Adopted from FlClash (`prism_ui`, `.agents/surfaces.md`, `.agents/ios-measuremen
   - `PrismFloatingHeaderScaffold` fades the status bar and title line (`0.99 → 0.93 → 0.72 → 0`) for readable scrolling titles while `LocalBarGlassBackdrop` captures the raw unfaded body for live button refraction.
   - Keep `PrismGlassButtonGroup` compact (`2 × 35.dp` slots + `4.dp` horizontal padding = `78.dp × 40.dp`) and pair `+` with horizontal `CiliIcons.MoreHoriz` (`⋯`), never narrow vertical `⋮`.
 
-## Motion Physics & Overlays (`PrismMotion.kt` + `PrismComponents.kt`)
+## Motion Physics & Overlays (`PrismMotion.kt`, `PrismPopupMotion.kt`, `PrismOverlayHost.kt`, modular `Prism*.kt`)
 
 - **`ContinuousSpring`:** Closed-form analytical damped harmonic oscillator (underdamped / critically damped / overdamped) stepped from a single `withFrameNanos` lockstep loop so velocity survives continuous pointer retargeting without clock resets.
 - **Elastic Press (`PrismElasticPress.kt`):** Outward press swell (`1 + lift * min(1/4, maxGrowth / longestSide)`), rubber-band drag pull (`7/32` of shortest side), directional stretch (`0.5`), delayed full-lift (`>= 0.975`) on quick taps, and radial fingertip glow applied strictly in `graphicsLayer` across top-bar buttons, `PrismGlassButtonGroup`, `PrismFilledButton`, `PrismTonalButton`, and `PrismPillChip` (scroll-safe `pullEnabled = false` inside scrollable rows; never on list rows/cards).
@@ -91,4 +91,4 @@ Clean sans-serif Dynamic Type scale; tabular numerals (`tnum`) for latency, coun
 - **User-owned filters over pseudo-facets:** Do not pre-bake keyword-matching presets (e.g., `清晰度`/`规格` chips). Offer free-form `包含`/`排除` `+` term chips with long-press `常驻` / polarity-flip / `删除` persisted in DataStore, single-row `最小 – 最大` numeric inputs with independent `KB`/`MB`/`GB` dropdowns, and preset + custom date ranges (golden reference: `SearchFilterSheet.kt` + `SearchFilterSheetParts.kt`).
 - **Actionable, data-backed controls only:** Hide failed/0-result sites from the filter strip (keep them sorted below hits in the diagnostics sheet, and always retain any actively selected site for deselection). Hide `做种` sort / `有做种` toggle when no current result reports `seeders`.
 - **Unmistakable active filters & calm streaming:** Keep the funnel button and echoed chips solid `primary` blue whenever any filter (including pinned defaults) is active, and show explicit `已过滤 N 条结果` in filtered empty states. For fast multi-source streaming bursts (`<= 100ms`), never stack flashes, scales, bounces, and placement glides — prefer calm stability over flashy chaos.
-- **Automated guardrails:** `DesignSystemLintTest` enforces zero references to legacy `Instrument*` components; `ContinuousSpringTest` verifies oscillator convergence and velocity continuity.
+- **Automated guardrails:** `DesignSystemLintTest` enforces zero legacy `Instrument*` references, explicit `bounds`/`PorterDuff.Mode.ADD` on `drawFlClashOverlayRim`, `PrismDropdownMenu` unmount/anchor-measure guards, no `load_more_footer` while search results are empty, shared `frameDeltaSec(...)` clamping, and centralized `resolveLiquidGlassTier` thresholds; `PrismLiquidGlassTier*Test`, `PrismDropdownAntiFlickerLintTest`, `Prism*ComposeTest`, `Node*ComposeTest`, and `ContinuousSpringTest` cover degradation tiers, oscillator velocity continuity, and interactive overlays; `ArchitectureGuardTest` enforces layering, `650`-line budget, zero unused explicit imports, and Android ICU-safe regexes.
