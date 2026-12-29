@@ -3,6 +3,7 @@ package com.lanhan.cilicili.domain.parser
 import com.lanhan.cilicili.domain.model.RawSiteResult
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSourceType
+import com.lanhan.cilicili.domain.model.TorrentFileEntry
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.seimicrawler.xpath.JXDocument
@@ -137,6 +138,33 @@ object HtmlSiteParser : SiteResponseParser, DetailMagnetParser {
         return MagnetNormalizer.normalize(html, title)
             ?.takeIf { it.magnetUri.startsWith("magnet:?") && html.contains("urn:btih:", ignoreCase = true) }
             ?.magnetUri
+    }
+
+    override fun parseDetailFiles(
+        rule: SiteRule,
+        html: String,
+        detailUrl: String,
+    ): List<TorrentFileEntry> {
+        if (html.isBlank() || rule.filesExpr.isBlank()) return emptyList()
+        val doc = Jsoup.parse(html, detailUrl)
+        val names = ArrayList<String>()
+        if (isCssExpr(rule.filesExpr)) {
+            val (selector, attr) = parseCssSpec(rule.filesExpr)
+            if (selector.isEmpty()) return emptyList()
+            val elements = runCatching { doc.select(selector) }.getOrNull().orEmpty()
+            for (el in elements) {
+                val text = if (attr != null) el.attr(attr).trim() else el.text().trim()
+                if (text.isNotBlank()) names += text
+            }
+        } else {
+            val jxDoc = JXDocument.create(doc)
+            val nodes = runCatching { jxDoc.selN(rule.filesExpr) }.getOrNull().orEmpty()
+            for (node in nodes) {
+                val text = if (node.isElement) node.asElement().text().trim() else node.asString().trim()
+                if (text.isNotBlank()) names += text
+            }
+        }
+        return names.distinct().take(80).map { TorrentFileEntry(name = it) }
     }
 
     private fun buildRawResult(

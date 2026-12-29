@@ -67,7 +67,7 @@ class SubscriptionSyncUseCaseTest {
         assertEquals(false, ruleStore.lastImportReplaceAll)
         assertEquals(true, ruleStore.lastImportDeactivateMissing)
         assertEquals(now, settingsStore.current.lastSubscriptionSyncAt)
-        assertEquals("自动同步 7 条规则", settingsStore.current.lastSubscriptionSyncSummary)
+        assertEquals("自动同步 新增 0 · 更新 7 · 停用 0", settingsStore.current.lastSubscriptionSyncSummary)
     }
 
     @Test

@@ -40,7 +40,7 @@ class SubscriptionSyncUseCase(
     /**
      * Persists [url] as the active subscription endpoint and performs a manual sync.
      */
-    suspend fun syncManual(url: String, replaceAll: Boolean): Result<Int> {
+    suspend fun syncManual(url: String, replaceAll: Boolean): Result<SubscriptionSyncResult> {
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) {
             return Result.failure(IllegalArgumentException("订阅链接为空"))
@@ -57,23 +57,23 @@ class SubscriptionSyncUseCase(
         primaryUrl: String,
         replaceAll: Boolean,
         modeLabel: String,
-    ): Result<Int> {
+    ): Result<SubscriptionSyncResult> {
         val urls = SubscriptionSources.candidateUrls(primaryUrl)
         val settings = settingsStore.settingsFlow.first()
         val fetched = remoteTextFetcher.fetchTextWithFallback(urls)
         return fetched.fold(
             onSuccess = { text ->
                 runCatching {
-                    siteRuleStore.importFromJson(
+                    siteRuleStore.syncFromSubscriptionJson(
                         rawJson = text,
                         replaceAll = replaceAll,
                         preserveApiSources = true,
                         deactivateMissingPublicSites = settings.syncDeactivateMissing && !replaceAll,
                     )
-                }.onSuccess { count ->
+                }.onSuccess { result ->
                     settingsStore.recordSubscriptionSync(
                         timestampMs = nowMs(),
-                        summary = "$modeLabel $count 条规则",
+                        summary = result.summary(modeLabel),
                     )
                 }.onFailure { err ->
                     settingsStore.recordSubscriptionSyncFailure(

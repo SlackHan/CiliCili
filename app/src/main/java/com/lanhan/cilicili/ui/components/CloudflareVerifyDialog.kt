@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismIconButton
@@ -52,6 +53,7 @@ import kotlinx.coroutines.delay
 fun CloudflareVerifyDialog(
     siteName: String,
     targetUrl: String,
+    proxyConfig: ProxyConfig = ProxyConfig(),
     onVerified: (host: String, cookieHeader: String, userAgent: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -90,8 +92,15 @@ fun CloudflareVerifyDialog(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(proxyConfig) {
+        val applied = WebViewProxySupport.apply(proxyConfig)
+        if (proxyConfig.isActive && !applied) {
+            statusTip = "当前系统不支持 WebView 代理，将尝试直连加载验证页"
+        } else if (proxyConfig.isActive) {
+            statusTip = "已为验证页启用应用代理 ${proxyConfig.summaryLabel}"
+        }
         onDispose {
+            WebViewProxySupport.clear()
             webViewRef?.stopLoading()
             webViewRef?.destroy()
             webViewRef = null

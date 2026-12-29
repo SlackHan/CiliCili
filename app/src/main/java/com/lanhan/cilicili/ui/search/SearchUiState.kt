@@ -89,7 +89,9 @@ data class SearchUiState(
     val healthySiteCount: Int = 0,
     val signalBars: List<SiteSignalBar> = emptyList(),
     val sheetItem: AggregatedMagnetItem? = null,
+    val sheetFiles: List<com.lanhan.cilicili.domain.model.TorrentFileEntry> = emptyList(),
     val cfChallengeTarget: CfChallengeTarget? = null,
+    val proxyConfig: com.lanhan.cilicili.domain.model.ProxyConfig = com.lanhan.cilicili.domain.model.ProxyConfig(),
 )
 
 internal data class SearchFilterCriteria(
@@ -112,6 +114,7 @@ internal data class SearchShellState(
     val siteStates: List<SiteExecutionState> = emptyList(),
     val showBookmarksSheet: Boolean = false,
     val sheetItem: AggregatedMagnetItem? = null,
+    val sheetFiles: List<com.lanhan.cilicili.domain.model.TorrentFileEntry> = emptyList(),
     val cfChallengeTarget: CfChallengeTarget? = null,
 )
 
@@ -204,7 +207,9 @@ internal fun buildSearchUiState(
         healthySiteCount = siteOverview.healthySiteCount,
         signalBars = siteOverview.signalBars,
         sheetItem = shell.sheetItem,
+        sheetFiles = shell.sheetFiles,
         cfChallengeTarget = shell.cfChallengeTarget,
+        proxyConfig = userData.settings.proxyConfig,
     )
 }
 

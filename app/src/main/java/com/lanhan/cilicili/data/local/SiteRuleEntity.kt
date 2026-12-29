@@ -39,6 +39,8 @@ data class SiteRuleEntity(
     val sourceType: String = SiteSourceType.HTML.name,
     val probeKeyword: String = "",
     val probeUrl: String = "",
+    val filesExpr: String = "",
+    val userModified: Boolean = false,
 ) {
     fun toDomain(json: Json): SiteRule {
         val headers = runCatching {
@@ -73,6 +75,8 @@ data class SiteRuleEntity(
             lastErrorMessage = lastErrorMessage,
             probeKeyword = probeKeyword,
             probeUrl = probeUrl,
+            filesExpr = filesExpr,
+            userModified = userModified,
         )
     }
 
@@ -102,8 +106,33 @@ data class SiteRuleEntity(
             sourceType = rule.sourceType.name,
             probeKeyword = rule.probeKeyword,
             probeUrl = rule.probeUrl,
+            filesExpr = rule.filesExpr,
+            userModified = rule.userModified,
         )
     }
+}
+
+@Entity(tableName = "subscription_tombstones")
+data class SubscriptionTombstoneEntity(
+    @PrimaryKey val id: Long,
+)
+
+@Dao
+interface SubscriptionTombstoneDao {
+    @Query("SELECT id FROM subscription_tombstones")
+    suspend fun getAllIds(): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: SubscriptionTombstoneEntity)
+
+    @Query("DELETE FROM subscription_tombstones WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM subscription_tombstones WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("DELETE FROM subscription_tombstones")
+    suspend fun deleteAll()
 }
 
 @Dao

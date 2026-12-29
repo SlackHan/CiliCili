@@ -26,6 +26,7 @@ import com.lanhan.cilicili.domain.port.SiteRuleStore
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
 import com.lanhan.cilicili.domain.search.SiteHealthChecker
 import com.lanhan.cilicili.domain.subscription.SubscriptionSyncUseCase
+import com.lanhan.cilicili.domain.tracker.PublicTrackerRefreshUseCase
 import com.lanhan.cilicili.domain.update.AppUpdateChecker
 import com.lanhan.cilicili.ui.search.SearchViewModel
 import com.lanhan.cilicili.ui.settings.SettingsViewModel
@@ -50,7 +51,11 @@ class AppContainer(application: Application) {
 
     val diagnosticsLog: DiagnosticsLog = DiagnosticsLog()
     val settingsStore: SettingsStore = SettingsRepository(application)
-    val siteRuleStore: SiteRuleStore = SiteRuleRepository(application, database.siteRuleDao())
+    val siteRuleStore: SiteRuleStore = SiteRuleRepository(
+        application,
+        database.siteRuleDao(),
+        database.subscriptionTombstoneDao(),
+    )
     val bookmarkStore: BookmarkStore = BookmarkRepository(database.bookmarkDao())
     val searchHistoryStore: SearchHistoryStore = SearchHistoryRepository(database.searchHistoryDao())
     val sessionStore: SessionStore = SiteSessionStore(application)
@@ -104,6 +109,10 @@ class AppContainer(application: Application) {
     )
     val subscriptionSyncUseCase: SubscriptionSyncUseCase = SubscriptionSyncUseCase(
         siteRuleStore = siteRuleStore,
+        settingsStore = settingsStore,
+        remoteTextFetcher = remoteTextFetcher,
+    )
+    val publicTrackerRefreshUseCase: PublicTrackerRefreshUseCase = PublicTrackerRefreshUseCase(
         settingsStore = settingsStore,
         remoteTextFetcher = remoteTextFetcher,
     )
@@ -198,6 +207,7 @@ class AppContainer(application: Application) {
             subscriptionSyncUseCase = subscriptionSyncUseCase,
             remoteTextFetcher = remoteTextFetcher,
             diagnosticsLog = diagnosticsLog,
+            publicTrackerRefreshUseCase = publicTrackerRefreshUseCase,
         ) as T
     }
 }

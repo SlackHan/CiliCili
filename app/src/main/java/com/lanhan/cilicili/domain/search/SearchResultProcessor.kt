@@ -56,6 +56,7 @@ object SearchResultProcessor {
         withSeedersOnly: Boolean = false,
         facets: SearchFacetFilter? = null,
         strictRelevanceFilter: Boolean = true,
+        nsfwSafeMode: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
     ): ProcessedSearchResults {
         if (rawResults.isEmpty()) return ProcessedSearchResults()
@@ -74,6 +75,7 @@ object SearchResultProcessor {
             activeKeyword = activeKeyword,
             sortAscending = sortAscending,
             strictRelevanceFilter = strictRelevanceFilter,
+            nsfwSafeMode = nsfwSafeMode,
             nowMs = nowMs,
         )
     }
@@ -146,6 +148,7 @@ object SearchResultProcessor {
         multiSourceOnly: Boolean = false,
         withSeedersOnly: Boolean = false,
         facets: SearchFacetFilter? = null,
+        nsfwSafeMode: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
     ): List<AggregatedMagnetItem> {
         val effectiveFacets = facets ?: SearchFacetFilter(
@@ -161,6 +164,7 @@ object SearchResultProcessor {
             sortOption = sortOption,
             activeKeyword = activeKeyword,
             sortAscending = sortAscending,
+            nsfwSafeMode = nsfwSafeMode,
             nowMs = nowMs,
         ).displayed
     }
@@ -173,11 +177,13 @@ object SearchResultProcessor {
         relevantItems: List<AggregatedMagnetItem>,
         facets: SearchFacetFilter,
         nowMs: Long = System.currentTimeMillis(),
+        nsfwSafeMode: Boolean = false,
     ): Int {
         if (relevantItems.isEmpty()) return 0
         val parsed = parseFacetCriteria(facets, nowMs)
         var count = 0
         for (item in relevantItems) {
+            if (nsfwSafeMode && NsfwContentFilter.isNsfw(item)) continue
             if (matchesFacets(item, facets, parsed, nowMs)) count += 1
         }
         return count
@@ -252,6 +258,40 @@ object SearchResultProcessor {
             }
             if (!allMatched) return false
         }
+        val tags = if (item.titleTags.isEmpty) {
+            com.lanhan.cilicili.domain.parser.TitleMetadataParser.parse(item.title)
+        } else {
+            item.titleTags
+        }
+        if (facets.selectedResolutions.isNotEmpty() &&
+            tags.resolution !in facets.selectedResolutions
+        ) {
+            return false
+        }
+        if (facets.selectedSources.isNotEmpty() &&
+            tags.source !in facets.selectedSources &&
+            tags.hdr !in facets.selectedSources
+        ) {
+            return false
+        }
+        if (facets.selectedMediaTypes.isNotEmpty() &&
+            tags.mediaType !in facets.selectedMediaTypes
+        ) {
+            return false
+        }
+        if (facets.selectedCategories.isNotEmpty() &&
+            item.categories.none { cat ->
+                facets.selectedCategories.any { selected ->
+                    cat.equals(selected, ignoreCase = true) || cat.contains(selected, ignoreCase = true)
+                }
+            }
+        ) {
+            return false
+        }
+        if (facets.chineseSubtitleOnly) {
+            val sub = tags.subtitle.orEmpty()
+            if (sub != "中字" && sub != "简中" && sub != "繁中" && sub != "双语") return false
+        }
         return true
     }
 
@@ -262,6 +302,7 @@ object SearchResultProcessor {
         activeKeyword: String,
         sortAscending: Boolean,
         strictRelevanceFilter: Boolean = true,
+        nsfwSafeMode: Boolean = false,
         nowMs: Long,
     ): ProcessedSearchResults {
         val parsed = parseFacetCriteria(facets, nowMs)
@@ -272,6 +313,7 @@ object SearchResultProcessor {
         var missingDateCount = 0
 
         for (item in items) {
+            if (nsfwSafeMode && NsfwContentFilter.isNsfw(item)) continue
             val relevance = if (activeKeyword.isBlank()) 1 else computeRelevanceScore(item, activeKeyword)
             if (strictRelevanceFilter && relevance <= 0) continue
             relevantItems.add(item)

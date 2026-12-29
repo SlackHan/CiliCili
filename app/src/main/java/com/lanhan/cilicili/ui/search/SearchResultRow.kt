@@ -234,6 +234,15 @@ internal fun CompactMagnetResultRow(
                             )
                         }
 
+                        item.titleTags.badges.take(2).forEach { badge ->
+                            Text(
+                                text = badge,
+                                style = PrismTypography.caption2.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                         if (item.sizeText.isNotBlank()) {
                             Text(
                                 text = item.sizeText,

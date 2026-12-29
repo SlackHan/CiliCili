@@ -149,6 +149,7 @@ class SelectorCompatTest {
             "size" to rule.sizeExpr,
             "url" to rule.urlExpr,
             "magnet" to rule.magnetExpr,
+            "files" to rule.filesExpr,
         ).forEach { (field, expr) ->
             if (expr.isBlank() || !CssSelectorCompat.isCssExpr(expr)) return@forEach
             val (selector, _) = CssSelectorCompat.parseCssSpec(expr)
@@ -182,6 +183,7 @@ class SelectorCompatTest {
                 size = case.expressionModel.size,
                 url = case.expressionModel.url,
                 magnet = case.expressionModel.magnet,
+                files = case.expressionModel.files,
             ),
         ),
         sortOrder = 0,
@@ -194,6 +196,7 @@ class SelectorCompatTest {
         "size" to dto.expressionModel.size,
         "url" to dto.expressionModel.url,
         "magnet" to dto.expressionModel.magnet,
+        "files" to dto.expressionModel.files,
     )
 
     private fun loadFixture(): SelectorCompatFixture {
@@ -239,6 +242,7 @@ private data class FixtureExpression(
     val size: String = "",
     val url: String = "",
     val magnet: String = "",
+    val files: String = "",
 )
 
 @Serializable

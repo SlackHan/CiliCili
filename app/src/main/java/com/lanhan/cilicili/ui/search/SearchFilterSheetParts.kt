@@ -156,6 +156,11 @@ internal fun activeFilterChipLabels(
     }
     if (facets.multiSourceOnly) chips.add(Triple("multi", "仅多站", false))
     if (facets.withSeedersOnly) chips.add(Triple("seed", "有做种", false))
+    facets.selectedResolutions.forEach { chips.add(Triple("res:$it", it, false)) }
+    facets.selectedSources.forEach { chips.add(Triple("src:$it", it, false)) }
+    facets.selectedMediaTypes.forEach { chips.add(Triple("media:$it", it, false)) }
+    facets.selectedCategories.forEach { chips.add(Triple("cat:$it", it, false)) }
+    if (facets.chineseSubtitleOnly) chips.add(Triple("zhsub", "中字", false))
     return chips
 }
 
@@ -176,6 +181,11 @@ internal fun removeActiveFilterChip(facets: SearchFacetFilter, key: String): Sea
     key == "date" -> facets.copy(dateRange = DateRangeFilter.ALL, startDateMs = null, endDateMs = null)
     key == "multi" -> facets.copy(multiSourceOnly = false)
     key == "seed" -> facets.copy(withSeedersOnly = false)
+    key.startsWith("res:") -> facets.copy(selectedResolutions = facets.selectedResolutions - key.removePrefix("res:"))
+    key.startsWith("src:") -> facets.copy(selectedSources = facets.selectedSources - key.removePrefix("src:"))
+    key.startsWith("media:") -> facets.copy(selectedMediaTypes = facets.selectedMediaTypes - key.removePrefix("media:"))
+    key.startsWith("cat:") -> facets.copy(selectedCategories = facets.selectedCategories - key.removePrefix("cat:"))
+    key == "zhsub" -> facets.copy(chineseSubtitleOnly = false)
     else -> facets
 }
 

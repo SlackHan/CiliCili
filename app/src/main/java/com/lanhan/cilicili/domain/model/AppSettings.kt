@@ -32,6 +32,10 @@ data class AppSettings(
     val appendPublicTrackers: Boolean = true,
     val customTrackers: String = "",
     val includeDisplayNameInMagnet: Boolean = true,
+    val trackerListUrl: String = com.lanhan.cilicili.domain.tracker.PublicTrackerList.DEFAULT_REMOTE_URL,
+    val remotePublicTrackers: String = "",
+    val lastTrackerListRefreshAt: Long = 0L,
+    val lastTrackerListRefreshSummary: String = "",
     val defaultProbeKeyword: String = DEFAULT_PROBE_KEYWORD,
     val passiveHealthTracking: Boolean = true,
     val passiveFailureThreshold: Int = DEFAULT_PASSIVE_FAILURE_THRESHOLD,
@@ -62,6 +66,7 @@ data class AppSettings(
     val autoSecureInIncognito: Boolean = false,
     val historyEnabled: Boolean = true,
     val historyLimit: Int = DEFAULT_HISTORY_LIMIT,
+    val nsfwSafeMode: Boolean = false,
     // Updates
     val includePreReleaseUpdates: Boolean = false,
     // Saved filters
@@ -86,6 +91,10 @@ data class AppSettings(
         revealWindowMs = revealWindowMs.coerceIn(0, MAX_REVEAL_WINDOW_MS),
         downloaderPackage = downloaderPackage.trim(),
         customTrackers = customTrackers.trim(),
+        trackerListUrl = trackerListUrl.trim().ifBlank {
+            com.lanhan.cilicili.domain.tracker.PublicTrackerList.DEFAULT_REMOTE_URL
+        },
+        remotePublicTrackers = remotePublicTrackers.trim(),
         defaultProbeKeyword = defaultProbeKeyword.trim(),
         passiveFailureThreshold = passiveFailureThreshold.coerceIn(1, MAX_PASSIVE_FAILURE_THRESHOLD),
         seedColorArgb = seedColorArgb or 0xFF000000L,

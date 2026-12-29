@@ -1,13 +1,16 @@
 package com.lanhan.cilicili.domain.search
 
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
+import com.lanhan.cilicili.domain.model.EmptyResultKind
 import com.lanhan.cilicili.domain.model.RawSiteResult
 import com.lanhan.cilicili.domain.model.SiteExecutionState
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.domain.model.SiteSourceRef
+import com.lanhan.cilicili.domain.model.TorrentFileEntry
 import com.lanhan.cilicili.domain.parser.MagnetNormalizer
+import com.lanhan.cilicili.domain.parser.TitleMetadataParser
 import com.lanhan.cilicili.domain.parser.RuleExtractor
 import com.lanhan.cilicili.domain.parser.SiteParserRegistry
 import com.lanhan.cilicili.domain.port.FetchResult
@@ -24,10 +27,19 @@ sealed interface SearchStreamEvent {
 }
 
 sealed interface DetailResolveResult {
-    data class Success(val magnetUri: String, val infoHash: String?) : DetailResolveResult
+    data class Success(
+        val magnetUri: String,
+        val infoHash: String?,
+        val files: List<TorrentFileEntry> = emptyList(),
+    ) : DetailResolveResult
     data class ChallengeRequired(val challengeUrl: String) : DetailResolveResult
     data class Failed(val reason: String) : DetailResolveResult
 }
+
+data class DetailPreviewResult(
+    val files: List<TorrentFileEntry> = emptyList(),
+    val challengeUrl: String? = null,
+)
 
 /**
  * Coordinates concurrent multi-site search, progressive streaming results,
@@ -170,6 +182,27 @@ class SearchOrchestrator(
         return DetailResolveResult.Failed(lastError)
     }
 
+    suspend fun previewDetailFiles(
+        item: AggregatedMagnetItem,
+        rulesById: Map<Long, SiteRule>,
+    ): DetailPreviewResult {
+        for (source in item.sources) {
+            val rule = rulesById[source.siteId] ?: continue
+            if (rule.filesExpr.isBlank() || source.detailUrl.isBlank()) continue
+            when (val res = fetcher.fetch(rule, source.detailUrl)) {
+                is FetchResult.Success -> {
+                    val files = parserRegistry.parseDetailFiles(rule, res.html, res.finalUrl)
+                    if (files.isNotEmpty()) return DetailPreviewResult(files = files)
+                }
+                is FetchResult.ChallengeRequired -> {
+                    return DetailPreviewResult(challengeUrl = res.url)
+                }
+                else -> Unit
+            }
+        }
+        return DetailPreviewResult()
+    }
+
     private suspend fun executeSingleSite(
         site: SiteRule,
         keyword: String,
@@ -189,7 +222,16 @@ class SearchOrchestrator(
                 }
                 parsed.fold(
                     onSuccess = { items ->
-                        SiteSearchStatus.Success(items.size, fetchResult.latencyMs) to items
+                        val emptyKind = when {
+                            items.isNotEmpty() -> EmptyResultKind.HAS_RESULTS
+                            SiteHealthChecker.isStructurallyValidEmptyResponse(
+                                site,
+                                fetchResult.html,
+                                fetchResult.finalUrl,
+                            ) -> EmptyResultKind.NO_RESULTS
+                            else -> EmptyResultKind.PARSE_SUSPECTED
+                        }
+                        SiteSearchStatus.Success(items.size, fetchResult.latencyMs, emptyKind) to items
                     },
                     onFailure = { err ->
                         SiteSearchStatus.Failed(
@@ -252,6 +294,8 @@ class SearchOrchestrator(
                 val bestMagnet = group.firstNotNullOfOrNull { it.magnetUri }
                 val bestHash = group.firstNotNullOfOrNull { it.infoHash }
                 val bestSeeders = group.mapNotNull { it.seeders }.maxOrNull()
+                val categories = group.flatMap { it.categories }.distinct()
+                val titleTags = TitleMetadataParser.parse(bestTitle)
                 val sources = group
                     .distinctBy { it.siteId to it.siteName }
                     .map {
@@ -272,6 +316,8 @@ class SearchOrchestrator(
                     magnetUri = bestMagnet,
                     sources = sources,
                     seeders = bestSeeders,
+                    categories = categories,
+                    titleTags = titleTags,
                 )
             }
         }

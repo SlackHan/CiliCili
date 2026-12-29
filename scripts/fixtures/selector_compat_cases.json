@@ -19,7 +19,8 @@
         "date": "",
         "size": "css:td.td-size",
         "url": "css:td a@href",
-        "magnet": ""
+        "magnet": "",
+        "files": "css:table.file-list td a"
       },
       "expected": [
         {

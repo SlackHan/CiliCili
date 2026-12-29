@@ -54,6 +54,7 @@ data class ExpressionModelDto(
     val size: String = "",
     val url: String = "",
     val magnet: String = "",
+    val files: String = "",
 )
 
 enum class SiteHealthStatus(val label: String) {
@@ -94,6 +95,8 @@ data class SiteRule(
     val lastErrorMessage: String? = null,
     val probeKeyword: String = "",
     val probeUrl: String = "",
+    val filesExpr: String = "",
+    val userModified: Boolean = false,
 ) {
     val host: String by lazy(LazyThreadSafetyMode.NONE) {
         runCatching {
@@ -127,6 +130,7 @@ data class SiteRule(
             size = sizeExpr,
             url = urlExpr,
             magnet = magnetExpr,
+            files = filesExpr,
         ),
     )
 
@@ -155,6 +159,7 @@ data class SiteRule(
             magnetExpr = dto.expressionModel.magnet.trim(),
             probeKeyword = dto.probeKeyword.trim(),
             probeUrl = dto.probeUrl.trim(),
+            filesExpr = dto.expressionModel.files.trim(),
         )
     }
 }

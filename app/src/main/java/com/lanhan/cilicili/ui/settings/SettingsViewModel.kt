@@ -98,6 +98,7 @@ class SettingsViewModel(
     private val remoteTextFetcher: RemoteTextFetcher? = null,
     private val diagnosticsLog: DiagnosticsLog? = null,
     private val currentVersionProvider: () -> String = { BuildConfig.VERSION_NAME },
+    private val publicTrackerRefreshUseCase: com.lanhan.cilicili.domain.tracker.PublicTrackerRefreshUseCase? = null,
 ) : ViewModel() {
 
     private val _messages = Channel<String>(Channel.BUFFERED)
@@ -331,9 +332,9 @@ class SettingsViewModel(
             _isSyncingSubscription.value = true
             try {
                 useCase.syncManual(cleanUrl, replaceAll)
-                    .onSuccess { count ->
-                        diagnosticsLog?.info("sync", "同步完成: $count 条规则")
-                        _messages.send("订阅同步完成，共更新 $count 条规则")
+                    .onSuccess { result ->
+                        diagnosticsLog?.info("sync", "同步完成: ${result.summary("同步")}")
+                        _messages.send("订阅同步完成，${result.summary("同步")}")
                     }
                     .onFailure { err ->
                         diagnosticsLog?.error("sync", "同步失败: ${err.message ?: "网络异常"}")
@@ -367,6 +368,7 @@ class SettingsViewModel(
     }
 
     // --- Privacy & Backup ---
+    fun setNsfwSafeMode(enabled: Boolean) = update { it.copy(nsfwSafeMode = enabled) }
     fun setIncognitoMode(enabled: Boolean) = viewModelScope.launch { settingsStore.setIncognitoMode(enabled) }
     fun setSecureScreen(enabled: Boolean) = update { it.copy(secureScreen = enabled) }
     fun setAutoSecureInIncognito(enabled: Boolean) = update { it.copy(autoSecureInIncognito = enabled) }
@@ -393,6 +395,44 @@ class SettingsViewModel(
     fun clearBookmarks() = viewModelScope.launch {
         bookmarkStore?.clearAll()
         _messages.send("已清空本地收藏夹")
+    }
+
+    fun importBookmarksJson(rawJson: String) {
+        val store = bookmarkStore ?: return
+        viewModelScope.launch {
+            SettingsBackupCodec.decodeBookmarksJson(rawJson)
+                .onSuccess { incoming ->
+                    val existing = store.bookmarksFlow.first()
+                    val merged = com.lanhan.cilicili.domain.model.BookmarkImportMerger.merge(existing, incoming)
+                    store.upsertAll(merged.bookmarks)
+                    _messages.send(merged.summary)
+                }
+                .onFailure { err ->
+                    _messages.send("收藏导入失败: ${err.message ?: "JSON 格式无效"}")
+                }
+        }
+    }
+
+    fun formatPrivacyBookmarkMagnets(bookmarks: List<Bookmark>): String {
+        val settings = uiState.value.settings
+        return SettingsBackupCodec.formatBookmarksAsMagnetText(bookmarks) { magnet ->
+            com.lanhan.cilicili.domain.parser.MagnetNormalizer.formatMagnet(
+                magnetUri = magnet,
+                includeDisplayName = settings.includeDisplayNameInMagnet,
+                appendTrackers = settings.appendPublicTrackers,
+                customTrackersRaw = settings.customTrackers,
+                publicTrackersRaw = settings.remotePublicTrackers,
+            )
+        }
+    }
+
+    fun refreshPublicTrackers() {
+        val useCase = publicTrackerRefreshUseCase ?: return
+        viewModelScope.launch {
+            useCase.refresh()
+                .onSuccess { count -> _messages.send("已更新 $count 条公共 Tracker") }
+                .onFailure { err -> _messages.send("Tracker 刷新失败: ${err.message ?: "网络异常"}") }
+        }
     }
 
     suspend fun buildSettingsBackupJson(includeSecrets: Boolean): String =

@@ -59,6 +59,11 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         val APPEND_PUBLIC_TRACKERS = booleanPreferencesKey("append_public_trackers")
         val CUSTOM_TRACKERS = stringPreferencesKey("custom_trackers")
         val INCLUDE_DISPLAY_NAME = booleanPreferencesKey("include_display_name_in_magnet")
+        val TRACKER_LIST_URL = stringPreferencesKey("tracker_list_url")
+        val REMOTE_PUBLIC_TRACKERS = stringPreferencesKey("remote_public_trackers")
+        val LAST_TRACKER_LIST_REFRESH_AT = longPreferencesKey("last_tracker_list_refresh_at")
+        val LAST_TRACKER_LIST_REFRESH_SUMMARY = stringPreferencesKey("last_tracker_list_refresh_summary")
+        val NSFW_SAFE_MODE = booleanPreferencesKey("nsfw_safe_mode")
         val DEFAULT_PROBE_KEYWORD = stringPreferencesKey("default_probe_keyword")
         val PASSIVE_HEALTH_TRACKING = booleanPreferencesKey("passive_health_tracking")
         val PASSIVE_FAILURE_THRESHOLD = intPreferencesKey("passive_failure_threshold")
@@ -127,6 +132,11 @@ class SettingsRepository(private val context: Context) : SettingsStore {
             appendPublicTrackers = prefs[Keys.APPEND_PUBLIC_TRACKERS] ?: true,
             customTrackers = prefs[Keys.CUSTOM_TRACKERS].orEmpty(),
             includeDisplayNameInMagnet = prefs[Keys.INCLUDE_DISPLAY_NAME] ?: true,
+            trackerListUrl = prefs[Keys.TRACKER_LIST_URL]
+                ?: com.lanhan.cilicili.domain.tracker.PublicTrackerList.DEFAULT_REMOTE_URL,
+            remotePublicTrackers = prefs[Keys.REMOTE_PUBLIC_TRACKERS].orEmpty(),
+            lastTrackerListRefreshAt = prefs[Keys.LAST_TRACKER_LIST_REFRESH_AT] ?: 0L,
+            lastTrackerListRefreshSummary = prefs[Keys.LAST_TRACKER_LIST_REFRESH_SUMMARY].orEmpty(),
             defaultProbeKeyword = prefs[Keys.DEFAULT_PROBE_KEYWORD]?.takeIf { it.isNotBlank() }
                 ?: AppSettings.DEFAULT_PROBE_KEYWORD,
             passiveHealthTracking = prefs[Keys.PASSIVE_HEALTH_TRACKING] ?: true,
@@ -160,6 +170,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
             autoSecureInIncognito = prefs[Keys.AUTO_SECURE_IN_INCOGNITO] ?: false,
             historyEnabled = prefs[Keys.HISTORY_ENABLED] ?: true,
             historyLimit = prefs[Keys.HISTORY_LIMIT] ?: AppSettings.DEFAULT_HISTORY_LIMIT,
+            nsfwSafeMode = prefs[Keys.NSFW_SAFE_MODE] ?: false,
             includePreReleaseUpdates = prefs[Keys.INCLUDE_PRE_RELEASE_UPDATES] ?: false,
             savedFilterTerms = SavedFilterTermCodec.decode(prefs[Keys.SAVED_FILTER_TERMS]),
         ).clamped()
@@ -195,6 +206,10 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         prefs[Keys.APPEND_PUBLIC_TRACKERS] = s.appendPublicTrackers
         prefs[Keys.CUSTOM_TRACKERS] = s.customTrackers
         prefs[Keys.INCLUDE_DISPLAY_NAME] = s.includeDisplayNameInMagnet
+        prefs[Keys.TRACKER_LIST_URL] = s.trackerListUrl
+        prefs[Keys.REMOTE_PUBLIC_TRACKERS] = s.remotePublicTrackers
+        prefs[Keys.LAST_TRACKER_LIST_REFRESH_AT] = s.lastTrackerListRefreshAt
+        prefs[Keys.LAST_TRACKER_LIST_REFRESH_SUMMARY] = s.lastTrackerListRefreshSummary
         prefs[Keys.DEFAULT_PROBE_KEYWORD] = s.defaultProbeKeyword
         prefs[Keys.PASSIVE_HEALTH_TRACKING] = s.passiveHealthTracking
         prefs[Keys.PASSIVE_FAILURE_THRESHOLD] = s.passiveFailureThreshold
@@ -203,6 +218,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         prefs[Keys.AUTO_SECURE_IN_INCOGNITO] = s.autoSecureInIncognito
         prefs[Keys.HISTORY_ENABLED] = s.historyEnabled
         prefs[Keys.HISTORY_LIMIT] = s.historyLimit
+        prefs[Keys.NSFW_SAFE_MODE] = s.nsfwSafeMode
         prefs[Keys.THEME_MODE] = s.themeMode.name
         prefs[Keys.COLOR_STYLE] = s.colorStyle.name
         prefs[Keys.SEED_COLOR_ARGB] = s.seedColorArgb
@@ -255,6 +271,20 @@ class SettingsRepository(private val context: Context) : SettingsStore {
     }
     override suspend fun recordSubscriptionSyncFailure(summary: String) = updateSettings {
         it.copy(lastSubscriptionSyncSummary = summary)
+    }
+    override suspend fun recordTrackerListRefresh(
+        timestampMs: Long,
+        trackersRaw: String,
+        summary: String,
+    ) = updateSettings {
+        it.copy(
+            lastTrackerListRefreshAt = timestampMs,
+            remotePublicTrackers = trackersRaw,
+            lastTrackerListRefreshSummary = summary,
+        )
+    }
+    override suspend fun recordTrackerListRefreshFailure(summary: String) = updateSettings {
+        it.copy(lastTrackerListRefreshSummary = summary)
     }
     override suspend fun markBuiltInPublicSourcesSeeded() = updateSettings {
         it.copy(builtInPublicSourcesSeeded = true)

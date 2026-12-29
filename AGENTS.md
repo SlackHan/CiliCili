@@ -9,7 +9,7 @@ This file is automatically loaded by coding agents (both local and Remote Agents
 ## Repository Layout
 
 - `app/src/main/java/com/lanhan/cilicili/`
-  - `data/` — Room database v4 (`app/schemas/`, `SiteRuleEntity` incl. `probeKeyword`/`probeUrl`, `BookmarkEntity`, `SearchHistoryEntity`), DataStore settings, OkHttp & WebView `cf_clearance` session persistence.
+  - `data/` — Room database v5 (`app/schemas/`, `SiteRuleEntity` incl. `probeKeyword`/`probeUrl`/`filesExpr`/`userModified`, subscription tombstones, `BookmarkEntity`, `SearchHistoryEntity`), DataStore settings, OkHttp & WebView `cf_clearance` session persistence.
   - `domain/` — Multi-protocol parsers (`HTML` XPath/`css:` selectors, `JSON_API`, `RSS`/Atom, `PROWLARR`, `TORZNAB`), `SearchOrchestrator`, `SearchRevealCoordinator`, relevance filtering, `SiteHealthChecker`, `AppUpdateChecker` (incl. optional pre-release channel), `SettingsBackup`, `SavedFilterTerm`, `DiagnosticsLog`.
   - `ui/prism/` — Modular Prism / FlClash design system: `PrismColor`, `PrismSurface`, `PrismShape`, `PrismTypography`, `PrismMotion`, `PrismPopupMotion`, `PrismGoo`, `PrismOverlayHost`, `PrismElasticPress`, `PrismGlass{Backdrop,Optics,Shaders,Surfaces}`, `PrismGooGlassCanvas`, `Prism{AlertDialog,BottomSheet,Buttons,Controls,DropdownMenu,Inputs,Lists,NavigationDock,Slider,TopBar}`.
   - `ui/{search,sites,settings,components,navigation,theme}/` — Compose screens, ViewModels, dialogs, progressive-disclosure settings (`SettingsRoutes`, `SettingsSearchIndex`, `SettingsResetSpecs`, `settings/*/advanced`), Simple/Pro node mode (`SitesSimpleSheet`), Cloudflare verification dialog.

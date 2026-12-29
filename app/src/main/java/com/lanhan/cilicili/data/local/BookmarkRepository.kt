@@ -16,6 +16,10 @@ class BookmarkRepository(
         dao.upsert(bookmark.toEntity())
     }
 
+    override suspend fun upsertAll(bookmarks: List<Bookmark>) {
+        bookmarks.forEach { dao.upsert(it.toEntity()) }
+    }
+
     override suspend fun updateResolvedMagnet(dedupKey: String, magnetUri: String, infoHash: String?) {
         dao.updateResolvedMagnet(dedupKey = dedupKey, magnetUri = magnetUri, infoHash = infoHash)
     }

@@ -55,6 +55,7 @@ data class Bookmark(
             magnetUri = magnetUri,
             sources = sources,
             seeders = seeders,
+            titleTags = com.lanhan.cilicili.domain.parser.TitleMetadataParser.parse(title),
         )
     }
 }

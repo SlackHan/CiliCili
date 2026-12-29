@@ -105,6 +105,21 @@ fun SettingsPrivacyScreen(
         }
     }
 
+    val importBookmarksLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val content = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (content.isNullOrBlank()) viewModel.emitMessage("无法读取所选收藏文件")
+            else viewModel.importBookmarksJson(content)
+        }
+    }
+
     val exportBookmarksLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
@@ -169,6 +184,19 @@ fun SettingsPrivacyScreen(
                     },
                     onClick = { viewModel.setIncognitoMode(!settings.incognitoMode) },
                 )
+                PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                PrismListRow(
+                    title = "安全模式",
+                    subtitle = "过滤成人分类与标题特征",
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Shield) },
+                    trailing = {
+                        PrismSwitch(
+                            checked = settings.nsfwSafeMode,
+                            onCheckedChange = viewModel::setNsfwSafeMode,
+                        )
+                    },
+                    onClick = { viewModel.setNsfwSafeMode(!settings.nsfwSafeMode) },
+                )
             }
 
             PrismGroupedSection(title = "搜索历史") {
@@ -231,7 +259,7 @@ fun SettingsPrivacyScreen(
                             PrismTonalButton(
                                 text = "复制磁力",
                                 onClick = {
-                                    val txt = SettingsBackupCodec.formatBookmarksAsMagnetText(uiState.bookmarks)
+                                    val txt = viewModel.formatPrivacyBookmarkMagnets(uiState.bookmarks)
                                     if (txt.isBlank()) {
                                         viewModel.emitMessage("没有可直接导出的磁力链接")
                                     } else {
@@ -251,6 +279,13 @@ fun SettingsPrivacyScreen(
                             )
                         }
                     },
+                )
+                PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                PrismListRow(
+                    title = "导入收藏 JSON",
+                    subtitle = "按 InfoHash 去重合并",
+                    trailing = { DisclosureValue("选择文件") },
+                    onClick = { importBookmarksLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 )
                 PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
                 PrismListRow(

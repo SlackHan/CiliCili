@@ -27,6 +27,12 @@ interface DetailMagnetParser {
         detailUrl: String,
         title: String? = null,
     ): String?
+
+    fun parseDetailFiles(
+        rule: SiteRule,
+        html: String,
+        detailUrl: String,
+    ): List<com.lanhan.cilicili.domain.model.TorrentFileEntry> = emptyList()
 }
 
 /**
@@ -64,6 +70,13 @@ class SiteParserRegistry(
         detailUrl: String,
         title: String? = null,
     ): String? = detailParser.parseDetailMagnet(rule, html, detailUrl, title)
+
+    fun parseDetailFiles(
+        rule: SiteRule,
+        html: String,
+        detailUrl: String,
+    ): List<com.lanhan.cilicili.domain.model.TorrentFileEntry> =
+        detailParser.parseDetailFiles(rule, html, detailUrl)
 
     companion object {
         fun default(): SiteParserRegistry = SiteParserRegistry(

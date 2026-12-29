@@ -46,6 +46,7 @@ data class AppSettingsBackupDto(
     val appendPublicTrackers: Boolean = true,
     val customTrackers: String = "",
     val includeDisplayNameInMagnet: Boolean = true,
+    val trackerListUrl: String = "",
     val defaultProbeKeyword: String = AppSettings.DEFAULT_PROBE_KEYWORD,
     val passiveHealthTracking: Boolean = true,
     val passiveFailureThreshold: Int = AppSettings.DEFAULT_PASSIVE_FAILURE_THRESHOLD,
@@ -70,6 +71,7 @@ data class AppSettingsBackupDto(
     val autoSecureInIncognito: Boolean = false,
     val historyEnabled: Boolean = true,
     val historyLimit: Int = AppSettings.DEFAULT_HISTORY_LIMIT,
+    val nsfwSafeMode: Boolean = false,
     val includePreReleaseUpdates: Boolean = false,
     val savedFilterTerms: List<SavedFilterTerm> = emptyList(),
 )
@@ -86,6 +88,9 @@ data class BookmarkExportDto(
     val primarySiteName: String = "",
     val sourceNames: List<String> = emptyList(),
     val addedAt: Long = 0L,
+    val dedupKey: String = "",
+    val primarySiteId: Long = 0L,
+    val detailUrl: String? = null,
 )
 
 /**
@@ -133,6 +138,7 @@ object SettingsBackupCodec {
             appendPublicTrackers = settings.appendPublicTrackers,
             customTrackers = settings.customTrackers,
             includeDisplayNameInMagnet = settings.includeDisplayNameInMagnet,
+            trackerListUrl = settings.trackerListUrl,
             defaultProbeKeyword = settings.defaultProbeKeyword,
             passiveHealthTracking = settings.passiveHealthTracking,
             passiveFailureThreshold = settings.passiveFailureThreshold,
@@ -157,6 +163,7 @@ object SettingsBackupCodec {
             autoSecureInIncognito = settings.autoSecureInIncognito,
             historyEnabled = settings.historyEnabled,
             historyLimit = settings.historyLimit,
+            nsfwSafeMode = settings.nsfwSafeMode,
             includePreReleaseUpdates = settings.includePreReleaseUpdates,
             savedFilterTerms = settings.savedFilterTerms,
         )
@@ -212,6 +219,7 @@ object SettingsBackupCodec {
             appendPublicTrackers = dto.appendPublicTrackers,
             customTrackers = dto.customTrackers,
             includeDisplayNameInMagnet = dto.includeDisplayNameInMagnet,
+            trackerListUrl = dto.trackerListUrl.ifBlank { current.trackerListUrl },
             defaultProbeKeyword = dto.defaultProbeKeyword.ifBlank { AppSettings.DEFAULT_PROBE_KEYWORD },
             passiveHealthTracking = dto.passiveHealthTracking,
             passiveFailureThreshold = dto.passiveFailureThreshold,
@@ -236,6 +244,7 @@ object SettingsBackupCodec {
             autoSecureInIncognito = dto.autoSecureInIncognito,
             historyEnabled = dto.historyEnabled,
             historyLimit = dto.historyLimit,
+            nsfwSafeMode = dto.nsfwSafeMode,
             includePreReleaseUpdates = dto.includePreReleaseUpdates,
             savedFilterTerms = dto.savedFilterTerms.filter { it.term.isNotBlank() },
         ).clamped()
@@ -254,15 +263,47 @@ object SettingsBackupCodec {
                 primarySiteName = it.primarySiteName,
                 sourceNames = it.sourceNames,
                 addedAt = it.addedAt,
+                dedupKey = it.dedupKey,
+                primarySiteId = it.primarySiteId,
+                detailUrl = it.detailUrl,
             )
         }
         return json.encodeToString(dtos)
     }
 
-    fun formatBookmarksAsMagnetText(bookmarks: List<Bookmark>): String =
+    fun formatBookmarksAsMagnetText(
+        bookmarks: List<Bookmark>,
+        formatMagnet: (String) -> String = { it },
+    ): String =
         bookmarks.mapNotNull { it.magnetUri?.takeIf(String::isNotBlank) }
+            .map(formatMagnet)
             .distinct()
             .joinToString("\n")
+
+    fun decodeBookmarksJson(rawJson: String): Result<List<Bookmark>> = runCatching {
+        val dtos = json.decodeFromString<List<BookmarkExportDto>>(rawJson.trim())
+        dtos.map { dto ->
+            val hash = dto.infoHash?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+            val key = dto.dedupKey.ifBlank {
+                hash ?: "title:${dto.title.trim().lowercase()}"
+            }
+            Bookmark(
+                dedupKey = key,
+                title = dto.title,
+                magnetUri = dto.magnetUri,
+                infoHash = hash,
+                sizeText = dto.sizeText,
+                sizeBytes = dto.sizeBytes,
+                dateText = dto.dateText,
+                seeders = dto.seeders,
+                primarySiteId = dto.primarySiteId,
+                primarySiteName = dto.primarySiteName,
+                detailUrl = dto.detailUrl,
+                sourceNames = dto.sourceNames,
+                addedAt = dto.addedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            )
+        }
+    }
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String, fallback: T): T =
         runCatching { enumValueOf<T>(raw.trim()) }.getOrDefault(fallback)

@@ -24,7 +24,6 @@ import com.lanhan.cilicili.domain.port.SiteRuleStore
 import com.lanhan.cilicili.domain.search.DetailResolveResult
 import com.lanhan.cilicili.domain.search.PassiveSiteHealthTracker
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
-import com.lanhan.cilicili.domain.search.SearchResultProcessor
 import com.lanhan.cilicili.domain.search.SearchRevealCoordinator
 import com.lanhan.cilicili.domain.search.SearchRevealSnapshot
 import com.lanhan.cilicili.domain.search.SearchStreamEvent
@@ -132,6 +131,7 @@ class SearchViewModel(
                 windowElapsed = trigger.windowElapsed,
                 revealWindowMs = effectiveRevealWindowMs(),
                 strictRelevanceFilter = settingsFlow.value.strictRelevanceFilter,
+                nsfwSafeMode = settingsFlow.value.nsfwSafeMode,
             )
             if (result.snapshot != currentSnap) {
                 _revealSnapshot.compareAndSet(currentSnap, result.snapshot)
@@ -456,14 +456,43 @@ class SearchViewModel(
 
     fun onResultClicked(item: AggregatedMagnetItem) {
         when (settingsFlow.value.defaultAction) {
-            DefaultResultAction.ASK -> _shellState.update { it.copy(sheetItem = item) }
+            DefaultResultAction.ASK -> {
+                _shellState.update { it.copy(sheetItem = item, sheetFiles = emptyList()) }
+                previewSheetFiles(item)
+            }
             DefaultResultAction.COPY -> executeMagnetAction(item, MagnetIntentAction.COPY)
             DefaultResultAction.OPEN_DOWNLOADER -> executeMagnetAction(item, MagnetIntentAction.OPEN_DOWNLOADER)
         }
     }
 
     fun dismissSheet() {
-        _shellState.update { it.copy(sheetItem = null) }
+        _shellState.update { it.copy(sheetItem = null, sheetFiles = emptyList()) }
+    }
+
+    fun retrySiteSearch(siteId: Long) {
+        val site = allRulesFlow.value.firstOrNull { it.id == siteId } ?: return
+        val keyword = _filterCriteria.value.activeKeyword
+        if (keyword.isBlank()) return
+        viewModelScope.launch {
+            updateSiteState(site, SiteSearchStatus.Running)
+            val (status, items) = searchOrchestrator.searchSingleSite(site, keyword, _shellState.value.currentPage)
+            _rawResults.update { list -> list.filterNot { it.siteId == site.id } + items }
+            flushPendingReveal(scrollToTop = false)
+            updateSiteState(site, status)
+            recordPassiveHealth(site, status)
+        }
+    }
+
+    private fun previewSheetFiles(item: AggregatedMagnetItem) {
+        viewModelScope.launch {
+            val preview = searchOrchestrator.previewDetailFiles(
+                item,
+                allRulesFlow.value.associateBy { it.id },
+            )
+            if (_shellState.value.sheetItem?.dedupKey == item.dedupKey) {
+                _shellState.update { it.copy(sheetFiles = preview.files) }
+            }
+        }
     }
 
     fun executeMagnetAction(item: AggregatedMagnetItem, action: MagnetIntentAction) {
@@ -567,6 +596,7 @@ class SearchViewModel(
             includeDisplayName = s.includeDisplayNameInMagnet,
             appendTrackers = s.appendPublicTrackers,
             customTrackersRaw = s.customTrackers,
+            publicTrackersRaw = s.remotePublicTrackers,
         )
     }
 
@@ -611,26 +641,5 @@ class SearchViewModel(
 
     companion object {
         const val DEFAULT_BATCH_COALESCE_MS = 60L
-
-        fun computeRelevanceScore(item: AggregatedMagnetItem, activeKeyword: String): Int =
-            SearchResultProcessor.computeRelevanceScore(item, activeKeyword)
-
-        fun filterAndSortResults(
-            items: List<AggregatedMagnetItem>,
-            minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
-            sortOption: SortOption = SortOption.RELEVANCE,
-            secondaryQuery: String = "",
-            selectedSiteName: String? = null,
-            activeKeyword: String = "",
-            sortAscending: Boolean = false,
-        ): List<AggregatedMagnetItem> = SearchResultProcessor.filterAndSortResults(
-            items = items,
-            minSizeFilter = minSizeFilter,
-            sortOption = sortOption,
-            secondaryQuery = secondaryQuery,
-            selectedSiteName = selectedSiteName,
-            activeKeyword = activeKeyword,
-            sortAscending = sortAscending,
-        )
     }
 }

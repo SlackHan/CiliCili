@@ -8,14 +8,20 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [SiteRuleEntity::class, SearchHistoryEntity::class, BookmarkEntity::class],
-    version = 4,
+    entities = [
+        SiteRuleEntity::class,
+        SearchHistoryEntity::class,
+        BookmarkEntity::class,
+        SubscriptionTombstoneEntity::class,
+    ],
+    version = 5,
     exportSchema = true,
 )
 abstract class CiliDatabase : RoomDatabase() {
     abstract fun siteRuleDao(): SiteRuleDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun bookmarkDao(): BookmarkDao
+    abstract fun subscriptionTombstoneDao(): SubscriptionTombstoneDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -63,13 +69,32 @@ abstract class CiliDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE site_rules ADD COLUMN filesExpr TEXT NOT NULL DEFAULT ''",
+                )
+                db.execSQL(
+                    "ALTER TABLE site_rules ADD COLUMN userModified INTEGER NOT NULL DEFAULT 0",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `subscription_tombstones` (
+                        `id` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): CiliDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 CiliDatabase::class.java,
                 "cilicili.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

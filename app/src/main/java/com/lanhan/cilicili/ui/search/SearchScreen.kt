@@ -253,8 +253,14 @@ fun SearchScreen(
             isBookmarked = state.bookmarkedKeys.contains(item.dedupKey),
             onDismiss = viewModel::dismissSheet,
             onToggleBookmark = { viewModel.toggleBookmark(item) },
+            filePreview = state.sheetFiles,
             onCopyMagnet = { viewModel.executeMagnetAction(item, MagnetIntentAction.COPY) },
             onOpenDownloader = { viewModel.executeMagnetAction(item, MagnetIntentAction.OPEN_DOWNLOADER) },
+            onOpenOriginalPage = item.primarySource.detailUrl.takeIf { it.startsWith("http") }?.let { url ->
+                {
+                    launchOriginalPage(context, url)
+                }
+            },
         )
     }
 
@@ -286,6 +292,7 @@ fun SearchScreen(
                 showSiteStatusSheet = false
                 viewModel.openCfChallengeForSite(siteState.site, challengeUrl)
             },
+            onRetrySite = { siteState -> viewModel.retrySiteSearch(siteState.site.id) },
         )
     }
 
@@ -311,6 +318,7 @@ fun SearchScreen(
         CloudflareVerifyDialog(
             siteName = target.siteName,
             targetUrl = target.challengeUrl,
+            proxyConfig = state.proxyConfig,
             onVerified = viewModel::onCfVerified,
             onDismiss = viewModel::dismissCfChallenge,
         )

@@ -93,6 +93,7 @@ object TorznabXmlParser : SiteResponseParser {
                     magnetUri = normalized?.magnetUri,
                     infoHash = normalized?.infoHash,
                     seeders = seeders,
+                    categories = IndexerCategoryParser.fromTorznab(item, torznabAttrs),
                 ),
             )
         }

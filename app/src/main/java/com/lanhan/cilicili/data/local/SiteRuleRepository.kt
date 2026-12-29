@@ -6,6 +6,7 @@ import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteRuleDto
 import com.lanhan.cilicili.domain.model.SiteSourceType
 import com.lanhan.cilicili.domain.port.SiteRuleStore
+import com.lanhan.cilicili.domain.subscription.SubscriptionSyncResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.Json
 class SiteRuleRepository(
     private val context: Context?,
     private val dao: SiteRuleDao,
+    private val tombstoneDao: SubscriptionTombstoneDao? = null,
 ) : SiteRuleStore {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -88,6 +90,7 @@ class SiteRuleRepository(
             SiteRuleEntity.fromDomain(SiteRule.fromDto(dto, sortOrder = existingMaxOrder + 1 + index), json)
         }
         dao.upsertAll(entities)
+        tombstoneDao?.deleteAll()
         entities.size
     }
 
@@ -129,6 +132,7 @@ class SiteRuleRepository(
                 )
             }
             dao.upsertAll(entities)
+            tombstoneDao?.deleteByIds(safeDtos.map { it.id })
             return@withContext entities.size
         }
 
@@ -144,6 +148,7 @@ class SiteRuleRepository(
             )
         }
         dao.upsertAll(entities)
+        tombstoneDao?.deleteByIds(safeDtos.map { it.id })
 
         if (deactivateMissingPublicSites && safeDtos.isNotEmpty()) {
             val importedIds = safeDtos.map { it.id }.toSet()
@@ -153,6 +158,47 @@ class SiteRuleRepository(
             }
         }
         entities.size
+    }
+
+    override suspend fun syncFromSubscriptionJson(
+        rawJson: String,
+        replaceAll: Boolean,
+        preserveApiSources: Boolean,
+        deactivateMissingPublicSites: Boolean,
+    ): SubscriptionSyncResult = withContext(Dispatchers.IO) {
+        if (replaceAll) {
+            val count = importFromJson(
+                rawJson = rawJson,
+                replaceAll = true,
+                preserveApiSources = preserveApiSources,
+                deactivateMissingPublicSites = false,
+            )
+            return@withContext SubscriptionSyncResult.fromImportedCount(count)
+        }
+        val trimmed = rawJson.trim()
+        val dtos = if (trimmed.startsWith("[")) {
+            json.decodeFromString<List<SiteRuleDto>>(trimmed)
+        } else {
+            listOf(json.decodeFromString<SiteRuleDto>(trimmed))
+        }
+        val protectedIds = if (preserveApiSources) dao.getSelfHostedApiIds().toSet() else emptySet()
+        val safeDtos = filterDtosForSafeImport(dtos, protectedIds, preserveApiSources)
+        val existingRules = dao.getAll()
+        val tombstones = tombstoneDao?.getAllIds()?.toSet().orEmpty()
+        val plan = SiteRuleSubscriptionMerger.plan(
+            existingRules = existingRules,
+            incoming = safeDtos,
+            tombstoneIds = tombstones,
+            deactivateMissingPublicSites = deactivateMissingPublicSites,
+            json = json,
+        )
+        if (plan.entities.isNotEmpty()) {
+            dao.upsertAll(plan.entities)
+        }
+        if (plan.stalePublicIds.isNotEmpty()) {
+            dao.disableByIds(plan.stalePublicIds)
+        }
+        plan.result
     }
 
     override suspend fun exportToJson(includeSelfHostedApi: Boolean): String = withContext(Dispatchers.IO) {
@@ -178,11 +224,21 @@ class SiteRuleRepository(
     }
 
     override suspend fun upsertRule(rule: SiteRule) {
-        dao.upsert(SiteRuleEntity.fromDomain(rule, json))
+        val existing = dao.getAll().firstOrNull { it.id == rule.id }
+        val marked = if (existing != null && rule.id < CUSTOM_RULE_MIN_ID && !rule.sourceType.isSelfHostedApi) {
+            rule.copy(userModified = true)
+        } else {
+            rule
+        }
+        dao.upsert(SiteRuleEntity.fromDomain(marked, json))
+        tombstoneDao?.deleteById(rule.id)
     }
 
     override suspend fun deleteRule(id: Long) {
         dao.deleteById(id)
+        if (id < CUSTOM_RULE_MIN_ID) {
+            tombstoneDao?.insert(SubscriptionTombstoneEntity(id))
+        }
     }
 
     override suspend fun nextCustomRuleId(): Long = withContext(Dispatchers.IO) {

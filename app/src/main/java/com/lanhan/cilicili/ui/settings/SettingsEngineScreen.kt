@@ -204,6 +204,14 @@ fun SettingsEngineScreen(
                     },
                     onClick = { viewModel.setAppendPublicTrackers(!settings.appendPublicTrackers) },
                 )
+                PrismDivider(insetStart = 16.dp, insetEnd = 16.dp)
+                PrismListRow(
+                    title = "刷新公共 Tracker 列表",
+                    subtitle = settings.lastTrackerListRefreshSummary.ifBlank { "失败时回退内置默认列表" },
+                    leading = { PrismGlyphBadge(icon = CiliIcons.Refresh) },
+                    trailing = { DisclosureValue("更新") },
+                    onClick = viewModel::refreshPublicTrackers,
+                )
             }
 
             AdvancedEntryRow(
