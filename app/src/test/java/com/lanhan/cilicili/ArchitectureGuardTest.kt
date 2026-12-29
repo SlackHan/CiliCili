@@ -10,6 +10,15 @@ import java.io.File
  */
 class ArchitectureGuardTest {
 
+    private val TitleTagEntries = listOf(
+        "8K", "4K", "1080p", "720p", "480p",
+        "BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip",
+        "HDR", "HDR10", "DV",
+        "AV1", "HEVC", "H.264", "XviD", "FLAC", "AAC",
+        "双语", "简中", "繁中", "中字", "英字",
+        "剧集", "动画", "音频", "镜像", "文档", "成人", "电影",
+    )
+
     private fun mainSourceRoot(): File {
         val candidates = listOf(
             File("src/main/java/com/lanhan/cilicili"),
@@ -191,6 +200,91 @@ class ArchitectureGuardTest {
     }
 
     @Test
+    fun searchViewModelSessionJobsUseRegistryInsteadOfRawLaunches() {
+        val root = mainSourceRoot()
+        val viewModel = File(root, "ui/search/SearchViewModel.kt").readText(Charsets.UTF_8)
+        val retry = File(root, "ui/search/SearchSiteRetryController.kt").readText(Charsets.UTF_8)
+        assertTrue(
+            "SearchViewModel must own a SessionScopedJobRegistry",
+            viewModel.contains("SessionScopedJobRegistry"),
+        )
+        assertTrue(
+            "SearchSiteRetryController must launch through SessionScopedJobRegistry",
+            retry.contains("SessionScopedJobRegistry") && retry.contains("jobs.launch("),
+        )
+        val forbidden = listOf("var searchJob", "var revealTimerJob", "var batchResolveJob", "searchJob = viewModelScope.launch")
+        val hits = forbidden.filter { viewModel.contains(it) }
+        assertTrue("SearchViewModel still uses unguarded session jobs: $hits", hits.isEmpty())
+
+        val sessionLaunchTokens = listOf(
+            "searchStreaming",
+            "searchSingleSite",
+            "resolveMagnet",
+            "previewDetailFiles",
+            "_rawResults",
+        )
+        val violations = mutableListOf<String>()
+        val launchRegex = Regex("""viewModelScope\.launch\s*\{""")
+        launchRegex.findAll(viewModel).forEach { match ->
+            val block = extractBraceBlock(viewModel, match.range.last)
+            sessionLaunchTokens.forEach { token ->
+                if (block.contains(token)) {
+                    violations += "raw viewModelScope.launch writes session-bound state via `$token`"
+                }
+            }
+        }
+        assertTrue(
+            "Session-bound SearchViewModel work must go through SessionScopedJobRegistry:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun proxyUriFormattingHasASingleSourceOfTruth() {
+        val root = mainSourceRoot()
+        val allowed = setOf(
+            File(root, "domain/model/ProxyUri.kt").canonicalPath,
+        )
+        val forbiddenSnippets = listOf("socks5://", "socks://", "ProxyMode.SOCKS5 -> \"socks")
+        val violations = mutableListOf<String>()
+        root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .forEach { file ->
+                if (file.canonicalPath in allowed) return@forEach
+                val content = file.readText(Charsets.UTF_8)
+                forbiddenSnippets.forEach { snippet ->
+                    if (content.contains(snippet)) {
+                        violations += "${file.path}: duplicate proxy URI snippet `$snippet`"
+                    }
+                }
+                if (content.contains("bracketIpv6Host") && !content.contains("ProxyUri.bracketIpv6Host")) {
+                    violations += "${file.path}: manual IPv6 proxy host bracketing"
+                }
+            }
+        val factory = File(root, "data/network/HttpClientFactory.kt").readText(Charsets.UTF_8)
+        val webView = File(root, "ui/components/WebViewProxySupport.kt").readText(Charsets.UTF_8)
+        assertTrue("HttpClientFactory must format proxies through ProxyConfig.toProxyUri()", factory.contains("toProxyUri()"))
+        assertTrue("WebViewProxySupport must format proxies through ProxyConfig.toProxyUri()", webView.contains("toProxyUri()"))
+        assertTrue(
+            "Proxy URI/bypass formatting must stay single-sourced:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun titleTagFacetMappingIsCompileTimeExhaustive() {
+        val source = File(mainSourceRoot(), "domain/model/TitleTag.kt").readText(Charsets.UTF_8)
+        assertTrue(source.contains("fun facetMembership(): TitleFacetMembership = when (this)"))
+        assertTrue(
+            "TitleTag.facetMembership must not use an else branch",
+            !Regex("""fun facetMembership\(\): TitleFacetMembership = when \(this\) \{[\s\S]*?\n\s*else\s*->""").containsMatchIn(source),
+        )
+        TitleTagEntries.forEach { label ->
+            assertTrue("TitleTag.kt missing enum label $label", source.contains("\"$label\""))
+        }
+    }
+
+    @Test
     fun regexPatternsAreAndroidIcuSafe() {
         val root = mainSourceRoot()
         val violations = mutableListOf<String>()
@@ -234,6 +328,20 @@ class ArchitectureGuardTest {
                 """.trimIndent(),
             ).isEmpty(),
         )
+    }
+
+    private fun extractBraceBlock(source: String, openBraceIndex: Int): String {
+        var depth = 0
+        for (i in openBraceIndex until source.length) {
+            when (source[i]) {
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return source.substring(openBraceIndex, i + 1)
+                }
+            }
+        }
+        return source.substring(openBraceIndex)
     }
 
     private fun findAndroidIcuRegexViolations(source: String): List<String> {

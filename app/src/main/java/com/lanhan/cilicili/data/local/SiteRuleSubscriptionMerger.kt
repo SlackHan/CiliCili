@@ -2,6 +2,7 @@ package com.lanhan.cilicili.data.local
 
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteRuleDto
+import com.lanhan.cilicili.domain.model.SiteRuleFieldPolicy
 import com.lanhan.cilicili.domain.subscription.SubscriptionSyncResult
 import kotlinx.serialization.json.Json
 
@@ -41,7 +42,7 @@ internal object SiteRuleSubscriptionMerger {
                 continue
             }
             val merged = mergeExisting(existing, remote, json)
-            if (!sameRuleContent(existing.toDomain(json), merged.toDomain(json))) updated += 1
+            if (!SiteRuleFieldPolicy.sameRuleContent(existing.toDomain(json), merged.toDomain(json))) updated += 1
             entities += merged
         }
 
@@ -82,7 +83,7 @@ internal object SiteRuleSubscriptionMerger {
                 userModified = true,
             )
         } else {
-            val contentSame = sameRuleContent(local, remote)
+            val contentSame = SiteRuleFieldPolicy.sameRuleContent(local, remote)
             remote.copy(
                 enabled = existing.enabled,
                 sortOrder = existing.sortOrder,
@@ -94,24 +95,5 @@ internal object SiteRuleSubscriptionMerger {
             )
         }
         return SiteRuleEntity.fromDomain(next, json)
-    }
-
-    private fun sameRuleContent(local: SiteRule, remote: SiteRule): Boolean {
-        return local.name == remote.name &&
-            local.info == remote.info &&
-            local.method == remote.method &&
-            local.mainUrl == remote.mainUrl &&
-            local.searchUrl == remote.searchUrl &&
-            local.headers == remote.headers &&
-            local.groupExpr == remote.groupExpr &&
-            local.titleExpr == remote.titleExpr &&
-            local.dateExpr == remote.dateExpr &&
-            local.sizeExpr == remote.sizeExpr &&
-            local.urlExpr == remote.urlExpr &&
-            local.magnetExpr == remote.magnetExpr &&
-            local.filesExpr == remote.filesExpr &&
-            local.sourceType == remote.sourceType &&
-            local.probeKeyword == remote.probeKeyword &&
-            local.probeUrl == remote.probeUrl
     }
 }

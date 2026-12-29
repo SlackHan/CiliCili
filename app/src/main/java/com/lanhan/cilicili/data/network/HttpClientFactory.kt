@@ -4,6 +4,9 @@ import com.lanhan.cilicili.domain.model.AppSettings
 import com.lanhan.cilicili.domain.model.DohProvider
 import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.domain.model.ProxyMode
+import com.lanhan.cilicili.domain.model.ProxyUri
+import com.lanhan.cilicili.domain.model.socketHost
+import com.lanhan.cilicili.domain.model.toProxyUri
 import okhttp3.Authenticator
 import okhttp3.Credentials
 import okhttp3.Dns
@@ -38,7 +41,6 @@ object HttpClientFactory {
 
     private val PRIVATE_HOST_SUFFIXES = listOf(".ts.net", ".local", ".lan", ".internal", ".arpa")
     private val IPV4_LITERAL_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
-    private val BYPASS_SPLIT_REGEX = Regex("[\\r\\n,;\\s]+")
 
     fun create(config: NetworkClientConfig): OkHttpClient = create(
         dohProvider = config.dohProvider,
@@ -141,27 +143,26 @@ object HttpClientFactory {
         }
     }
 
-    internal fun parseBypassPatterns(raw: String): List<String> {
-        if (raw.isBlank()) return emptyList()
-        return raw.split(BYPASS_SPLIT_REGEX)
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-    }
+    internal fun parseBypassPatterns(raw: String): List<String> = ProxyUri.parseBypassPatterns(raw)
 
     internal fun buildBypassProxySelector(
         proxyConfig: ProxyConfig,
         bypassPrivateNetworks: Boolean = true,
         customBypassList: String = "",
     ): ProxySelector {
+        val proxyUri = proxyConfig.toProxyUri()
         val proxyType = when (proxyConfig.mode) {
             ProxyMode.HTTP -> Proxy.Type.HTTP
             ProxyMode.SOCKS5 -> Proxy.Type.SOCKS
             ProxyMode.DIRECT -> Proxy.Type.DIRECT
         }
+        val parsed = proxyUri?.let { runCatching { URI(it) }.getOrNull() }
         val configuredProxy = Proxy(
             proxyType,
-            InetSocketAddress.createUnresolved(proxyConfig.host.trim(), proxyConfig.port),
+            InetSocketAddress.createUnresolved(
+                parsed?.host?.let(ProxyUri::unbracketHost) ?: proxyConfig.socketHost(),
+                parsed?.port?.takeIf { it > 0 } ?: proxyConfig.port,
+            ),
         )
         val bypassPatterns = parseBypassPatterns(customBypassList)
         return object : ProxySelector() {
@@ -182,70 +183,7 @@ object HttpClientFactory {
         hostname: String,
         bypassPrivateNetworks: Boolean = true,
         customBypassPatterns: List<String> = emptyList(),
-    ): Boolean {
-        val cleaned = hostname.trim()
-            .removePrefix("[")
-            .removeSuffix("]")
-            .substringBefore('%')
-            .lowercase()
-        if (cleaned.isEmpty()) return true
-        if (customBypassPatterns.any { matchesBypassPattern(cleaned, it) }) return true
-        if (!bypassPrivateNetworks) return false
-        if (cleaned == "localhost") return true
-        if (PRIVATE_HOST_SUFFIXES.any { cleaned.endsWith(it) }) return true
-        if (!cleaned.contains('.') && !cleaned.contains(':')) return true
-        if (IPV4_LITERAL_REGEX.matches(cleaned)) return isPrivateIpv4(cleaned)
-        if (cleaned.contains(':')) return isPrivateIpv6(cleaned)
-        return false
-    }
-
-    private fun matchesBypassPattern(host: String, rawPattern: String): Boolean {
-        val pattern = rawPattern.trim().removePrefix("[").removeSuffix("]").lowercase()
-        if (pattern.isEmpty()) return false
-        return when {
-            pattern.startsWith("*.") -> {
-                val suffix = pattern.removePrefix("*") // ".example.com"
-                val bare = suffix.removePrefix(".")
-                host == bare || host.endsWith(suffix)
-            }
-            pattern.startsWith(".") -> host == pattern.removePrefix(".") || host.endsWith(pattern)
-            else -> host == pattern
-        }
-    }
-
-    private fun isPrivateIpv4(ipv4: String): Boolean {
-        val parts = ipv4.split('.').mapNotNull { it.toIntOrNull() }
-        if (parts.size != 4 || parts.any { it !in 0..255 }) return false
-        return isPrivateIpv4Octets(parts[0], parts[1])
-    }
-
-    private fun isPrivateIpv4Octets(a: Int, b: Int): Boolean =
-        a == 0 ||
-            a == 127 ||
-            a == 10 ||
-            (a == 172 && b in 16..31) ||
-            (a == 192 && b == 168) ||
-            (a == 169 && b == 254) ||
-            (a == 100 && b in 64..127)
-
-    private fun isPrivateIpv6(ipv6Literal: String): Boolean {
-        if (ipv6Literal == "::1" || ipv6Literal == "::") return true
-        val addr = runCatching { InetAddress.getByName("[$ipv6Literal]") }.getOrNull() ?: return false
-        if (addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress || addr.isSiteLocalAddress) {
-            return true
-        }
-        val bytes = addr.address
-        if (bytes.size == 4) {
-            return isPrivateIpv4Octets(bytes[0].toInt() and 0xFF, bytes[1].toInt() and 0xFF)
-        }
-        if (bytes.size == 16) {
-            val b0 = bytes[0].toInt() and 0xFF
-            val b1 = bytes[1].toInt() and 0xFF
-            if ((b0 and 0xFE) == 0xFC) return true
-            if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true
-        }
-        return false
-    }
+    ): Boolean = ProxyUri.shouldBypassProxy(hostname, bypassPrivateNetworks, customBypassPatterns)
 
     private fun isPrivateOrLiteralHost(hostname: String): Boolean {
         val lower = hostname.trim().removePrefix("[").removeSuffix("]").lowercase()
