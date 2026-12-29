@@ -568,6 +568,8 @@ search:
         self.assertIn("未配置", msg_empty)
         ok_css, _ = sync_rules.is_valid_detail_files_selector({"files": "css:ul.files li"})
         self.assertTrue(ok_css)
+        ok_contains, _ = sync_rules.is_valid_detail_files_selector({"files": "css:li:contains(mkv)"})
+        self.assertTrue(ok_contains)
         bad, _ = sync_rules.is_valid_detail_files_selector({"files": "css:"})
         self.assertFalse(bad)
 

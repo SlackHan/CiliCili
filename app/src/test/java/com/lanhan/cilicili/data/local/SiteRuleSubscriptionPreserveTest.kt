@@ -69,6 +69,23 @@ class SiteRuleSubscriptionPreserveTest {
     }
 
     @Test
+    fun `disabled count ignores already disabled stale public sites`() = runTest {
+        val dao = FakeDao(
+            listOf(
+                entity(id = 1L, name = "Live", enabled = true, searchUrl = "https://live.example/s"),
+                entity(id = 2L, name = "AlreadyOff", enabled = false, searchUrl = "https://off.example/s"),
+            ),
+        )
+        val repository = SiteRuleRepository(context = null, dao = dao)
+        val result = repository.syncFromSubscriptionJson(
+            rawJson = """[{"id":1,"name":"Live","state":true,"request":{"searchUrl":"https://live.example/s","mainUrl":"https://example.org"}}]""",
+            deactivateMissingPublicSites = true,
+        )
+        assertEquals(0, result.disabled)
+        assertFalse(dao.getAll().first { it.id == 2L }.enabled)
+    }
+
+    @Test
     fun `manual json import still overwrites local enablement`() = runTest {
         val dao = FakeDao(
             listOf(entity(id = 1L, name = "LocalOff", enabled = false, searchUrl = "https://old.example/s")),

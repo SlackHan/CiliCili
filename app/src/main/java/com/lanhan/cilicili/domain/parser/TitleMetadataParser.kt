@@ -10,12 +10,12 @@ object TitleMetadataParser {
 
     fun parse(title: String): TitleMetadata {
         if (title.isBlank()) return TitleMetadata()
-        val haystack = title.replace('_', ' ').replace('.', ' ')
+        val haystack = title.replace('_', ' ')
         return TitleMetadata(
             resolution = firstMatch(haystack, RESOLUTION_PATTERNS),
             source = firstMatch(haystack, SOURCE_PATTERNS),
             hdr = firstMatch(haystack, HDR_PATTERNS),
-            codec = firstMatch(haystack, CODEC_PATTERNS),
+            codec = firstMatch(title, CODEC_PATTERNS) ?: firstMatch(haystack, CODEC_PATTERNS),
             subtitle = firstMatch(title, SUBTITLE_PATTERNS) ?: firstMatch(haystack, SUBTITLE_PATTERNS),
             mediaType = firstMatch(haystack, MEDIA_TYPE_PATTERNS),
         )
@@ -52,8 +52,8 @@ object TitleMetadataParser {
 
     private val CODEC_PATTERNS = listOf(
         Regex("\\b(av1)\\b", RegexOption.IGNORE_CASE) to "AV1",
-        Regex("\\b(x265|h\\.?265|hevc)\\b", RegexOption.IGNORE_CASE) to "HEVC",
-        Regex("\\b(x264|h\\.?264|avc)\\b", RegexOption.IGNORE_CASE) to "H.264",
+        Regex("\\b(x265|h[ .]?265|hevc)\\b", RegexOption.IGNORE_CASE) to "HEVC",
+        Regex("\\b(x264|h[ .]?264|avc)\\b", RegexOption.IGNORE_CASE) to "H.264",
         Regex("\\b(xvid|divx)\\b", RegexOption.IGNORE_CASE) to "XviD",
         Regex("\\b(flac)\\b", RegexOption.IGNORE_CASE) to "FLAC",
         Regex("\\b(aac)\\b", RegexOption.IGNORE_CASE) to "AAC",
@@ -61,8 +61,8 @@ object TitleMetadataParser {
 
     private val SUBTITLE_PATTERNS = listOf(
         Regex("中英双语|双语字幕|简繁中字|简繁英") to "双语",
-        Regex("简体中字|简中|chs|gb\\b", RegexOption.IGNORE_CASE) to "简中",
-        Regex("繁体中字|繁中|cht|big5", RegexOption.IGNORE_CASE) to "繁中",
+        Regex("简体中字|简中|\\bchs\\b|\\bgb\\b", RegexOption.IGNORE_CASE) to "简中",
+        Regex("繁体中字|繁中|\\bcht\\b|\\bbig5\\b", RegexOption.IGNORE_CASE) to "繁中",
         Regex("中文字幕|中字|chinese\\s*sub", RegexOption.IGNORE_CASE) to "中字",
         Regex("\\b(eng[- ]?sub|english\\s*sub)\\b", RegexOption.IGNORE_CASE) to "英字",
     )

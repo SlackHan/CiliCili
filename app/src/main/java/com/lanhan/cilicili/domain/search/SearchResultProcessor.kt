@@ -60,7 +60,10 @@ object SearchResultProcessor {
         nowMs: Long = System.currentTimeMillis(),
     ): ProcessedSearchResults {
         if (rawResults.isEmpty()) return ProcessedSearchResults()
-        val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults)
+        val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults).map { item ->
+            if (item.titleTags.isEmpty) item.copy(titleTags = com.lanhan.cilicili.domain.parser.TitleMetadataParser.parse(item.title))
+            else item
+        }
         val effectiveFacets = facets ?: SearchFacetFilter(
             secondaryQuery = secondaryQuery,
             minSizeFilter = minSizeFilter,
@@ -258,23 +261,23 @@ object SearchResultProcessor {
             }
             if (!allMatched) return false
         }
-        val tags = if (item.titleTags.isEmpty) {
-            com.lanhan.cilicili.domain.parser.TitleMetadataParser.parse(item.title)
-        } else {
-            item.titleTags
-        }
-        if (facets.selectedResolutions.isNotEmpty() &&
+        val needsTagFilter = facets.selectedResolutions.isNotEmpty() ||
+            facets.selectedSources.isNotEmpty() ||
+            facets.selectedMediaTypes.isNotEmpty() ||
+            facets.chineseSubtitleOnly
+        val tags = if (needsTagFilter) item.titleTags else null
+        if (tags != null && facets.selectedResolutions.isNotEmpty() &&
             tags.resolution !in facets.selectedResolutions
         ) {
             return false
         }
-        if (facets.selectedSources.isNotEmpty() &&
+        if (tags != null && facets.selectedSources.isNotEmpty() &&
             tags.source !in facets.selectedSources &&
             tags.hdr !in facets.selectedSources
         ) {
             return false
         }
-        if (facets.selectedMediaTypes.isNotEmpty() &&
+        if (tags != null && facets.selectedMediaTypes.isNotEmpty() &&
             tags.mediaType !in facets.selectedMediaTypes
         ) {
             return false
@@ -288,7 +291,7 @@ object SearchResultProcessor {
         ) {
             return false
         }
-        if (facets.chineseSubtitleOnly) {
+        if (tags != null && facets.chineseSubtitleOnly) {
             val sub = tags.subtitle.orEmpty()
             if (sub != "中字" && sub != "简中" && sub != "繁中" && sub != "双语") return false
         }
@@ -306,13 +309,20 @@ object SearchResultProcessor {
         nowMs: Long,
     ): ProcessedSearchResults {
         val parsed = parseFacetCriteria(facets, nowMs)
-        val relevantItems = ArrayList<AggregatedMagnetItem>(items.size)
+        val taggedItems = items.map { item ->
+            if (item.titleTags.isEmpty) {
+                item.copy(titleTags = com.lanhan.cilicili.domain.parser.TitleMetadataParser.parse(item.title))
+            } else {
+                item
+            }
+        }
+        val relevantItems = ArrayList<AggregatedMagnetItem>(taggedItems.size)
         val scored = ArrayList<Pair<AggregatedMagnetItem, Int>>(items.size)
         var hasAnySeeders = false
         var hasAnyMultiSource = false
         var missingDateCount = 0
 
-        for (item in items) {
+        for (item in taggedItems) {
             if (nsfwSafeMode && NsfwContentFilter.isNsfw(item)) continue
             val relevance = if (activeKeyword.isBlank()) 1 else computeRelevanceScore(item, activeKeyword)
             if (strictRelevanceFilter && relevance <= 0) continue

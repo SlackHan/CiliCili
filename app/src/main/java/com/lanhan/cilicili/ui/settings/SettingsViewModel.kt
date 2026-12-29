@@ -109,6 +109,7 @@ class SettingsViewModel(
     private val _connectivityTest = MutableStateFlow(ConnectivityTestState())
     private val _latestRelease = MutableStateFlow<ReleaseInfo?>(null)
     private val _expandedSections = MutableStateFlow<Set<String>>(emptySet())
+    private var trackerRefreshJob: kotlinx.coroutines.Job? = null
 
     private val dataCountsFlow = combine(
         sessionStore.verifiedHostsFlow,
@@ -428,7 +429,8 @@ class SettingsViewModel(
 
     fun refreshPublicTrackers() {
         val useCase = publicTrackerRefreshUseCase ?: return
-        viewModelScope.launch {
+        if (trackerRefreshJob?.isActive == true) return
+        trackerRefreshJob = viewModelScope.launch {
             useCase.refresh()
                 .onSuccess { count -> _messages.send("已更新 $count 条公共 Tracker") }
                 .onFailure { err -> _messages.send("Tracker 刷新失败: ${err.message ?: "网络异常"}") }

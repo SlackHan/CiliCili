@@ -7,6 +7,7 @@ import com.lanhan.cilicili.domain.model.SiteRuleDto
 import com.lanhan.cilicili.domain.model.SiteSourceType
 import com.lanhan.cilicili.domain.port.SiteRuleStore
 import com.lanhan.cilicili.domain.subscription.SubscriptionSyncResult
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -18,6 +19,7 @@ class SiteRuleRepository(
     private val context: Context?,
     private val dao: SiteRuleDao,
     private val tombstoneDao: SubscriptionTombstoneDao? = null,
+    private val database: CiliDatabase? = null,
 ) : SiteRuleStore {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -59,8 +61,9 @@ class SiteRuleRepository(
     override suspend fun seedMissingPublicSources(): Int = withContext(Dispatchers.IO) {
         val existing = dao.getAll()
         val existingIds = existing.map { it.id }.toSet()
+        val tombstoneIds = tombstoneDao?.getAllIds()?.toSet().orEmpty()
         val missing = loadBundledDtos().filter { dto ->
-            dto.id >= BUILTIN_PUBLIC_MIN_ID && dto.id !in existingIds
+            dto.id >= BUILTIN_PUBLIC_MIN_ID && dto.id !in existingIds && dto.id !in tombstoneIds
         }
         if (missing.isEmpty()) return@withContext 0
         val startOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
@@ -131,8 +134,10 @@ class SiteRuleRepository(
                     json,
                 )
             }
-            dao.upsertAll(entities)
-            tombstoneDao?.deleteByIds(safeDtos.map { it.id })
+            inTransaction {
+                dao.upsertAll(entities)
+                tombstoneDao?.deleteByIds(safeDtos.map { it.id })
+            }
             return@withContext entities.size
         }
 
@@ -147,14 +152,15 @@ class SiteRuleRepository(
                 json,
             )
         }
-        dao.upsertAll(entities)
-        tombstoneDao?.deleteByIds(safeDtos.map { it.id })
-
-        if (deactivateMissingPublicSites && safeDtos.isNotEmpty()) {
-            val importedIds = safeDtos.map { it.id }.toSet()
-            val stalePublicIds = findStalePublicSiteIds(existingRules, importedIds)
-            if (stalePublicIds.isNotEmpty()) {
-                dao.disableByIds(stalePublicIds)
+        inTransaction {
+            dao.upsertAll(entities)
+            tombstoneDao?.deleteByIds(safeDtos.map { it.id })
+            if (deactivateMissingPublicSites && safeDtos.isNotEmpty()) {
+                val importedIds = safeDtos.map { it.id }.toSet()
+                val stalePublicIds = findStalePublicSiteIds(existingRules, importedIds)
+                if (stalePublicIds.isNotEmpty()) {
+                    dao.disableByIds(stalePublicIds)
+                }
             }
         }
         entities.size
@@ -192,11 +198,13 @@ class SiteRuleRepository(
             deactivateMissingPublicSites = deactivateMissingPublicSites,
             json = json,
         )
-        if (plan.entities.isNotEmpty()) {
-            dao.upsertAll(plan.entities)
-        }
-        if (plan.stalePublicIds.isNotEmpty()) {
-            dao.disableByIds(plan.stalePublicIds)
+        inTransaction {
+            if (plan.entities.isNotEmpty()) {
+                dao.upsertAll(plan.entities)
+            }
+            if (plan.stalePublicIds.isNotEmpty()) {
+                dao.disableByIds(plan.stalePublicIds)
+            }
         }
         plan.result
     }
@@ -230,15 +238,24 @@ class SiteRuleRepository(
         } else {
             rule
         }
-        dao.upsert(SiteRuleEntity.fromDomain(marked, json))
-        tombstoneDao?.deleteById(rule.id)
+        inTransaction {
+            dao.upsert(SiteRuleEntity.fromDomain(marked, json))
+            tombstoneDao?.deleteById(rule.id)
+        }
     }
 
     override suspend fun deleteRule(id: Long) {
-        dao.deleteById(id)
-        if (id < CUSTOM_RULE_MIN_ID) {
-            tombstoneDao?.insert(SubscriptionTombstoneEntity(id))
+        inTransaction {
+            dao.deleteById(id)
+            if (id < CUSTOM_RULE_MIN_ID) {
+                tombstoneDao?.insert(SubscriptionTombstoneEntity(id))
+            }
         }
+    }
+
+    private suspend fun <T> inTransaction(block: suspend () -> T): T {
+        val db = database
+        return if (db != null) db.withTransaction { block() } else block()
     }
 
     override suspend fun nextCustomRuleId(): Long = withContext(Dispatchers.IO) {
@@ -317,7 +334,7 @@ class SiteRuleRepository(
         ): List<Long> {
             return existingRules
                 .filter { entity ->
-                    isManagedPublicRule(entity) && entity.id !in importedIds
+                    isManagedPublicRule(entity) && entity.id !in importedIds && entity.enabled
                 }
                 .map { it.id }
         }

@@ -1,5 +1,7 @@
 package com.lanhan.cilicili.ui.components
 
+import android.os.Handler
+import android.os.Looper
 import androidx.webkit.ProxyConfig as WebkitProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -11,35 +13,68 @@ import java.util.concurrent.Executor
  * Applies the app proxy to WebView when [ProxyController] is supported, and clears it on dismiss.
  */
 internal object WebViewProxySupport {
-    fun apply(proxyConfig: ProxyConfig, executor: Executor = Executor { it.run() }): Boolean {
+    fun apply(
+        proxyConfig: ProxyConfig,
+        executor: Executor = Executor { command ->
+            Handler(Looper.getMainLooper()).post(command)
+        },
+        onApplied: (Boolean) -> Unit = {},
+    ) {
         if (!proxyConfig.isActive) {
-            clear(executor)
-            return false
+            clear(executor) { onApplied(false) }
+            return
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            return false
+            onApplied(false)
+            return
         }
-        val scheme = when (proxyConfig.mode) {
-            ProxyMode.HTTP -> "http"
-            ProxyMode.SOCKS5 -> "socks"
-            ProxyMode.DIRECT -> return false
+        val rule = proxyRule(proxyConfig) ?: run {
+            onApplied(false)
+            return
         }
-        val host = proxyConfig.host.trim()
-        val rule = "$scheme://$host:${proxyConfig.port}"
         val builder = WebkitProxyConfig.Builder()
             .addProxyRule(rule)
             .addBypassRule("localhost")
             .addBypassRule("127.0.0.1")
-        return runCatching {
-            ProxyController.getInstance().setProxyOverride(builder.build(), executor) {}
+        val started = runCatching {
+            ProxyController.getInstance().setProxyOverride(builder.build(), executor) {
+                onApplied(true)
+            }
             true
         }.getOrDefault(false)
+        if (!started) onApplied(false)
     }
 
-    fun clear(executor: Executor = Executor { it.run() }) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return
-        runCatching {
-            ProxyController.getInstance().clearProxyOverride(executor) {}
+    fun clear(
+        executor: Executor = Executor { command ->
+            Handler(Looper.getMainLooper()).post(command)
+        },
+        onCleared: () -> Unit = {},
+    ) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            onCleared()
+            return
         }
+        val started = runCatching {
+            ProxyController.getInstance().clearProxyOverride(executor) { onCleared() }
+            true
+        }.getOrDefault(false)
+        if (!started) onCleared()
+    }
+
+    internal fun proxyRule(proxyConfig: ProxyConfig): String? {
+        if (!proxyConfig.isActive) return null
+        val scheme = when (proxyConfig.mode) {
+            ProxyMode.HTTP -> "http"
+            ProxyMode.SOCKS5 -> "socks5"
+            ProxyMode.DIRECT -> return null
+        }
+        val host = bracketIpv6Host(proxyConfig.host.trim())
+        return "$scheme://$host:${proxyConfig.port}"
+    }
+
+    internal fun bracketIpv6Host(host: String): String {
+        if (host.isEmpty() || host.startsWith("[")) return host
+        return if (host.contains(':')) "[$host]" else host
     }
 }

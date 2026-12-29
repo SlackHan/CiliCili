@@ -109,6 +109,9 @@ interface BookmarkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: BookmarkEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<BookmarkEntity>)
+
     @Query(
         "UPDATE bookmarks SET magnetUri = :magnetUri, " +
             "infoHash = COALESCE(:infoHash, infoHash) WHERE dedupKey = :dedupKey",

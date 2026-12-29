@@ -55,6 +55,7 @@ class AppContainer(application: Application) {
         application,
         database.siteRuleDao(),
         database.subscriptionTombstoneDao(),
+        database,
     )
     val bookmarkStore: BookmarkStore = BookmarkRepository(database.bookmarkDao())
     val searchHistoryStore: SearchHistoryStore = SearchHistoryRepository(database.searchHistoryDao())

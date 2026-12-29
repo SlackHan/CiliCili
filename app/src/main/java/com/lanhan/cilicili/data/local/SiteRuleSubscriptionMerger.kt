@@ -41,7 +41,7 @@ internal object SiteRuleSubscriptionMerger {
                 continue
             }
             val merged = mergeExisting(existing, remote, json)
-            if (contentChanged(existing, merged)) updated += 1
+            if (!sameRuleContent(existing.toDomain(json), merged.toDomain(json))) updated += 1
             entities += merged
         }
 
@@ -94,18 +94,6 @@ internal object SiteRuleSubscriptionMerger {
             )
         }
         return SiteRuleEntity.fromDomain(next, json)
-    }
-
-    private fun contentChanged(before: SiteRuleEntity, after: SiteRuleEntity): Boolean {
-        return before.name != after.name ||
-            before.searchUrl != after.searchUrl ||
-            before.mainUrl != after.mainUrl ||
-            before.groupExpr != after.groupExpr ||
-            before.titleExpr != after.titleExpr ||
-            before.magnetExpr != after.magnetExpr ||
-            before.filesExpr != after.filesExpr ||
-            before.headersJson != after.headersJson ||
-            before.sourceType != after.sourceType
     }
 
     private fun sameRuleContent(local: SiteRule, remote: SiteRule): Boolean {

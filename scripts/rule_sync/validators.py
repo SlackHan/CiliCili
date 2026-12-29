@@ -377,9 +377,8 @@ def is_valid_detail_files_selector(expr_model: dict[str, Any] | None) -> tuple[b
         if BeautifulSoup is None:
             return True, "files 选择器已声明 (未安装解析器)"
         try:
-            from bs4 import BeautifulSoup as _Soup  # noqa: F401
             soup = BeautifulSoup("<html><body><ul class='files'><li>a.mkv</li></ul></body></html>", "html.parser")
-            soup.select(selector)
+            soup.select(_normalize_soup_selector(selector))
             return True, "files 选择器可用"
         except Exception as exc:
             return False, f"files 选择器无效: {exc}"
