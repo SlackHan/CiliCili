@@ -60,10 +60,7 @@ object SearchResultProcessor {
         nowMs: Long = System.currentTimeMillis(),
     ): ProcessedSearchResults {
         if (rawResults.isEmpty()) return ProcessedSearchResults()
-        val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults).map { item ->
-            if (item.titleTags.isEmpty) item.copy(titleTags = com.lanhan.cilicili.domain.parser.TitleMetadataParser.parse(item.title))
-            else item
-        }
+        val aggregated = SearchOrchestrator.aggregateAndDeduplicate(rawResults)
         val effectiveFacets = facets ?: SearchFacetFilter(
             secondaryQuery = secondaryQuery,
             minSizeFilter = minSizeFilter,
@@ -309,20 +306,13 @@ object SearchResultProcessor {
         nowMs: Long,
     ): ProcessedSearchResults {
         val parsed = parseFacetCriteria(facets, nowMs)
-        val taggedItems = items.map { item ->
-            if (item.titleTags.isEmpty) {
-                item.copy(titleTags = com.lanhan.cilicili.domain.parser.TitleMetadataParser.parse(item.title))
-            } else {
-                item
-            }
-        }
-        val relevantItems = ArrayList<AggregatedMagnetItem>(taggedItems.size)
+        val relevantItems = ArrayList<AggregatedMagnetItem>(items.size)
         val scored = ArrayList<Pair<AggregatedMagnetItem, Int>>(items.size)
         var hasAnySeeders = false
         var hasAnyMultiSource = false
         var missingDateCount = 0
 
-        for (item in taggedItems) {
+        for (item in items) {
             if (nsfwSafeMode && NsfwContentFilter.isNsfw(item)) continue
             val relevance = if (activeKeyword.isBlank()) 1 else computeRelevanceScore(item, activeKeyword)
             if (strictRelevanceFilter && relevance <= 0) continue

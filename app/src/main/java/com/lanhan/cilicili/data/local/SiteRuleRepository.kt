@@ -76,25 +76,27 @@ class SiteRuleRepository(
 
     override suspend fun resetToDefaults(preserveApiSources: Boolean): Int = withContext(Dispatchers.IO) {
         val dtos = loadBundledDtos()
-        val safeDtos = if (preserveApiSources) {
-            dao.deleteNonApiRules()
-            val protectedIds = dao.getSelfHostedApiIds().toSet()
-            filterDtosForSafeImport(dtos, protectedIds, preserveApiSources = true)
-        } else {
-            dao.deleteAll()
-            dtos
+        inTransaction {
+            val safeDtos = if (preserveApiSources) {
+                dao.deleteNonApiRules()
+                val protectedIds = dao.getSelfHostedApiIds().toSet()
+                filterDtosForSafeImport(dtos, protectedIds, preserveApiSources = true)
+            } else {
+                dao.deleteAll()
+                dtos
+            }
+            val existingMaxOrder = if (preserveApiSources) {
+                dao.getAll().maxOfOrNull { it.sortOrder } ?: -1
+            } else {
+                -1
+            }
+            val entities = safeDtos.mapIndexed { index, dto ->
+                SiteRuleEntity.fromDomain(SiteRule.fromDto(dto, sortOrder = existingMaxOrder + 1 + index), json)
+            }
+            dao.upsertAll(entities)
+            tombstoneDao?.deleteAll()
+            entities.size
         }
-        val existingMaxOrder = if (preserveApiSources) {
-            dao.getAll().maxOfOrNull { it.sortOrder } ?: -1
-        } else {
-            -1
-        }
-        val entities = safeDtos.mapIndexed { index, dto ->
-            SiteRuleEntity.fromDomain(SiteRule.fromDto(dto, sortOrder = existingMaxOrder + 1 + index), json)
-        }
-        dao.upsertAll(entities)
-        tombstoneDao?.deleteAll()
-        entities.size
     }
 
     /**
@@ -119,28 +121,30 @@ class SiteRuleRepository(
         } else {
             listOf(json.decodeFromString<SiteRuleDto>(trimmed))
         }
-        val protectedIds = if (preserveApiSources) dao.getSelfHostedApiIds().toSet() else emptySet()
-        val safeDtos = filterDtosForSafeImport(dtos, protectedIds, preserveApiSources)
         if (replaceAll) {
-            if (preserveApiSources) dao.deleteNonApiRules() else dao.deleteAll()
-            val existingMaxOrder = if (preserveApiSources) {
-                dao.getAll().maxOfOrNull { it.sortOrder } ?: -1
-            } else {
-                -1
-            }
-            val entities = safeDtos.mapIndexed { index, dto ->
-                SiteRuleEntity.fromDomain(
-                    SiteRule.fromDto(dto, sortOrder = existingMaxOrder + 1 + index),
-                    json,
-                )
-            }
-            inTransaction {
+            return@withContext inTransaction {
+                val protectedIds = if (preserveApiSources) dao.getSelfHostedApiIds().toSet() else emptySet()
+                val safeDtos = filterDtosForSafeImport(dtos, protectedIds, preserveApiSources)
+                if (preserveApiSources) dao.deleteNonApiRules() else dao.deleteAll()
+                val existingMaxOrder = if (preserveApiSources) {
+                    dao.getAll().maxOfOrNull { it.sortOrder } ?: -1
+                } else {
+                    -1
+                }
+                val entities = safeDtos.mapIndexed { index, dto ->
+                    SiteRuleEntity.fromDomain(
+                        SiteRule.fromDto(dto, sortOrder = existingMaxOrder + 1 + index),
+                        json,
+                    )
+                }
                 dao.upsertAll(entities)
                 tombstoneDao?.deleteByIds(safeDtos.map { it.id })
+                entities.size
             }
-            return@withContext entities.size
         }
 
+        val protectedIds = if (preserveApiSources) dao.getSelfHostedApiIds().toSet() else emptySet()
+        val safeDtos = filterDtosForSafeImport(dtos, protectedIds, preserveApiSources)
         val existingRules = dao.getAll()
         val existingById = existingRules.associateBy { it.id }
         var nextSortOrder = (existingRules.maxOfOrNull { it.sortOrder } ?: -1) + 1
@@ -187,26 +191,26 @@ class SiteRuleRepository(
         } else {
             listOf(json.decodeFromString<SiteRuleDto>(trimmed))
         }
-        val protectedIds = if (preserveApiSources) dao.getSelfHostedApiIds().toSet() else emptySet()
-        val safeDtos = filterDtosForSafeImport(dtos, protectedIds, preserveApiSources)
-        val existingRules = dao.getAll()
-        val tombstones = tombstoneDao?.getAllIds()?.toSet().orEmpty()
-        val plan = SiteRuleSubscriptionMerger.plan(
-            existingRules = existingRules,
-            incoming = safeDtos,
-            tombstoneIds = tombstones,
-            deactivateMissingPublicSites = deactivateMissingPublicSites,
-            json = json,
-        )
         inTransaction {
+            val protectedIds = if (preserveApiSources) dao.getSelfHostedApiIds().toSet() else emptySet()
+            val safeDtos = filterDtosForSafeImport(dtos, protectedIds, preserveApiSources)
+            val existingRules = dao.getAll()
+            val tombstones = tombstoneDao?.getAllIds()?.toSet().orEmpty()
+            val plan = SiteRuleSubscriptionMerger.plan(
+                existingRules = existingRules,
+                incoming = safeDtos,
+                tombstoneIds = tombstones,
+                deactivateMissingPublicSites = deactivateMissingPublicSites,
+                json = json,
+            )
             if (plan.entities.isNotEmpty()) {
                 dao.upsertAll(plan.entities)
             }
             if (plan.stalePublicIds.isNotEmpty()) {
                 dao.disableByIds(plan.stalePublicIds)
             }
+            plan.result
         }
-        plan.result
     }
 
     override suspend fun exportToJson(includeSelfHostedApi: Boolean): String = withContext(Dispatchers.IO) {

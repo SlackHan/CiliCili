@@ -36,6 +36,14 @@ class ReviewRegressionTest {
         assertTrue(NsfwContentFilter.isNsfwCategory("XXX"))
         assertTrue(NsfwContentFilter.isNsfw("日本AV女优合集", emptyList()))
         assertFalse(NsfwContentFilter.isNsfw("Young Adult novel", listOf("Books/Young Adult")))
+        assertTrue(
+            NsfwContentFilter.isNsfw(
+                title = "plain title",
+                categories = emptyList(),
+                titleTags = com.lanhan.cilicili.domain.model.TitleMetadata(mediaType = "成人"),
+            ),
+        )
+        assertFalse(NsfwContentFilter.isNsfw("plain title", emptyList()))
     }
 
     @Test
