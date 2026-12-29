@@ -5,11 +5,15 @@ import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.SiteRuleDto
 import com.lanhan.cilicili.domain.port.FetchResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -18,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.nio.charset.Charset
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class SiteHttpFetcherTest {
@@ -99,30 +104,44 @@ class SiteHttpFetcherTest {
 
     @Test
     fun `cancelling coroutine cancels underlying OkHttp call promptly`() = runTest {
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBodyDelay(10, TimeUnit.SECONDS)
-                .setBody("slow"),
-        )
+        val requestStarted = CountDownLatch(1)
+        val releaseServer = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestStarted.countDown()
+                releaseServer.await(10, TimeUnit.SECONDS)
+                return MockResponse().setResponseCode(200).setBody("slow")
+            }
+        }
 
         val baseUrl = server.url("/").toString().trimEnd('/')
         val client = HttpClientFactory.create(timeoutSeconds = 15)
         val fetcher = SiteHttpFetcher({ client }, SiteSessionStore())
 
-        val startMs = System.currentTimeMillis()
         val deferred = async {
             fetcher.fetch(dummyRule(baseUrl), "$baseUrl/slow")
         }
-        delay(100)
-        deferred.cancel()
         var caughtCancel = false
+        var elapsedMs = Long.MAX_VALUE
         try {
-            deferred.await()
-        } catch (_: CancellationException) {
-            caughtCancel = true
+            assertTrue(
+                "Expected request to reach MockWebServer before cancellation",
+                withContext(Dispatchers.IO) { requestStarted.await(2, TimeUnit.SECONDS) },
+            )
+            val startMs = System.currentTimeMillis()
+            deferred.cancel()
+            try {
+                deferred.await()
+            } catch (_: CancellationException) {
+                caughtCancel = true
+            }
+            elapsedMs = System.currentTimeMillis() - startMs
+        } finally {
+            deferred.cancel()
+            releaseServer.countDown()
+            client.dispatcher.cancelAll()
+            client.connectionPool.evictAll()
         }
-        val elapsedMs = System.currentTimeMillis() - startMs
 
         assertTrue(caughtCancel)
         assertTrue("Expected prompt cancellation (< 2000ms), took ${elapsedMs}ms", elapsedMs < 2000)
