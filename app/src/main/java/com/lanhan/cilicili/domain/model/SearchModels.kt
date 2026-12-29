@@ -14,6 +14,7 @@ data class RawSiteResult(
     val magnetUri: String?,
     val infoHash: String?,
     val seeders: Int? = null,
+    val categories: List<String> = emptyList(),
 ) {
     /**
      * Stable key for cross-site deduplication: lowercase 40-char hex infoHash when known,
@@ -47,8 +48,16 @@ data class AggregatedMagnetItem(
     val magnetUri: String?,
     val sources: List<SiteSourceRef>,
     val seeders: Int? = null,
+    val categories: List<String> = emptyList(),
+    val titleTags: TitleMetadata = TitleMetadata(),
 ) {
     val primarySource: SiteSourceRef get() = sources.first()
+}
+
+enum class EmptyResultKind {
+    HAS_RESULTS,
+    NO_RESULTS,
+    PARSE_SUSPECTED,
 }
 
 /**
@@ -57,7 +66,11 @@ data class AggregatedMagnetItem(
 sealed interface SiteSearchStatus {
     data object Pending : SiteSearchStatus
     data object Running : SiteSearchStatus
-    data class Success(val count: Int, val latencyMs: Long) : SiteSearchStatus
+    data class Success(
+        val count: Int,
+        val latencyMs: Long,
+        val emptyKind: EmptyResultKind = if (count > 0) EmptyResultKind.HAS_RESULTS else EmptyResultKind.NO_RESULTS,
+    ) : SiteSearchStatus
     data class ChallengeRequired(val challengeUrl: String, val latencyMs: Long) : SiteSearchStatus
     data class Failed(val reason: String, val latencyMs: Long) : SiteSearchStatus
 }
@@ -114,6 +127,11 @@ data class SearchFacetFilter(
     val selectedSiteNames: Set<String> = emptySet(),
     val multiSourceOnly: Boolean = false,
     val withSeedersOnly: Boolean = false,
+    val selectedResolutions: Set<String> = emptySet(),
+    val selectedSources: Set<String> = emptySet(),
+    val selectedMediaTypes: Set<String> = emptySet(),
+    val selectedCategories: Set<String> = emptySet(),
+    val chineseSubtitleOnly: Boolean = false,
 ) {
     /** Count of deep sheet filters (excludes top-strip site pills so badge matches inline chips). */
     val activeFacetCount: Int
@@ -125,6 +143,11 @@ data class SearchFacetFilter(
             if (dateRange != DateRangeFilter.ALL || startDateMs != null || endDateMs != null) count++
             if (multiSourceOnly) count++
             if (withSeedersOnly) count++
+            if (selectedResolutions.isNotEmpty()) count++
+            if (selectedSources.isNotEmpty()) count++
+            if (selectedMediaTypes.isNotEmpty()) count++
+            if (selectedCategories.isNotEmpty()) count++
+            if (chineseSubtitleOnly) count++
             return count
         }
 

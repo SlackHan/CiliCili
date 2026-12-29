@@ -45,6 +45,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry("downloader", "目标下载器", "检索与行为", SettingsRoutes.ENGINE, "包名 libretorrent flud 115 pikpak 迅雷 唤起"),
         SettingsSearchEntry("saved_terms", "常用筛选词库", "检索与行为", SettingsRoutes.ENGINE, "包含 排除 常驻 筛选 词条 filter"),
         SettingsSearchEntry("public_trackers", "自动附加公共 Tracker", "检索与行为", SettingsRoutes.ENGINE, "tracker pt 私有站 磁力 加速"),
+        SettingsSearchEntry("refresh_trackers", "刷新公共 Tracker 列表", "检索与行为", SettingsRoutes.ENGINE, "tracker 远程 刷新 更新 列表"),
         SettingsSearchEntry("concurrency", "并发站点数", "检索与行为 › 进阶", SettingsRoutes.ENGINE_ADVANCED, "并发 线程 速度 站点 concurrency", true),
         SettingsSearchEntry("timeout", "普通请求 / 自建 API 超时", "检索与行为 › 进阶", SettingsRoutes.ENGINE_ADVANCED, "超时 秒 prowlarr torznab timeout", true),
         SettingsSearchEntry("detail_cache", "详情磁力缓存上限", "检索与行为 › 进阶", SettingsRoutes.ENGINE_ADVANCED, "缓存 详情 内存 lru cache", true),
@@ -59,7 +60,8 @@ object SettingsSearchIndex {
         // Privacy
         SettingsSearchEntry("incognito", "无痕模式", "数据与隐私", SettingsRoutes.PRIVACY, "隐身 无痕 隐私 incognito"),
         SettingsSearchEntry("history", "搜索历史与保留上限", "数据与隐私", SettingsRoutes.PRIVACY, "历史 记录 上限 清空 history"),
-        SettingsSearchEntry("bookmarks", "收藏夹导出与清空", "数据与隐私", SettingsRoutes.PRIVACY, "收藏 导出 磁力 json 清空 bookmark"),
+        SettingsSearchEntry("bookmarks", "收藏夹导出、导入与清空", "数据与隐私", SettingsRoutes.PRIVACY, "收藏 导出 导入 磁力 json 清空 bookmark"),
+        SettingsSearchEntry("safe_mode", "安全模式 / NSFW 过滤", "数据与隐私", SettingsRoutes.PRIVACY, "安全 成人 nsfw safe 过滤"),
         SettingsSearchEntry("cf_cache", "过盾 Cookie 缓存", "数据与隐私", SettingsRoutes.PRIVACY, "cf cloudflare cookie 过盾 缓存 逐站"),
         SettingsSearchEntry("backup", "配置备份、恢复与重置全部设置", "数据与隐私", SettingsRoutes.PRIVACY, "备份 恢复 导入 导出 默认 重置 全部 backup reset"),
         SettingsSearchEntry("flag_secure", "防截屏 / 仅无痕防截屏", "数据与隐私 › 进阶", SettingsRoutes.PRIVACY, "截屏 最近任务 模糊 flag_secure", true, KEY_PRIVACY_ADVANCED),

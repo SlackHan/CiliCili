@@ -72,6 +72,7 @@ data class SitesUiState(
     val lastSubscriptionSyncSummary: String = "",
     val inspectState: SiteInspectState? = null,
     val cfVerifySite: Pair<SiteRule, String>? = null,
+    val proxyConfig: com.lanhan.cilicili.domain.model.ProxyConfig = com.lanhan.cilicili.domain.model.ProxyConfig(),
 )
 
 private data class SitesLocalState(
@@ -126,6 +127,7 @@ class SitesViewModel(
             lastSubscriptionSyncSummary = settings.lastSubscriptionSyncSummary,
             inspectState = local.inspectState,
             cfVerifySite = local.cfVerifySite,
+            proxyConfig = settings.proxyConfig,
         )
     }
         .flowOn(computeDispatcher)
@@ -256,11 +258,11 @@ class SitesViewModel(
         val proMode = settingsFlow.value.proNodeMode
         viewModelScope.launch {
             subscriptionSyncUseCase.syncManual(cleanUrl, replaceAll)
-                .onSuccess { count ->
+                .onSuccess { result ->
                     val msg = if (proMode) {
-                        "订阅更新成功，共导入 $count 条规则"
+                        "订阅更新成功，${result.summary("同步")}"
                     } else {
-                        "已更新规则，共 $count 个节点"
+                        "已更新规则，共 ${result.importedCount} 个节点"
                     }
                     _effects.send(SitesEffect.Message(msg))
                 }

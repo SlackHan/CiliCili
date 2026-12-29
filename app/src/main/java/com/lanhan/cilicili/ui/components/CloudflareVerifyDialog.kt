@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lanhan.cilicili.domain.model.ProxyConfig
 import com.lanhan.cilicili.ui.prism.LocalSurfaceLevel
 import com.lanhan.cilicili.ui.prism.PrismFilledButton
 import com.lanhan.cilicili.ui.prism.PrismIconButton
@@ -52,6 +53,7 @@ import kotlinx.coroutines.delay
 fun CloudflareVerifyDialog(
     siteName: String,
     targetUrl: String,
+    proxyConfig: ProxyConfig = ProxyConfig(),
     onVerified: (host: String, cookieHeader: String, userAgent: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -64,6 +66,8 @@ fun CloudflareVerifyDialog(
     var loadProgress by remember { mutableIntStateOf(0) }
     var statusTip by remember { mutableStateOf("正在加载验证页，如出现人机校验请点击完成...") }
     var alreadyCaptured by remember { mutableStateOf(false) }
+    var proxyReady by remember { mutableStateOf(false) }
+    var loadedUrl by remember { mutableStateOf<String?>(null) }
 
     fun tryCaptureSession(manual: Boolean = false) {
         if (alreadyCaptured) return
@@ -92,10 +96,32 @@ fun CloudflareVerifyDialog(
 
     DisposableEffect(Unit) {
         onDispose {
+            WebViewProxySupport.clear()
             webViewRef?.stopLoading()
             webViewRef?.destroy()
             webViewRef = null
         }
+    }
+
+    LaunchedEffect(proxyConfig) {
+        proxyReady = false
+        loadedUrl = null
+        WebViewProxySupport.apply(proxyConfig) { applied ->
+            if (proxyConfig.isActive && !applied) {
+                statusTip = "当前系统不支持 WebView 代理，将尝试直连加载验证页"
+            } else if (proxyConfig.isActive) {
+                statusTip = "已为验证页启用应用代理 ${proxyConfig.summaryLabel}"
+            }
+            proxyReady = true
+        }
+    }
+
+    LaunchedEffect(webViewRef, proxyReady, targetUrl) {
+        val webView = webViewRef ?: return@LaunchedEffect
+        if (!proxyReady) return@LaunchedEffect
+        if (loadedUrl == targetUrl) return@LaunchedEffect
+        loadedUrl = targetUrl
+        webView.loadUrl(targetUrl)
     }
 
     // Avoid wrapping a hardware-accelerated WebView inside a Dialog graphicsLayer (alpha/translation),
@@ -252,7 +278,6 @@ fun CloudflareVerifyDialog(
                             }
                         }
                         webViewRef = this
-                        loadUrl(targetUrl)
                     }
                 },
             )

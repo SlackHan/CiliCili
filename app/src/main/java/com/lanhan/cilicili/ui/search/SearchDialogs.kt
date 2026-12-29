@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lanhan.cilicili.domain.model.Bookmark
-import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
+import com.lanhan.cilicili.domain.model.EmptyResultKind
 import com.lanhan.cilicili.domain.model.SiteExecutionState
 import com.lanhan.cilicili.domain.model.SiteSearchStatus
 import com.lanhan.cilicili.ui.components.CiliIcons
@@ -44,163 +42,6 @@ import com.lanhan.cilicili.ui.prism.PrismTonalButton
 import com.lanhan.cilicili.ui.prism.PrismTypography
 import com.lanhan.cilicili.ui.theme.PrismTheme
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ResultActionBottomSheet(
-    item: AggregatedMagnetItem,
-    isBookmarked: Boolean,
-    onDismiss: () -> Unit,
-    onToggleBookmark: () -> Unit,
-    onCopyMagnet: () -> Unit,
-    onOpenDownloader: () -> Unit,
-) {
-    PrismBottomSheet(onDismissRequest = onDismiss) {
-        val scheme = PrismTheme.colors
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Text(
-                    text = item.title,
-                    style = PrismTypography.headline,
-                    color = scheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isBookmarked) scheme.primary.copy(alpha = if (scheme.isDark) 0.22f else 0.14f)
-                            else LocalSurfaceLevel.current.next.colorOf(scheme),
-                        )
-                        .clickable(onClick = onToggleBookmark),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (isBookmarked) CiliIcons.Bookmark else CiliIcons.BookmarkOutline,
-                        contentDescription = if (isBookmarked) "取消收藏" else "收藏",
-                        tint = if (isBookmarked) scheme.primary else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (item.sizeText.isNotBlank()) {
-                    MetaPill(text = item.sizeText, textColor = scheme.onSurface)
-                }
-                item.seeders?.let { seeders ->
-                    MetaPill(
-                        text = "↑ $seeders",
-                        textColor = if (seeders > 0) scheme.success else scheme.onSurfaceVariant,
-                    )
-                }
-                if (item.dateText.isNotBlank()) {
-                    MetaPill(text = item.dateText, textColor = scheme.onSurfaceVariant)
-                }
-                item.sources.forEach { src ->
-                    MetaPill(
-                        text = src.siteName,
-                        textColor = if (item.sources.size > 1) scheme.primary else scheme.onSurfaceVariant,
-                        backgroundColor = if (item.sources.size > 1) {
-                            scheme.primary.copy(alpha = if (scheme.isDark) 0.18f else 0.11f)
-                        } else {
-                            null
-                        },
-                    )
-                }
-            }
-
-            if (!item.infoHash.isNullOrBlank()) {
-                PrismCard(
-                    shape = PrismShape.md,
-                    onClick = onCopyMagnet,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = item.infoHash,
-                            style = PrismTypography.codeFootnote,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = CiliIcons.Copy,
-                            contentDescription = "复制",
-                            tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(2.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                PrismTonalButton(
-                    text = "复制磁力",
-                    onClick = onCopyMagnet,
-                    modifier = Modifier.weight(1f),
-                    height = 50.dp,
-                    leadingIcon = CiliIcons.Copy,
-                )
-                PrismFilledButton(
-                    text = "唤起下载器",
-                    onClick = onOpenDownloader,
-                    modifier = Modifier.weight(1f),
-                    height = 50.dp,
-                    leadingIcon = CiliIcons.ExternalLink,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MetaPill(
-    text: String,
-    textColor: androidx.compose.ui.graphics.Color,
-    backgroundColor: androidx.compose.ui.graphics.Color? = null,
-) {
-    val scheme = PrismTheme.colors
-    Box(
-        modifier = Modifier
-            .clip(PrismShape.full)
-            .background(backgroundColor ?: LocalSurfaceLevel.current.next.colorOf(scheme))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = text,
-            style = PrismTypography.tabularFootnote.copy(fontWeight = FontWeight.Medium),
-            color = textColor,
-            maxLines = 1,
-        )
-    }
-}
-
 @Composable
 internal fun SiteStatusBottomSheet(
     siteStates: List<SiteExecutionState>,
@@ -208,6 +49,7 @@ internal fun SiteStatusBottomSheet(
     onDismiss: () -> Unit,
     onToggleSiteFilter: (String) -> Unit,
     onVerifyCf: (SiteExecutionState, String) -> Unit,
+    onRetrySite: (SiteExecutionState) -> Unit = {},
 ) {
     PrismBottomSheet(onDismissRequest = onDismiss) {
         val scheme = PrismTheme.colors
@@ -251,6 +93,7 @@ internal fun SiteStatusBottomSheet(
                             isSelected = siteState.site.name in selectedSiteNames,
                             onToggleFilter = { onToggleSiteFilter(siteState.site.name) },
                             onVerifyCf = { challengeUrl -> onVerifyCf(siteState, challengeUrl) },
+                            onRetry = { onRetrySite(siteState) },
                         )
                     }
                 }
@@ -265,12 +108,17 @@ internal fun SiteExecutionRow(
     isSelected: Boolean,
     onToggleFilter: () -> Unit,
     onVerifyCf: (String) -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     val scheme = PrismTheme.colors
     val statusDotColor = when (siteState.status) {
         SiteSearchStatus.Pending -> scheme.onSurfaceVariant.copy(alpha = 0.35f)
         SiteSearchStatus.Running -> scheme.primary
-        is SiteSearchStatus.Success -> scheme.delayColor(siteState.status.latencyMs)
+        is SiteSearchStatus.Success -> if (siteState.status.emptyKind == EmptyResultKind.PARSE_SUSPECTED) {
+            scheme.warning
+        } else {
+            scheme.delayColor(siteState.status.latencyMs)
+        }
         is SiteSearchStatus.ChallengeRequired -> scheme.warning
         is SiteSearchStatus.Failed -> scheme.error
     }
@@ -310,7 +158,21 @@ internal fun SiteExecutionRow(
                 val (statusText, statusColor) = when (val st = siteState.status) {
                     SiteSearchStatus.Pending -> "排队中…" to scheme.onSurfaceVariant
                     SiteSearchStatus.Running -> "请求中…" to scheme.primary
-                    is SiteSearchStatus.Success -> "${st.count} 条 · ${st.latencyMs}ms" to scheme.delayColor(st.latencyMs)
+                    is SiteSearchStatus.Success -> {
+                        val label = when (st.emptyKind) {
+                            EmptyResultKind.PARSE_SUSPECTED ->
+                                "疑似解析失败 · ${st.latencyMs}ms"
+                            EmptyResultKind.NO_RESULTS ->
+                                "0 条 · 无结果 · ${st.latencyMs}ms"
+                            else -> "${st.count} 条 · ${st.latencyMs}ms"
+                        }
+                        val color = if (st.emptyKind == EmptyResultKind.PARSE_SUSPECTED) {
+                            scheme.warning
+                        } else {
+                            scheme.delayColor(st.latencyMs)
+                        }
+                        label to color
+                    }
                     is SiteSearchStatus.ChallengeRequired -> "过盾 · ${st.latencyMs}ms" to scheme.warning
                     is SiteSearchStatus.Failed -> "${st.reason} · ${st.latencyMs}ms" to scheme.error
                 }
@@ -334,6 +196,15 @@ internal fun SiteExecutionRow(
                     onClick = { onVerifyCf(siteState.status.challengeUrl) },
                     containerColor = scheme.statusFills.warning,
                     contentColor = scheme.statusFills.onWarning,
+                    height = 32.dp,
+                )
+            } else if (
+                siteState.status is SiteSearchStatus.Failed ||
+                (siteState.status is SiteSearchStatus.Success && siteState.status.count == 0)
+            ) {
+                PrismTonalButton(
+                    text = "重试",
+                    onClick = onRetry,
                     height = 32.dp,
                 )
             }

@@ -24,7 +24,6 @@ import com.lanhan.cilicili.domain.port.SiteRuleStore
 import com.lanhan.cilicili.domain.search.DetailResolveResult
 import com.lanhan.cilicili.domain.search.PassiveSiteHealthTracker
 import com.lanhan.cilicili.domain.search.SearchOrchestrator
-import com.lanhan.cilicili.domain.search.SearchResultProcessor
 import com.lanhan.cilicili.domain.search.SearchRevealCoordinator
 import com.lanhan.cilicili.domain.search.SearchRevealSnapshot
 import com.lanhan.cilicili.domain.search.SearchStreamEvent
@@ -88,6 +87,7 @@ class SearchViewModel(
     private var searchJob: Job? = null
     private var revealTimerJob: Job? = null
     private var batchResolveJob: Job? = null
+    private val retryController = SearchSiteRetryController(viewModelScope, searchOrchestrator)
     private var userChangedSort = false
     private val passiveHealthTracker = PassiveSiteHealthTracker()
 
@@ -132,6 +132,7 @@ class SearchViewModel(
                 windowElapsed = trigger.windowElapsed,
                 revealWindowMs = effectiveRevealWindowMs(),
                 strictRelevanceFilter = settingsFlow.value.strictRelevanceFilter,
+                nsfwSafeMode = settingsFlow.value.nsfwSafeMode,
             )
             if (result.snapshot != currentSnap) {
                 _revealSnapshot.compareAndSet(currentSnap, result.snapshot)
@@ -206,6 +207,7 @@ class SearchViewModel(
     fun togglePinFilterTerm(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.togglePinned(settingsFlow.value.savedFilterTerms, term)) }
     fun flipFilterTermPolarity(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.flipPolarity(settingsFlow.value.savedFilterTerms, term)) }
     fun deleteFilterTerm(term: String) = viewModelScope.launch { settingsStore.setSavedFilterTerms(SavedFilterTermCodec.removeTerm(settingsFlow.value.savedFilterTerms, term)) }
+
     fun removeFacetChip(key: String) {
         _filterCriteria.update { it.copy(facets = removeActiveFilterChip(it.facets, key)) }
         flushPendingReveal(scrollToTop = true)
@@ -250,6 +252,7 @@ class SearchViewModel(
 
         searchJob?.cancel()
         revealTimerJob?.cancel()
+        retryController.cancelAll()
         _rawResults.value = emptyList()
         val settings = settingsFlow.value
         val nextSessionId = _shellState.value.searchSessionId + 1L
@@ -331,6 +334,7 @@ class SearchViewModel(
     fun cancelSearch() {
         searchJob?.cancel()
         revealTimerJob?.cancel()
+        retryController.cancelAll()
         _shellState.update { it.copy(isSearching = false, isLoadingMore = false, revealWindowElapsed = true) }
     }
 
@@ -366,6 +370,7 @@ class SearchViewModel(
     fun clearSearch() {
         searchJob?.cancel()
         revealTimerJob?.cancel()
+        retryController.cancelAll()
         _rawResults.value = emptyList()
         val nextSessionId = _shellState.value.searchSessionId + 1L
         _revealSnapshot.value = SearchRevealSnapshot(sessionId = nextSessionId)
@@ -456,14 +461,40 @@ class SearchViewModel(
 
     fun onResultClicked(item: AggregatedMagnetItem) {
         when (settingsFlow.value.defaultAction) {
-            DefaultResultAction.ASK -> _shellState.update { it.copy(sheetItem = item) }
+            DefaultResultAction.ASK -> {
+                _shellState.update { it.copy(sheetItem = item, sheetFiles = emptyList()) }
+                previewSheetFiles(item)
+            }
             DefaultResultAction.COPY -> executeMagnetAction(item, MagnetIntentAction.COPY)
             DefaultResultAction.OPEN_DOWNLOADER -> executeMagnetAction(item, MagnetIntentAction.OPEN_DOWNLOADER)
         }
     }
 
     fun dismissSheet() {
-        _shellState.update { it.copy(sheetItem = null) }
+        _shellState.update { it.copy(sheetItem = null, sheetFiles = emptyList()) }
+    }
+
+    fun retrySiteSearch(siteId: Long) {
+        val site = allRulesFlow.value.firstOrNull { it.id == siteId } ?: return
+        val keyword = _filterCriteria.value.activeKeyword
+        if (keyword.isBlank()) return
+        retryController.retry(site, keyword, _shellState.value.currentPage, _shellState.value.searchSessionId,
+            isCurrent = { sessionId, kw, page ->
+                _shellState.value.searchSessionId == sessionId && _filterCriteria.value.activeKeyword == kw && _shellState.value.currentPage == page
+            },
+            rawResults = _rawResults,
+            onRunning = { updateSiteState(site, SiteSearchStatus.Running) },
+            onSettled = { status ->
+                flushPendingReveal(scrollToTop = false); updateSiteState(site, status); recordPassiveHealth(site, status)
+            },
+        )
+    }
+
+    private fun previewSheetFiles(item: AggregatedMagnetItem) = viewModelScope.launch {
+        val preview = searchOrchestrator.previewDetailFiles(item, allRulesFlow.value.associateBy { it.id })
+        if (_shellState.value.sheetItem?.dedupKey == item.dedupKey) {
+            _shellState.update { it.copy(sheetFiles = preview.files) }
+        }
     }
 
     fun executeMagnetAction(item: AggregatedMagnetItem, action: MagnetIntentAction) {
@@ -567,6 +598,7 @@ class SearchViewModel(
             includeDisplayName = s.includeDisplayNameInMagnet,
             appendTrackers = s.appendPublicTrackers,
             customTrackersRaw = s.customTrackers,
+            publicTrackersRaw = s.remotePublicTrackers,
         )
     }
 
@@ -611,26 +643,5 @@ class SearchViewModel(
 
     companion object {
         const val DEFAULT_BATCH_COALESCE_MS = 60L
-
-        fun computeRelevanceScore(item: AggregatedMagnetItem, activeKeyword: String): Int =
-            SearchResultProcessor.computeRelevanceScore(item, activeKeyword)
-
-        fun filterAndSortResults(
-            items: List<AggregatedMagnetItem>,
-            minSizeFilter: MinSizeFilter = MinSizeFilter.ALL,
-            sortOption: SortOption = SortOption.RELEVANCE,
-            secondaryQuery: String = "",
-            selectedSiteName: String? = null,
-            activeKeyword: String = "",
-            sortAscending: Boolean = false,
-        ): List<AggregatedMagnetItem> = SearchResultProcessor.filterAndSortResults(
-            items = items,
-            minSizeFilter = minSizeFilter,
-            sortOption = sortOption,
-            secondaryQuery = secondaryQuery,
-            selectedSiteName = selectedSiteName,
-            activeKeyword = activeKeyword,
-            sortAscending = sortAscending,
-        )
     }
 }

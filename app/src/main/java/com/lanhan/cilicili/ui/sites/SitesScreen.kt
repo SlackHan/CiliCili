@@ -381,6 +381,7 @@ fun SitesScreen(
         CloudflareVerifyDialog(
             siteName = site.name,
             targetUrl = url,
+            proxyConfig = state.proxyConfig,
             onVerified = viewModel::onCfVerified,
             onDismiss = viewModel::dismissCfVerify,
         )

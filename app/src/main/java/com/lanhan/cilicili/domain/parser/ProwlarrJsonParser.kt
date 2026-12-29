@@ -84,6 +84,7 @@ object ProwlarrJsonParser : SiteResponseParser {
                     magnetUri = normalized?.magnetUri,
                     infoHash = normalized?.infoHash,
                     seeders = seeders,
+                    categories = IndexerCategoryParser.fromProwlarr(obj),
                 ),
             )
         }

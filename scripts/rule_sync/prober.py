@@ -11,6 +11,7 @@ from .domain_discovery import replace_rule_origin
 from .http_utils import http_get_text, is_cloudflare_challenge
 from .validators import (
     _parse_html_response,
+    is_valid_detail_files_selector,
     is_valid_detail_magnet_response,
     is_valid_json_api_response,
     is_valid_rss_response,
@@ -136,7 +137,13 @@ def _probe_single_request(
                     continue
                 d_ok, d_msg = is_valid_detail_magnet_response(d_body, expr_model)
                 if d_ok:
-                    return True, False, total_latency_ms, f"{msg} · {d_msg}"
+                    files_ok, files_msg = is_valid_detail_files_selector(expr_model)
+                    if not files_ok:
+                        return False, True, total_latency_ms, files_msg
+                    suffix = f"{msg} · {d_msg}"
+                    if str(expr_model.get("files") or "").strip():
+                        suffix = f"{suffix} · {files_msg}"
+                    return True, False, total_latency_ms, suffix
                 last_detail_err = d_msg
 
             if probed_any:

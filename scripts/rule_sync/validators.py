@@ -364,3 +364,24 @@ def is_valid_detail_magnet_response(
     return False, "详情页未解析到磁力链接"
 
 
+def is_valid_detail_files_selector(expr_model: dict[str, Any] | None) -> tuple[bool, str]:
+    """Validates an optional detail-page file-list selector when present."""
+    expr = expr_model if isinstance(expr_model, dict) else {}
+    files_expr = str(expr.get("files") or "").strip()
+    if not files_expr:
+        return True, "未配置文件列表选择器"
+    if files_expr.lower().startswith("css:"):
+        selector, _attr = parse_css_spec(files_expr)
+        if not selector:
+            return False, "files CSS 选择器为空"
+        if BeautifulSoup is None:
+            return True, "files 选择器已声明 (未安装解析器)"
+        try:
+            soup = BeautifulSoup("<html><body><ul class='files'><li>a.mkv</li></ul></body></html>", "html.parser")
+            soup.select(_normalize_soup_selector(selector))
+            return True, "files 选择器可用"
+        except Exception as exc:
+            return False, f"files 选择器无效: {exc}"
+    return True, "files XPath 选择器已声明"
+
+

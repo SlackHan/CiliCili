@@ -20,6 +20,7 @@ import com.lanhan.cilicili.domain.port.SessionStore
 import com.lanhan.cilicili.domain.port.SettingsStore
 import com.lanhan.cilicili.domain.port.SiteFetcher
 import com.lanhan.cilicili.domain.port.SiteRuleStore
+import com.lanhan.cilicili.domain.subscription.SubscriptionSyncResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +63,16 @@ class FakeSiteRuleStore(initial: List<SiteRule> = emptyList()) : SiteRuleStore {
         lastImportDeactivateMissing = deactivateMissingPublicSites
         importException?.let { throw it }
         return importResultCount
+    }
+
+    override suspend fun syncFromSubscriptionJson(
+        rawJson: String,
+        replaceAll: Boolean,
+        preserveApiSources: Boolean,
+        deactivateMissingPublicSites: Boolean,
+    ): SubscriptionSyncResult {
+        val count = importFromJson(rawJson, replaceAll, preserveApiSources, deactivateMissingPublicSites)
+        return SubscriptionSyncResult.fromImportedCount(count)
     }
 
     override suspend fun exportToJson(includeSelfHostedApi: Boolean): String = "[]"
@@ -154,6 +165,20 @@ class FakeSettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
     }
     override suspend fun recordSubscriptionSyncFailure(summary: String) = _settings.update {
         it.copy(lastSubscriptionSyncSummary = summary)
+    }
+    override suspend fun recordTrackerListRefresh(
+        timestampMs: Long,
+        trackersRaw: String,
+        summary: String,
+    ) = _settings.update {
+        it.copy(
+            lastTrackerListRefreshAt = timestampMs,
+            remotePublicTrackers = trackersRaw,
+            lastTrackerListRefreshSummary = summary,
+        )
+    }
+    override suspend fun recordTrackerListRefreshFailure(summary: String) = _settings.update {
+        it.copy(lastTrackerListRefreshSummary = summary)
     }
     override suspend fun markBuiltInPublicSourcesSeeded() = _settings.update {
         it.copy(builtInPublicSourcesSeeded = true)

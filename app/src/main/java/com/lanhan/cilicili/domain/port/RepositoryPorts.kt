@@ -10,6 +10,7 @@ import com.lanhan.cilicili.domain.model.SavedFilterTerm
 import com.lanhan.cilicili.domain.model.SiteHealthStatus
 import com.lanhan.cilicili.domain.model.SiteRule
 import com.lanhan.cilicili.domain.model.ThemeMode
+import com.lanhan.cilicili.domain.subscription.SubscriptionSyncResult
 import kotlinx.coroutines.flow.Flow
 
 interface SiteRuleStore {
@@ -25,6 +26,12 @@ interface SiteRuleStore {
         preserveApiSources: Boolean = true,
         deactivateMissingPublicSites: Boolean = false,
     ): Int
+    suspend fun syncFromSubscriptionJson(
+        rawJson: String,
+        replaceAll: Boolean = false,
+        preserveApiSources: Boolean = true,
+        deactivateMissingPublicSites: Boolean = false,
+    ): SubscriptionSyncResult
     suspend fun exportToJson(includeSelfHostedApi: Boolean = false): String
     suspend fun setEnabled(id: Long, enabled: Boolean)
     suspend fun upsertRule(rule: SiteRule)
@@ -63,6 +70,8 @@ interface SettingsStore {
     suspend fun setAutoSyncSubscription(enabled: Boolean)
     suspend fun recordSubscriptionSync(timestampMs: Long, summary: String)
     suspend fun recordSubscriptionSyncFailure(summary: String)
+    suspend fun recordTrackerListRefresh(timestampMs: Long, trackersRaw: String, summary: String)
+    suspend fun recordTrackerListRefreshFailure(summary: String)
     suspend fun markBuiltInPublicSourcesSeeded()
     suspend fun setSavedFilterTerms(terms: List<SavedFilterTerm>)
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings)
@@ -72,6 +81,9 @@ interface BookmarkStore {
     val bookmarksFlow: Flow<List<Bookmark>>
 
     suspend fun upsert(bookmark: Bookmark)
+    suspend fun upsertAll(bookmarks: List<Bookmark>) {
+        bookmarks.forEach { upsert(it) }
+    }
     suspend fun updateResolvedMagnet(dedupKey: String, magnetUri: String, infoHash: String?)
     suspend fun deleteByKey(dedupKey: String)
     suspend fun clearAll()

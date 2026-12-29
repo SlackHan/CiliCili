@@ -51,6 +51,7 @@ object SearchRevealCoordinator {
         windowElapsed: Boolean,
         revealWindowMs: Long,
         strictRelevanceFilter: Boolean = true,
+        nsfwSafeMode: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
     ): StabilizedSearchResults {
         if (activeKeyword.isBlank()) {
@@ -87,6 +88,7 @@ object SearchRevealCoordinator {
             sortAscending = sortAscending,
             facets = facets,
             strictRelevanceFilter = strictRelevanceFilter,
+            nsfwSafeMode = nsfwSafeMode,
             nowMs = nowMs,
         )
 

@@ -41,6 +41,9 @@ import com.lanhan.cilicili.ui.theme.PrismTheme
 
 private enum class DatePickerTarget { START, END }
 
+private fun Set<String>.toggleValue(value: String): Set<String> =
+    if (value in this) this - value else this + value
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun SearchFilterBottomSheet(
@@ -310,6 +313,42 @@ internal fun SearchFilterBottomSheet(
                                 onClear = { draft = draft.copy(endDateMs = null) },
                             )
                         }
+                    }
+                }
+
+                FilterSection(title = "规格") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("4K", "1080p", "720p").forEach { res ->
+                            PrismPillChip(
+                                text = res,
+                                selected = res in draft.selectedResolutions,
+                                onClick = {
+                                    draft = draft.copy(
+                                        selectedResolutions = draft.selectedResolutions.toggleValue(res),
+                                    )
+                                },
+                                height = 33.dp,
+                            )
+                        }
+                        listOf("BluRay", "WEB-DL", "HDR").forEach { src ->
+                            PrismPillChip(
+                                text = src,
+                                selected = src in draft.selectedSources,
+                                onClick = {
+                                    draft = draft.copy(selectedSources = draft.selectedSources.toggleValue(src))
+                                },
+                                height = 33.dp,
+                            )
+                        }
+                        PrismPillChip(
+                            text = "中字",
+                            selected = draft.chineseSubtitleOnly,
+                            onClick = { draft = draft.copy(chineseSubtitleOnly = !draft.chineseSubtitleOnly) },
+                            height = 33.dp,
+                        )
                     }
                 }
 

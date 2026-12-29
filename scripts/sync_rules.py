@@ -46,6 +46,7 @@ is_valid_json_api_response = _validators.is_valid_json_api_response
 is_valid_rss_response = _validators.is_valid_rss_response
 is_valid_html_response = _validators.is_valid_html_response
 is_valid_detail_magnet_response = _validators.is_valid_detail_magnet_response
+is_valid_detail_files_selector = _validators.is_valid_detail_files_selector
 
 build_probe_url = _prober.build_probe_url
 canonical_site_family = _prober.canonical_site_family

@@ -562,6 +562,17 @@ search:
         ok_broken, _ = sync_rules.is_valid_detail_magnet_response(detail_broken, {})
         self.assertFalse(ok_broken)
 
+    def test_optional_detail_files_selector(self) -> None:
+        ok_empty, msg_empty = sync_rules.is_valid_detail_files_selector({})
+        self.assertTrue(ok_empty)
+        self.assertIn("未配置", msg_empty)
+        ok_css, _ = sync_rules.is_valid_detail_files_selector({"files": "css:ul.files li"})
+        self.assertTrue(ok_css)
+        ok_contains, _ = sync_rules.is_valid_detail_files_selector({"files": "css:li:contains(mkv)"})
+        self.assertTrue(ok_contains)
+        bad, _ = sync_rules.is_valid_detail_files_selector({"files": "css:"})
+        self.assertFalse(bad)
+
     def test_resolve_detail_url_prefers_request_url_for_relative_paths(self) -> None:
         self.assertEqual(
             "https://site.example.org/sub/detail/42.html",

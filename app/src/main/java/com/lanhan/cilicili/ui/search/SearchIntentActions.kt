@@ -11,6 +11,17 @@ internal fun copyText(context: Context, text: String) {
     cm.setPrimaryClip(ClipData.newPlainText("magnet", text))
 }
 
+internal fun launchOriginalPage(context: Context, url: String): Boolean {
+    val uri = Uri.parse(url)
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching {
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+}
+
 internal fun launchMagnetIntent(
     context: Context,
     magnetUri: String,

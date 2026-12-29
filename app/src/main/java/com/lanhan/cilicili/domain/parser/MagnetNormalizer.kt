@@ -178,11 +178,17 @@ object MagnetNormalizer {
         includeDisplayName: Boolean = true,
         appendTrackers: Boolean = true,
         customTrackersRaw: String = "",
+        publicTrackersRaw: String = "",
     ): String {
         var result = if (includeDisplayName) magnetUri else stripDisplayName(magnetUri)
         if (appendTrackers) {
             val custom = parseTrackerList(customTrackersRaw)
-            val trackers = if (custom.isNotEmpty()) custom else DEFAULT_PUBLIC_TRACKERS
+            val remote = parseTrackerList(publicTrackersRaw)
+            val trackers = when {
+                custom.isNotEmpty() -> custom
+                remote.isNotEmpty() -> remote
+                else -> DEFAULT_PUBLIC_TRACKERS
+            }
             result = appendTrackers(result, trackers)
         }
         return result

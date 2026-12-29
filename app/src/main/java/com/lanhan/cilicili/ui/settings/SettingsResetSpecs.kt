@@ -99,6 +99,7 @@ object SettingsResetSpecs {
             s.incognitoMode != defaults.incognitoMode,
             s.historyEnabled != defaults.historyEnabled,
             s.historyLimit != defaults.historyLimit,
+            s.nsfwSafeMode != defaults.nsfwSafeMode,
         )
         SettingsResetScope.PRIVACY_ADVANCED -> countDiff(
             s.secureScreen != defaults.secureScreen,
@@ -188,6 +189,7 @@ object SettingsResetSpecs {
             incognitoMode = defaults.incognitoMode,
             historyEnabled = defaults.historyEnabled,
             historyLimit = defaults.historyLimit,
+            nsfwSafeMode = defaults.nsfwSafeMode,
         )
         SettingsResetScope.PRIVACY_ADVANCED -> s.copy(
             secureScreen = defaults.secureScreen,

@@ -26,7 +26,7 @@ from rule_sync import validators
 FIXTURE_PATH = REPO_ROOT / "scripts" / "fixtures" / "selector_compat_cases.json"
 DEFAULT_RULES_PATH = REPO_ROOT / "app" / "src" / "main" / "assets" / "sites_default.json"
 LIVE_RULES_PATH = REPO_ROOT / "rules" / "sites_live.json"
-CSS_FIELDS = ("group", "title", "date", "size", "url", "magnet")
+CSS_FIELDS = ("group", "title", "date", "size", "url", "magnet", "files")
 
 
 def _load_json(path: Path):
