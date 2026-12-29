@@ -94,7 +94,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `pro node mode toggles false to true to false without dropping other settings`() = runTest(testDispatcher) {
+    fun `pro node mode defaults true and toggles true to false to true without dropping other settings`() = runTest(testDispatcher) {
         val settingsStore = FakeSettingsStore()
         val vm = SettingsViewModel(
             settingsStore = settingsStore,
@@ -106,17 +106,17 @@ class SettingsViewModelTest {
         val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
 
         advanceUntilIdle()
-        assertEquals(false, vm.uiState.value.settings.proNodeMode)
+        assertEquals(true, vm.uiState.value.settings.proNodeMode)
 
         vm.setColorStyle(ColorStyle.TINTED)
-        vm.setProNodeMode(true)
-        advanceUntilIdle()
-        assertTrue(vm.uiState.value.settings.proNodeMode)
-        assertEquals(ColorStyle.TINTED, vm.uiState.value.settings.colorStyle)
-
         vm.setProNodeMode(false)
         advanceUntilIdle()
         assertEquals(false, vm.uiState.value.settings.proNodeMode)
+        assertEquals(ColorStyle.TINTED, vm.uiState.value.settings.colorStyle)
+
+        vm.setProNodeMode(true)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.settings.proNodeMode)
         assertEquals(ColorStyle.TINTED, vm.uiState.value.settings.colorStyle)
         collectJob.cancel()
     }

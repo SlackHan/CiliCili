@@ -3,6 +3,7 @@ package com.lanhan.cilicili.ui.search
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,6 +34,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -143,6 +145,22 @@ internal fun SearchResultsBody(
     val listState = rememberLazyListState()
     val hasAnyFilter = state.facets.hasAnyFilter
     val hasResults = state.displayedResults.isNotEmpty()
+    val doneSiteCount = state.siteStates.count {
+        it.status !is SiteSearchStatus.Pending && it.status !is SiteSearchStatus.Running
+    }
+    val totalSiteCount = state.siteStates.size
+    val awaitingInitialReveal = state.isSearching && (!hasResults || state.isBufferingInitialResults)
+    val calmStop = state.isSearching && !awaitingInitialReveal
+    val targetProgress = if (totalSiteCount > 0) {
+        (doneSiteCount.toFloat() / totalSiteCount.toFloat()).coerceIn(0.06f, 1f)
+    } else {
+        0.06f
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (awaitingInitialReveal) targetProgress else 1f,
+        animationSpec = tween(durationMillis = 220),
+        label = "search_initial_progress",
+    )
     val revealProgress = remember(state.searchSessionId, state.revealEpoch) { Animatable(0f) }
     val revealOffsetPx = with(density) { 34.dp.toPx() }
 
@@ -197,14 +215,16 @@ internal fun SearchResultsBody(
                         text = if (state.isSearching) "停止" else "搜索",
                         onClick = { if (state.isSearching) onCancelSearch() else onSubmitSearch() },
                         height = 40.dp,
-                        useGlass = state.isSearching || queryDirty,
+                        useGlass = awaitingInitialReveal || (!state.isSearching && queryDirty),
                         containerColor = when {
-                            state.isSearching -> scheme.onSurface
+                            awaitingInitialReveal -> scheme.onSurface
+                            calmStop -> LocalSurfaceLevel.current.next.colorOf(scheme)
                             queryDirty -> scheme.primary
                             else -> LocalSurfaceLevel.current.next.colorOf(scheme)
                         },
                         contentColor = when {
-                            state.isSearching -> scheme.pageBackground
+                            awaitingInitialReveal -> scheme.pageBackground
+                            calmStop -> scheme.onSurface
                             queryDirty -> scheme.onPrimary
                             else -> scheme.onSurfaceVariant
                         },
@@ -214,11 +234,12 @@ internal fun SearchResultsBody(
         },
         topOverlay = {
             AnimatedVisibility(
-                visible = state.isSearching || state.isLoadingMore,
+                visible = awaitingInitialReveal,
                 enter = fadeIn(tween(150)),
                 exit = fadeOut(tween(180)),
             ) {
                 LinearProgressIndicator(
+                    progress = { animatedProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
@@ -302,11 +323,8 @@ internal fun SearchResultsBody(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val doneSiteCount = state.siteStates.count {
-                            it.status !is SiteSearchStatus.Pending && it.status !is SiteSearchStatus.Running
-                        }
                         val statusSummary = if (state.isBufferingInitialResults) {
-                            "返回 $doneSiteCount/${state.siteStates.size}站"
+                            "返回 $doneSiteCount/${totalSiteCount}站"
                         } else {
                             buildString {
                                 append("${results.size} · ${hitSiteCount}站")

@@ -62,7 +62,7 @@ data class SitesUiState(
     val filteredRules: List<SiteRule> = emptyList(),
     val activeFilter: SiteFilterTab = SiteFilterTab.ALL,
     val effectiveFilter: SiteFilterTab = SiteFilterTab.ALL,
-    val proNodeMode: Boolean = false,
+    val proNodeMode: Boolean = true,
     val searchQuery: String = "",
     val isCheckingHealth: Boolean = false,
     val healthProgress: HealthCheckProgress? = null,

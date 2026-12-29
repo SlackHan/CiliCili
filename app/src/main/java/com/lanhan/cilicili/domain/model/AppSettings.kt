@@ -52,7 +52,7 @@ data class AppSettings(
     val showResultDateAlways: Boolean = false,
     val showResultInfoHash: Boolean = false,
     // Nodes & Subscription
-    val proNodeMode: Boolean = false,
+    val proNodeMode: Boolean = true,
     val subscriptionUrl: String = SubscriptionSources.DEFAULT_URL,
     val autoSyncSubscription: Boolean = true,
     val subscriptionSyncIntervalHours: Int = DEFAULT_SYNC_INTERVAL_HOURS,

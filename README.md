@@ -32,7 +32,7 @@
 
 前往 [GitHub Releases](https://github.com/SlackHan/CiliCili/releases) 下载 `CiliCili-v<版本号>.apk`（附带 `SHA256SUMS.txt`，要求 Android 8.0 / API 26 及以上）。
 
-仓库通过 GitHub Actions 每日运行 `scripts/sync_rules.py` 探测并测活公开规则。可在应用 **「设置 → 规则与订阅」** 中一键填入以下任一官方源（也可在 **「节点 → ⋯ → 远程订阅更新」** 中设置，需开启节点专业模式）：
+仓库通过 GitHub Actions 每日运行 `scripts/sync_rules.py` 探测并测活公开规则。可在应用 **「设置 → 规则与订阅」** 中一键填入以下任一官方源（也可在 **「节点 → ⋯ → 远程订阅更新」** 中设置，默认开启节点专业模式）：
 
 - **jsDelivr CDN（国内通常更快）**：
   ```text

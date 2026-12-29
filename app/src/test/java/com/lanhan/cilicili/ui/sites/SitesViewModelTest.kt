@@ -279,6 +279,7 @@ class SitesViewModelTest {
             ),
         )
         val settingsStore = FakeSettingsStore()
+        settingsStore.setProNodeMode(false)
         val siteFetcher = FakeSiteFetcher { _, _ -> FetchResult.HttpFailure(502, "HTTP 502", 850L) }
         val vm = SitesViewModel(
             siteRuleStore = ruleStore,
@@ -363,6 +364,7 @@ class SitesViewModelTest {
             ),
         )
         val settingsStore = FakeSettingsStore()
+        settingsStore.setProNodeMode(false)
         val siteFetcher = FakeSiteFetcher { _, _ -> FetchResult.HttpFailure(502, "HTTP 502", 850L) }
         val vm = SitesViewModel(
             siteRuleStore = ruleStore,

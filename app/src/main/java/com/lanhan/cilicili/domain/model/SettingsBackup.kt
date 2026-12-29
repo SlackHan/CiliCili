@@ -61,7 +61,7 @@ data class AppSettingsBackupDto(
     val resultTitleMaxLines: Int = AppSettings.DEFAULT_RESULT_TITLE_MAX_LINES,
     val showResultDateAlways: Boolean = false,
     val showResultInfoHash: Boolean = false,
-    val proNodeMode: Boolean = false,
+    val proNodeMode: Boolean = true,
     val subscriptionUrl: String = "",
     val autoSyncSubscription: Boolean = true,
     val subscriptionSyncIntervalHours: Int = AppSettings.DEFAULT_SYNC_INTERVAL_HOURS,

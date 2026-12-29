@@ -156,7 +156,7 @@ class SettingsRepository(private val context: Context) : SettingsStore {
             resultTitleMaxLines = prefs[Keys.RESULT_TITLE_MAX_LINES] ?: AppSettings.DEFAULT_RESULT_TITLE_MAX_LINES,
             showResultDateAlways = prefs[Keys.SHOW_RESULT_DATE_ALWAYS] ?: false,
             showResultInfoHash = prefs[Keys.SHOW_RESULT_INFO_HASH] ?: false,
-            proNodeMode = prefs[Keys.PRO_NODE_MODE] ?: false,
+            proNodeMode = prefs[Keys.PRO_NODE_MODE] ?: true,
             subscriptionUrl = prefs[Keys.SUBSCRIPTION_URL] ?: DEFAULT_SUBSCRIPTION_URL,
             autoSyncSubscription = prefs[Keys.AUTO_SYNC_SUBSCRIPTION] ?: true,
             subscriptionSyncIntervalHours = prefs[Keys.SUBSCRIPTION_SYNC_INTERVAL_HOURS]
