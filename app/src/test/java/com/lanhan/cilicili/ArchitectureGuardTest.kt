@@ -212,9 +212,21 @@ class ArchitectureGuardTest {
             "SearchSiteRetryController must launch through SessionScopedJobRegistry",
             retry.contains("SessionScopedJobRegistry") && retry.contains("jobs.launch("),
         )
-        val forbidden = listOf("var searchJob", "var revealTimerJob", "var batchResolveJob", "searchJob = viewModelScope.launch")
+        val forbidden = listOf("var searchJob", "var revealTimerJob", "searchJob = viewModelScope.launch")
         val hits = forbidden.filter { viewModel.contains(it) }
         assertTrue("SearchViewModel still uses unguarded session jobs: $hits", hits.isEmpty())
+        val copyAllStart = viewModel.indexOf("fun copyAllBookmarkedMagnets()")
+        val copyAllBody = if (copyAllStart >= 0) {
+            extractBraceBlock(viewModel, viewModel.indexOf('{', copyAllStart))
+        } else {
+            ""
+        }
+        assertTrue(
+            "copyAllBookmarkedMagnets must stay independent of search-session cancelAll",
+            viewModel.contains("batchResolveJob") &&
+                copyAllBody.contains("viewModelScope.launch") &&
+                !copyAllBody.contains("sessionJobs"),
+        )
 
         val sessionLaunchTokens = listOf(
             "searchStreaming",

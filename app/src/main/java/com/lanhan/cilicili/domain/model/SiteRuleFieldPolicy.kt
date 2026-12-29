@@ -74,6 +74,45 @@ object SiteRuleFieldPolicy {
         "userModified" to ContentClass.LOCAL_RUNTIME,
     )
 
+    private val sensitiveExportHeaders = setOf(
+        "cookie",
+        "set-cookie",
+        "authorization",
+        "proxy-authorization",
+        "x-api-key",
+        "api-key",
+        "apikey",
+        "x-auth-token",
+        "x-access-token",
+        "token",
+    )
+    private val sensitiveQueryParamRegex = Regex(
+        "(?i)([?&])(apikey|api_key|passkey|token|access_token|auth|secret|key)=([^&#]*)",
+    )
+
+    fun sanitizeUrlSecrets(url: String): String {
+        if (url.isBlank() || !url.contains('?')) return url
+        return sensitiveQueryParamRegex.replace(url) { match ->
+            val prefix = match.groupValues[1]
+            val paramName = match.groupValues[2]
+            val value = match.groupValues[3]
+            if (value.startsWith("[") && value.endsWith("]")) {
+                match.value
+            } else {
+                "$prefix$paramName="
+            }
+        }
+    }
+
+    fun sanitizeForExport(rule: SiteRule): SiteRule = rule.copy(
+        mainUrl = sanitizeUrlSecrets(rule.mainUrl),
+        searchUrl = sanitizeUrlSecrets(rule.searchUrl),
+        probeUrl = sanitizeUrlSecrets(rule.probeUrl),
+        headers = rule.headers.filterKeys { key ->
+            key.trim().lowercase() !in sensitiveExportHeaders
+        },
+    )
+
     fun sameRuleContent(local: SiteRule, remote: SiteRule): Boolean {
         return local.name == remote.name &&
             local.info == remote.info &&

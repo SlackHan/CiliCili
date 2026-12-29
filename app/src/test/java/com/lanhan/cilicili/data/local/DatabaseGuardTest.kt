@@ -52,10 +52,6 @@ class DatabaseGuardTest {
             "app/src/main/java/com/lanhan/cilicili/data/local/SiteRuleRepository.kt",
             "app/src/main/java/com/lanhan/cilicili/data/local/BookmarkRepository.kt",
         )
-        val daoSources = listOf(
-            readRepoFile("app/src/main/java/com/lanhan/cilicili/data/local/SiteRuleEntity.kt"),
-            readRepoFile("app/src/main/java/com/lanhan/cilicili/data/local/BookmarkEntity.kt"),
-        ).joinToString("\n")
         val writeCall = Regex("""\b(?:dao|tombstoneDao)\??\.(upsertAll|upsert|deleteById|deleteByIds|deleteAll|deleteNonApiRules|disableByIds|insert|clearAll|updateResolvedMagnet)\(""")
         val violations = mutableListOf<String>()
         repoFiles.forEach { relative ->
@@ -63,24 +59,16 @@ class DatabaseGuardTest {
             extractFunctions(source).forEach { (name, body) ->
                 val writes = writeCall.findAll(body).map { it.groupValues[1] }.toList()
                 if (writes.size < 2) return@forEach
-                val transactional = body.contains("inTransaction") ||
-                    body.contains("withTransaction") ||
-                    writes.all { daoMethodIsTransactional(daoSources, it) }
+                val transactional = body.contains("inTransaction") || body.contains("withTransaction")
                 if (!transactional) {
                     violations += "$relative#$name writes=$writes"
                 }
             }
         }
         assertTrue(
-            "Multi-write repository methods must use inTransaction/withTransaction or DAO @Transaction:\n${violations.joinToString("\n")}",
+            "Multi-write repository methods must wrap DAO writes in inTransaction/withTransaction:\n${violations.joinToString("\n")}",
             violations.isEmpty(),
         )
-    }
-
-    private fun daoMethodIsTransactional(daoSources: String, method: String): Boolean {
-        val pattern = Regex("""((?:@\w+(?:\([^)]*\))?\s*)+)suspend fun $method\(""")
-        val match = pattern.find(daoSources) ?: return false
-        return match.groupValues[1].contains("@Transaction")
     }
 
     private fun extractFunctions(source: String): List<Pair<String, String>> {

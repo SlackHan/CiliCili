@@ -1,6 +1,7 @@
 package com.lanhan.cilicili.ui.search
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -27,22 +28,23 @@ class SessionScopedJobRegistry(
         sessionId: Long,
         block: suspend CoroutineScope.(sessionId: Long) -> Unit,
     ): Job {
+        val previous: Job?
+        val job: Job
         synchronized(lock) {
-            jobs.remove(key)?.cancel()
-        }
-        lateinit var job: Job
-        job = scope.launch {
-            if (!isCurrent(sessionId)) return@launch
-            block(sessionId)
-        }
-        synchronized(lock) {
+            previous = jobs.remove(key)
+            job = scope.launch(start = CoroutineStart.LAZY) {
+                if (!isCurrent(sessionId)) return@launch
+                block(sessionId)
+            }
             jobs[key] = job
-        }
-        job.invokeOnCompletion {
-            synchronized(lock) {
-                if (jobs[key] === job) jobs.remove(key)
+            job.invokeOnCompletion {
+                synchronized(lock) {
+                    if (jobs[key] === job) jobs.remove(key)
+                }
             }
         }
+        previous?.cancel()
+        job.start()
         return job
     }
 

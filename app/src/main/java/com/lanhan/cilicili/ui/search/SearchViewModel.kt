@@ -29,6 +29,7 @@ import com.lanhan.cilicili.domain.search.SearchRevealSnapshot
 import com.lanhan.cilicili.domain.search.SearchStreamEvent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +83,8 @@ class SearchViewModel(
 
     private val sessionJobs = SessionScopedJobRegistry(viewModelScope) { _shellState.value.searchSessionId }
     private val retryController = SearchSiteRetryController(sessionJobs, searchOrchestrator)
+    private var batchResolveJob: Job? = null
+    private var magnetResolveEpoch = 0
     private var userChangedSort = false
     private val passiveHealthTracker = PassiveSiteHealthTracker()
 
@@ -245,6 +248,7 @@ class SearchViewModel(
         }
 
         sessionJobs.cancelAll()
+        magnetResolveEpoch += 1
         _rawResults.value = emptyList()
         val settings = settingsFlow.value
         val nextSessionId = _shellState.value.searchSessionId + 1L
@@ -261,6 +265,7 @@ class SearchViewModel(
                 revealWindowElapsed = activeRevealWindowMs <= 0L,
                 revealEpoch = it.revealEpoch + 1L,
                 searchSessionId = nextSessionId,
+                resolvingDedupKey = null,
                 siteStates = prioritizedSites.map { site -> SiteExecutionState(site, SiteSearchStatus.Pending) },
             )
         }
@@ -331,7 +336,8 @@ class SearchViewModel(
 
     fun cancelSearch() {
         sessionJobs.cancelAll()
-        _shellState.update { it.copy(isSearching = false, isLoadingMore = false, revealWindowElapsed = true) }
+        magnetResolveEpoch += 1
+        _shellState.update { it.copy(isSearching = false, isLoadingMore = false, revealWindowElapsed = true, resolvingDedupKey = null) }
     }
 
     fun setSortOption(option: SortOption) {
@@ -365,6 +371,7 @@ class SearchViewModel(
 
     fun clearSearch() {
         sessionJobs.cancelAll()
+        magnetResolveEpoch += 1
         _rawResults.value = emptyList()
         val nextSessionId = _shellState.value.searchSessionId + 1L
         _revealSnapshot.value = SearchRevealSnapshot(sessionId = nextSessionId)
@@ -377,6 +384,7 @@ class SearchViewModel(
                 isLoadingMore = false,
                 revealWindowElapsed = false,
                 searchSessionId = nextSessionId,
+                resolvingDedupKey = null,
                 siteStates = emptyList(),
             )
         }
@@ -429,8 +437,8 @@ class SearchViewModel(
     }
 
     fun copyAllBookmarkedMagnets() {
-        if (sessionJobs.isActive(KEY_BATCH_RESOLVE)) return
-        sessionJobs.launch(KEY_BATCH_RESOLVE, _shellState.value.searchSessionId) {
+        if (batchResolveJob?.isActive == true) return
+        batchResolveJob = viewModelScope.launch {
             val result = resolveBookmarkedMagnetsForCopy(
                 bookmarks = bookmarksFlow.value,
                 rulesById = allRulesFlow.value.associateBy { it.id },
@@ -501,45 +509,28 @@ class SearchViewModel(
             return
         }
         val sessionId = _shellState.value.searchSessionId
+        val epoch = ++magnetResolveEpoch
         sessionJobs.launch(KEY_MAGNET, sessionId) { launchedSession ->
             _shellState.update { it.copy(resolvingDedupKey = item.dedupKey) }
-            val rulesById = allRulesFlow.value.associateBy { it.id }
-            val result = searchOrchestrator.resolveMagnet(item, rulesById)
-            if (!sessionJobs.isCurrent(launchedSession)) return@launch
-            _shellState.update { it.copy(resolvingDedupKey = null) }
+            try {
+                val rulesById = allRulesFlow.value.associateBy { it.id }
+                val result = searchOrchestrator.resolveMagnet(item, rulesById)
+                if (!sessionJobs.isCurrent(launchedSession) || epoch != magnetResolveEpoch) return@launch
 
-            when (result) {
-                is DetailResolveResult.Success -> {
-                    _rawResults.update { list ->
-                        list.map { raw ->
-                            if (raw.dedupKey == item.dedupKey) raw.copy(magnetUri = result.magnetUri, infoHash = result.infoHash ?: raw.infoHash) else raw
-                        }
+                when (result) {
+                    is DetailResolveResult.Success -> {
+                        _rawResults.update { list -> list.map { raw -> if (raw.dedupKey == item.dedupKey) raw.copy(magnetUri = result.magnetUri, infoHash = result.infoHash ?: raw.infoHash) else raw } }
+                        bookmarkStore.updateResolvedMagnet(item.dedupKey, result.magnetUri, result.infoHash)
+                        dispatchResolvedMagnet(result.magnetUri, action)
                     }
-                    // Update existing bookmark in place without resurrecting deleted entries.
-                    bookmarkStore.updateResolvedMagnet(
-                        dedupKey = item.dedupKey,
-                        magnetUri = result.magnetUri,
-                        infoHash = result.infoHash,
-                    )
-                    dispatchResolvedMagnet(result.magnetUri, action)
-                }
-                is DetailResolveResult.ChallengeRequired -> {
-                    val primary = item.primarySource
-                    _shellState.update {
-                        it.copy(
-                            cfChallengeTarget = CfChallengeTarget(
-                                siteId = primary.siteId,
-                                siteName = primary.siteName,
-                                challengeUrl = result.challengeUrl,
-                                retryItem = item,
-                                retryAction = action,
-                            ),
-                        )
+                    is DetailResolveResult.ChallengeRequired -> {
+                        val primary = item.primarySource
+                        _shellState.update { it.copy(cfChallengeTarget = CfChallengeTarget(primary.siteId, primary.siteName, result.challengeUrl, item, action)) }
                     }
+                    is DetailResolveResult.Failed -> _effects.send(SearchEffect.Message("提取磁力失败: ${result.reason}"))
                 }
-                is DetailResolveResult.Failed -> {
-                    _effects.send(SearchEffect.Message("提取磁力失败: ${result.reason}"))
-                }
+            } finally {
+                if (epoch == magnetResolveEpoch) _shellState.update { shell -> if (shell.resolvingDedupKey == item.dedupKey) shell.copy(resolvingDedupKey = null) else shell }
             }
         }
     }
@@ -634,11 +625,8 @@ class SearchViewModel(
 
     companion object {
         const val DEFAULT_BATCH_COALESCE_MS = 60L
-        private const val KEY_SEARCH = "search"
-        private const val KEY_REVEAL = "reveal"
-        private const val KEY_BATCH_RESOLVE = "batch-resolve"
-        private const val KEY_PREVIEW = "preview-files"
-        private const val KEY_MAGNET = "magnet-resolve"
+        private const val KEY_SEARCH = "search"; private const val KEY_REVEAL = "reveal"
+        private const val KEY_PREVIEW = "preview-files"; private const val KEY_MAGNET = "magnet-resolve"
         private const val KEY_CF_RETRY = "cf-retry"
     }
 }

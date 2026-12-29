@@ -1,7 +1,9 @@
 package com.lanhan.cilicili.ui.search
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -70,5 +72,37 @@ class SessionScopedJobRegistryTest {
         assertFalse(retryRan)
         assertTrue(searchRan)
         assertEquals(false, registry.isActive("retry:1"))
+    }
+
+    @Test
+    fun `eager completion does not leak a finished job`() = runTest {
+        val registry = SessionScopedJobRegistry(CoroutineScope(UnconfinedTestDispatcher(testScheduler))) { 1L }
+        var ran = false
+        registry.launch("search", 1L) { ran = true }
+        assertTrue(ran)
+        assertFalse(registry.isActive("search"))
+    }
+
+    @Test
+    fun `cancel immediately after launch wins over a not-yet-started job`() = runTest {
+        val registry = SessionScopedJobRegistry(this) { 1L }
+        var ran = false
+        registry.launch("search", 1L) { ran = true }
+        registry.cancel("search")
+        advanceUntilIdle()
+        assertFalse(ran)
+        assertFalse(registry.isActive("search"))
+    }
+
+    @Test
+    fun `relaunching a key cancels the prior job even if the first has not started`() = runTest {
+        val registry = SessionScopedJobRegistry(this) { 1L }
+        var firstRan = false
+        var secondRan = false
+        registry.launch("search", 1L) { firstRan = true }
+        registry.launch("search", 1L) { secondRan = true }
+        advanceUntilIdle()
+        assertFalse(firstRan)
+        assertTrue(secondRan)
     }
 }
