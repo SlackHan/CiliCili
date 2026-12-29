@@ -6,6 +6,7 @@ import com.lanhan.cilicili.domain.model.MinSizeFilter
 import com.lanhan.cilicili.domain.model.RawSiteResult
 import com.lanhan.cilicili.domain.model.SearchFacetFilter
 import com.lanhan.cilicili.domain.model.SortOption
+import com.lanhan.cilicili.domain.model.TitleMetadata
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -269,8 +270,7 @@ object SearchResultProcessor {
             return false
         }
         if (tags != null && facets.selectedSources.isNotEmpty() &&
-            tags.source !in facets.selectedSources &&
-            tags.hdr !in facets.selectedSources
+            !matchesSelectedSource(tags, facets.selectedSources)
         ) {
             return false
         }
@@ -293,6 +293,12 @@ object SearchResultProcessor {
             if (sub != "中字" && sub != "简中" && sub != "繁中" && sub != "双语") return false
         }
         return true
+    }
+
+    private fun matchesSelectedSource(tags: TitleMetadata, selectedSources: Set<String>): Boolean {
+        if (tags.source in selectedSources) return true
+        val hdr = tags.hdr ?: return false
+        return hdr in selectedSources || "HDR" in selectedSources
     }
 
     private fun filterAndSortWithStats(

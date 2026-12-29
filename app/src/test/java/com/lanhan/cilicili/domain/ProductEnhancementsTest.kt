@@ -50,6 +50,29 @@ class ProductEnhancementsTest {
     }
 
     @Test
+    fun `hdr facet chip matches HDR HDR10 and DV while excluding non-HDR`() {
+        val raw = listOf(
+            raw("Movie 2160p HDR", "h1"),
+            raw("Movie 2160p HDR10+", "h2"),
+            raw("Movie 2160p Dolby Vision", "h3"),
+            raw("Movie 2160p WEB-DL", "h4"),
+        )
+        val hdrFiltered = SearchResultProcessor.process(
+            rawResults = raw,
+            activeKeyword = "Movie",
+            facets = SearchFacetFilter(selectedSources = setOf("HDR")),
+        )
+        assertEquals(setOf("h1", "h2", "h3"), hdrFiltered.displayed.map { it.infoHash }.toSet())
+
+        val dvFiltered = SearchResultProcessor.process(
+            rawResults = raw,
+            activeKeyword = "Movie",
+            facets = SearchFacetFilter(selectedSources = setOf("DV")),
+        )
+        assertEquals(listOf("h3"), dvFiltered.displayed.map { it.infoHash })
+    }
+
+    @Test
     fun `safe mode hides xxx categories and title heuristics while exclude terms still work`() {
         val raw = listOf(
             raw("Ubuntu 24.04 ISO", "aaa", categories = listOf("ISO")),
