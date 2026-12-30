@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -25,6 +26,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -109,6 +111,63 @@ class SearchViewModelSessionGuardTest {
         assertTrue(effects.any { it is SearchEffect.CopyToClipboard && it.text.contains("magnet:") })
         collectState.cancel()
         collectEffects.cancel()
+    }
+
+    @Test
+    fun `superseded search cleanup does not cancel the newer reveal timer`() = runTest(dispatcher) {
+        val searchGate = CompletableDeferred<Unit>()
+        val revealWindowMs = 400L
+        val rule = testSiteRule(
+            sourceType = SiteSourceType.HTML,
+            healthStatus = SiteHealthStatus.OK,
+            searchUrl = "https://example.org/search?q=[keyword]",
+        ).copy(
+            groupExpr = "css:div.item",
+            titleExpr = "css:a",
+            urlExpr = "css:a@href",
+            magnetExpr = "",
+        )
+        val fetcher = FakeSiteFetcher { _, url ->
+            searchGate.await()
+            FetchResult.Success(
+                html = """<html><body><div class="item"><a href="https://example.org/detail/1">Ubuntu unresolved</a></div></body></html>""",
+                finalUrl = url,
+                latencyMs = 8L,
+            )
+        }
+        val vm = SearchViewModel(
+            siteRuleStore = FakeSiteRuleStore(listOf(rule)),
+            settingsStore = FakeSettingsStore(),
+            bookmarkStore = FakeBookmarkStore(),
+            searchHistoryStore = FakeSearchHistoryStore(),
+            sessionStore = FakeSessionStore(),
+            searchOrchestrator = SearchOrchestrator(fetcher),
+            computeDispatcher = dispatcher,
+            batchCoalesceMs = 0L,
+            revealWindowMs = revealWindowMs,
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.submitSearch("alpha")
+        runCurrent()
+        assertTrue(vm.uiState.value.isSearching)
+        assertFalse(vm.uiState.value.revealWindowElapsed)
+
+        vm.submitSearch("beta")
+        runCurrent()
+        assertEquals("beta", vm.uiState.value.activeKeyword)
+        assertTrue(vm.uiState.value.isSearching)
+        assertFalse(vm.uiState.value.revealWindowElapsed)
+
+        advanceTimeBy(revealWindowMs)
+        runCurrent()
+        assertTrue(vm.uiState.value.isSearching)
+        assertTrue(vm.uiState.value.revealWindowElapsed)
+
+        searchGate.complete(Unit)
+        advanceUntilIdle()
+        collectJob.cancel()
     }
 
     private fun viewModel(

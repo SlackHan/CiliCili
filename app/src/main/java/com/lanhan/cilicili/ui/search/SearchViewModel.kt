@@ -296,8 +296,8 @@ class SearchViewModel(
                     if (sessionJobs.isCurrent(sessionId)) handleStreamEvent(event)
                 }
             } finally {
-                sessionJobs.cancel(KEY_REVEAL)
                 if (sessionJobs.isCurrent(sessionId)) {
+                    sessionJobs.cancel(KEY_REVEAL)
                     _shellState.update { it.copy(isSearching = false, revealWindowElapsed = true) }
                 }
             }
