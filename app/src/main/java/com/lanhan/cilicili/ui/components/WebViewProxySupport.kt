@@ -6,7 +6,8 @@ import androidx.webkit.ProxyConfig as WebkitProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import com.lanhan.cilicili.domain.model.ProxyConfig
-import com.lanhan.cilicili.domain.model.ProxyMode
+import com.lanhan.cilicili.domain.model.ProxyUri
+import com.lanhan.cilicili.domain.model.toProxyUri
 import java.util.concurrent.Executor
 
 /**
@@ -18,6 +19,8 @@ internal object WebViewProxySupport {
         executor: Executor = Executor { command ->
             Handler(Looper.getMainLooper()).post(command)
         },
+        bypassPrivateNetworks: Boolean = true,
+        proxyBypassList: String = "",
         onApplied: (Boolean) -> Unit = {},
     ) {
         if (!proxyConfig.isActive) {
@@ -32,10 +35,8 @@ internal object WebViewProxySupport {
             onApplied(false)
             return
         }
-        val builder = WebkitProxyConfig.Builder()
-            .addProxyRule(rule)
-            .addBypassRule("localhost")
-            .addBypassRule("127.0.0.1")
+        val builder = WebkitProxyConfig.Builder().addProxyRule(rule)
+        ProxyUri.webViewBypassRules(bypassPrivateNetworks, proxyBypassList).forEach { builder.addBypassRule(it) }
         val started = runCatching {
             ProxyController.getInstance().setProxyOverride(builder.build(), executor) {
                 onApplied(true)
@@ -62,19 +63,7 @@ internal object WebViewProxySupport {
         if (!started) onCleared()
     }
 
-    internal fun proxyRule(proxyConfig: ProxyConfig): String? {
-        if (!proxyConfig.isActive) return null
-        val scheme = when (proxyConfig.mode) {
-            ProxyMode.HTTP -> "http"
-            ProxyMode.SOCKS5 -> "socks5"
-            ProxyMode.DIRECT -> return null
-        }
-        val host = bracketIpv6Host(proxyConfig.host.trim())
-        return "$scheme://$host:${proxyConfig.port}"
-    }
+    internal fun proxyRule(proxyConfig: ProxyConfig): String? = proxyConfig.toProxyUri()
 
-    internal fun bracketIpv6Host(host: String): String {
-        if (host.isEmpty() || host.startsWith("[")) return host
-        return if (host.contains(':')) "[$host]" else host
-    }
+    internal fun bracketIpv6Host(host: String): String = ProxyUri.bracketIpv6Host(host)
 }

@@ -81,6 +81,30 @@
       ]
     },
     {
+      "id": "contains-pseudo-title",
+      "description": ":contains() on nested title text, rewritten to :-soup-contains() on Python",
+      "html": "<html><body><div class=\"item\"><span class=\"tag\">Linux ISO</span><a href=\"https://example.org/linux\">Linux Mint</a></div><div class=\"item\"><span class=\"tag\">Windows</span><a href=\"https://example.org/win\">Windows ISO</a></div></body></html>",
+      "baseUrl": "https://example.org/",
+      "requestUrl": "https://example.org/search",
+      "expressionModel": {
+        "group": "css:div.item:contains(Mint)",
+        "title": "css:a",
+        "date": "",
+        "size": "",
+        "url": "css:a@href",
+        "magnet": ""
+      },
+      "expected": [
+        {
+          "title": "Linux Mint",
+          "date": "",
+          "size": "",
+          "url": "https://example.org/linux",
+          "magnet": ""
+        }
+      ]
+    },
+    {
       "id": "contains-pseudo",
       "description": ":contains() text filter, rewritten to :-soup-contains() on Python",
       "html": "<html><body><div class=\"item\"><span class=\"tag\">Linux ISO</span><a href=\"https://example.org/linux\">Linux Mint</a></div><div class=\"item\"><span class=\"tag\">Windows</span><a href=\"https://example.org/win\">Windows ISO</a></div></body></html>",
@@ -241,6 +265,22 @@
           "magnet": ""
         }
       ]
+    }
+  ],
+  "filesCases": [
+    {
+      "id": "detail-files-css-list",
+      "html": "<html><body><ul class=\"files\"><li>movie.mkv</li><li>readme.txt</li></ul></body></html>",
+      "detailUrl": "https://example.org/detail/1",
+      "files": "css:ul.files li",
+      "expected": ["movie.mkv", "readme.txt"]
+    },
+    {
+      "id": "detail-files-contains",
+      "html": "<html><body><table><tr><td class=\"fname\">keep.mkv</td></tr><tr><td class=\"fname\">skip.nfo</td></tr></table></body></html>",
+      "detailUrl": "https://example.org/detail/2",
+      "files": "css:td.fname:contains(keep)",
+      "expected": ["keep.mkv"]
     }
   ],
   "rejectCases": [

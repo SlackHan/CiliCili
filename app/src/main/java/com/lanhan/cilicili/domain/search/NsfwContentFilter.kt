@@ -3,6 +3,7 @@ package com.lanhan.cilicili.domain.search
 import com.lanhan.cilicili.domain.model.AggregatedMagnetItem
 import com.lanhan.cilicili.domain.model.RawSiteResult
 import com.lanhan.cilicili.domain.model.TitleMetadata
+import com.lanhan.cilicili.domain.model.TitleTag
 
 /**
  * Heuristic NSFW detector using Newznab XXX category ranges plus title/source tokens.
@@ -35,7 +36,7 @@ object NsfwContentFilter {
             categories.forEach { append(it).append(' ') }
         }
         if (NSFW_TOKEN_REGEX.containsMatchIn(haystack)) return true
-        return titleTags.mediaType == "成人"
+        return TitleTag.fromLabel(titleTags.mediaType) == TitleTag.MEDIA_ADULT
     }
 
     internal fun isNsfwCategory(raw: String): Boolean {

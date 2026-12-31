@@ -104,6 +104,26 @@ class SelectorCompatTest(unittest.TestCase):
                 if case["expressionModel"].get("magnet"):
                     self.assertEqual(want.get("magnet", ""), row["magnet"], f"{case['id']} magnet")
 
+    def test_shared_fixture_detail_files_selectors_extract_expected_names(self) -> None:
+        cases = self.fixture.get("filesCases") or []
+        self.assertGreater(len(cases), 0)
+        parser_name = "lxml" if validators.lxml_html is not None else "html.parser"
+        for case in cases:
+            expr = str(case.get("files") or "")
+            self.assertTrue(expr.lower().startswith("css:"), f"{case['id']} files expr must be css:")
+            compiled = _compile_css_expr(expr)
+            soup = BeautifulSoup(case["html"], parser_name)
+            names = [node.get_text(" ", strip=True) for node in soup.select(compiled)]
+            names = [name for name in names if name]
+            # Preserve encounter order while dropping duplicates, matching Android parseDetailFiles.
+            deduped: list[str] = []
+            for name in names:
+                if name not in deduped:
+                    deduped.append(name)
+            self.assertEqual(case.get("expected") or [], deduped, f"{case['id']} files")
+            ok, msg = validators.is_valid_detail_files_selector({"files": expr})
+            self.assertTrue(ok, f"{case['id']} files selector rejected by prober/validators: {msg}")
+
     def test_shared_fixture_reject_cases_fail_soupsieve_compile(self) -> None:
         cases = self.fixture.get("rejectCases") or []
         self.assertGreater(len(cases), 0)
@@ -131,6 +151,9 @@ class SelectorCompatTest(unittest.TestCase):
         normalized = validators._normalize_soup_selector(raw)
         self.assertEqual("div.item:-soup-contains(Linux)", normalized)
         soupsieve.compile(normalized)
+        nested = "div.item:contains(Mint)"
+        self.assertEqual("div.item:-soup-contains(Mint)", validators._normalize_soup_selector(nested))
+        soupsieve.compile(validators._normalize_soup_selector(nested))
 
     def test_bundled_and_live_css_expressions_compile_on_soupsieve(self) -> None:
         for path in (DEFAULT_RULES_PATH, LIVE_RULES_PATH):

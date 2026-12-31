@@ -1,0 +1,39 @@
+{
+  "parserCases": [
+    { "id": "positive-4k-bluray-hevc-zh", "title": "流浪地球 2160p BluRay HEVC 中文字幕", "expect": { "resolution": "4K", "source": "BluRay", "codec": "HEVC", "subtitle": "中字" } },
+    { "id": "positive-hdr", "title": "Movie 2160p HDR", "expect": { "resolution": "4K", "hdr": "HDR" } },
+    { "id": "positive-hdr10", "title": "Movie 2160p HDR10+", "expect": { "resolution": "4K", "hdr": "HDR10" } },
+    { "id": "positive-dv", "title": "Movie 2160p Dolby Vision", "expect": { "resolution": "4K", "hdr": "DV" } },
+    { "id": "positive-chs", "title": "Show CHS", "expect": { "subtitle": "简中" } },
+    { "id": "positive-cht", "title": "Show CHT", "expect": { "subtitle": "繁中" } },
+    { "id": "positive-h265-dot", "title": "Film 1080p H.265", "expect": { "resolution": "1080p", "codec": "HEVC" } },
+    { "id": "positive-h264-dot", "title": "Film 1080p H.264", "expect": { "resolution": "1080p", "codec": "H.264" } },
+    { "id": "positive-webdl", "title": "Show 1080p WEB-DL", "expect": { "resolution": "1080p", "source": "WEB-DL" } },
+    { "id": "negative-8gb-not-subtitle", "title": "Ubuntu 8GB ISO", "expect": { "subtitle": null, "mediaType": "镜像" } },
+    { "id": "negative-16gb-not-subtitle", "title": "Movie 16GB", "expect": { "subtitle": null } },
+    { "id": "negative-rgb-not-subtitle", "title": "RGB lighting pack", "expect": { "subtitle": null } },
+    { "id": "negative-watchtower-not-subtitle", "title": "Watchtower S01", "expect": { "subtitle": null } },
+    { "id": "negative-epochs-not-subtitle", "title": "Epochs documentary", "expect": { "subtitle": null } }
+  ],
+  "nsfwCases": [
+    { "id": "positive-xxx-category", "title": "hello", "categories": ["6001"], "expectNsfw": true },
+    { "id": "positive-xxx-label", "title": "plain", "categories": ["XXX"], "expectNsfw": true },
+    { "id": "positive-cjk-av", "title": "日本AV女优合集", "categories": [], "expectNsfw": true },
+    { "id": "positive-adult-media-tag", "title": "plain title", "categories": [], "mediaType": "成人", "expectNsfw": true },
+    { "id": "negative-young-adult-category", "title": "Young Adult novel", "categories": ["Books/Young Adult"], "expectNsfw": false },
+    { "id": "negative-plain-title", "title": "plain title", "categories": [], "expectNsfw": false },
+    { "id": "negative-ubuntu", "title": "Ubuntu", "categories": ["2000"], "expectNsfw": false }
+  ],
+  "facetCases": [
+    { "id": "hdr-chip-matches-hdr", "title": "Movie 2160p HDR", "selectedSources": ["HDR"], "expectMatch": true },
+    { "id": "hdr-chip-matches-hdr10", "title": "Movie 2160p HDR10+", "selectedSources": ["HDR"], "expectMatch": true },
+    { "id": "hdr-chip-matches-dv", "title": "Movie 2160p Dolby Vision", "selectedSources": ["HDR"], "expectMatch": true },
+    { "id": "hdr-chip-rejects-sdr", "title": "Movie 2160p WEB-DL", "selectedSources": ["HDR"], "expectMatch": false },
+    { "id": "dv-chip-matches-only-dv", "title": "Movie 2160p Dolby Vision", "selectedSources": ["DV"], "expectMatch": true },
+    { "id": "dv-chip-rejects-hdr10", "title": "Movie 2160p HDR10+", "selectedSources": ["DV"], "expectMatch": false },
+    { "id": "bluray-chip", "title": "Movie 1080p BluRay", "selectedSources": ["BluRay"], "expectMatch": true },
+    { "id": "1080p-chip", "title": "Show 1080p WEB-DL", "selectedResolutions": ["1080p"], "expectMatch": true },
+    { "id": "chinese-sub-chip", "title": "Show 1080p 中字", "chineseSubtitleOnly": true, "expectMatch": true },
+    { "id": "english-sub-not-chinese-chip", "title": "Show 1080p English sub", "chineseSubtitleOnly": true, "expectMatch": false }
+  ]
+}

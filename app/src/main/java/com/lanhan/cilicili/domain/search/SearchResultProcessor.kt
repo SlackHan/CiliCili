@@ -7,6 +7,7 @@ import com.lanhan.cilicili.domain.model.RawSiteResult
 import com.lanhan.cilicili.domain.model.SearchFacetFilter
 import com.lanhan.cilicili.domain.model.SortOption
 import com.lanhan.cilicili.domain.model.TitleMetadata
+import com.lanhan.cilicili.domain.model.TitleTag
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -265,7 +266,7 @@ object SearchResultProcessor {
             facets.chineseSubtitleOnly
         val tags = if (needsTagFilter) item.titleTags else null
         if (tags != null && facets.selectedResolutions.isNotEmpty() &&
-            tags.resolution !in facets.selectedResolutions
+            !matchesSelectedResolution(tags, facets.selectedResolutions)
         ) {
             return false
         }
@@ -275,7 +276,7 @@ object SearchResultProcessor {
             return false
         }
         if (tags != null && facets.selectedMediaTypes.isNotEmpty() &&
-            tags.mediaType !in facets.selectedMediaTypes
+            !matchesSelectedMediaType(tags, facets.selectedMediaTypes)
         ) {
             return false
         }
@@ -289,16 +290,28 @@ object SearchResultProcessor {
             return false
         }
         if (tags != null && facets.chineseSubtitleOnly) {
-            val sub = tags.subtitle.orEmpty()
-            if (sub != "中字" && sub != "简中" && sub != "繁中" && sub != "双语") return false
+            val subtitleTag = TitleTag.fromLabel(tags.subtitle)
+            if (subtitleTag?.isChineseSubtitle() != true) return false
         }
         return true
     }
 
+    private fun matchesSelectedResolution(tags: TitleMetadata, selected: Set<String>): Boolean {
+        val tag = TitleTag.fromLabel(tags.resolution) ?: return tags.resolution in selected
+        return selected.any { tag.matchesResolutionChip(it) }
+    }
+
     private fun matchesSelectedSource(tags: TitleMetadata, selectedSources: Set<String>): Boolean {
-        if (tags.source in selectedSources) return true
-        val hdr = tags.hdr ?: return false
-        return hdr in selectedSources || "HDR" in selectedSources
+        val sourceTag = TitleTag.fromLabel(tags.source)
+        val hdrTag = TitleTag.fromLabel(tags.hdr)
+        return selectedSources.any { chip ->
+            sourceTag?.matchesSourceChip(chip) == true || hdrTag?.matchesSourceChip(chip) == true
+        }
+    }
+
+    private fun matchesSelectedMediaType(tags: TitleMetadata, selected: Set<String>): Boolean {
+        val tag = TitleTag.fromLabel(tags.mediaType) ?: return tags.mediaType in selected
+        return selected.any { tag.matchesMediaChip(it) }
     }
 
     private fun filterAndSortWithStats(

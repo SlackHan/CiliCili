@@ -45,6 +45,27 @@ class SelectorCompatTest {
     }
 
     @Test
+    fun `shared fixture detail files selectors extract expected names on Android parser`() {
+        val fixture = loadFixture()
+        assertTrue("Shared fixture must contain detail files cases", fixture.filesCases.isNotEmpty())
+        fixture.filesCases.forEach { case ->
+            val rule = SiteRule.fromDto(
+                SiteRuleDto(
+                    id = 10998,
+                    name = case.id,
+                    sourceType = "HTML",
+                    request = SiteRequestDto(mainUrl = case.detailUrl, searchUrl = case.detailUrl),
+                    expressionModel = ExpressionModelDto(files = case.files),
+                ),
+                sortOrder = 0,
+            )
+            compileCssExpressions(rule, case.id)
+            val files = HtmlSiteParser.parseDetailFiles(rule, case.html, case.detailUrl).map { it.name }
+            assertEquals("Case ${case.id} files", case.expected, files)
+        }
+    }
+
+    @Test
     fun `shared fixture reject cases fail the compatibility guard or Jsoup compile`() {
         val fixture = loadFixture()
         assertTrue("Shared fixture must contain reject cases", fixture.rejectCases.isNotEmpty())
@@ -219,8 +240,18 @@ class SelectorCompatTest {
 @Serializable
 private data class SelectorCompatFixture(
     val validCases: List<ValidCase> = emptyList(),
+    val filesCases: List<FilesCase> = emptyList(),
     val rejectCases: List<RejectCase> = emptyList(),
     val guardAcceptCases: List<GuardAcceptCase> = emptyList(),
+)
+
+@Serializable
+private data class FilesCase(
+    val id: String,
+    val html: String,
+    val detailUrl: String,
+    val files: String,
+    val expected: List<String> = emptyList(),
 )
 
 @Serializable
