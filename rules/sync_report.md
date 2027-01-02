@@ -1,6 +1,6 @@
 # CiliCili 规则同步与测活报告
 
-- 更新时间 (UTC): `2027-01-01 01:06:35`
+- 更新时间 (UTC): `2027-01-02 01:01:37`
 - 候选总数: `25`
 - 通过真解析测活 / 去重后保留输出: `17` / `13`（去重 `4`）
 - 剔除分布: Cloudflare 盾 `5` · 假200/解析无结果 `1` · HTTP 错误 `2` · 网络异常 `0`
@@ -29,28 +29,28 @@
 
 | ID | 名称 | 类型 | 状态 | 耗时 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| 10002 | 磁力引擎搜索 | HTML | 可用 | 741ms | 解析命中 10 条 · 详情页磁力可用 |
-| 10007 | ØMagnet | HTML | 可用 | 478ms | 解析命中 29 条 · 详情页磁力可用 |
-| 10027 | 磁力多 | HTML | 可用 | 737ms | 解析命中 12 条 |
-| 10032 | 天天磁力 | HTML | 可用 | 695ms | 解析命中 15 条 |
-| 10041 | 磁力片 | HTML | 可用 | 230ms | 解析命中 12 条 |
-| 10101 | 海盗湾 API | JSON_API | 剔除 | 39ms | HTTP 403 Cloudflare 盾 |
-| 10102 | Nyaa 动漫 RSS | RSS | 可用 | 518ms | 解析命中 75 条 (词:frieren) |
-| 10103 | 动漫花园 RSS | RSS | 可用 | 1023ms | 解析命中 500 条 (词:frieren) |
-| 10105 | Torrents-CSV API | JSON_API | 可用 | 324ms | 解析命中 25 条 |
-| 10106 | SolidTorrents API | JSON_API | 剔除 | 302ms | HTTP 521 |
-| 10107 | BT4G 磁力 RSS | RSS | 可用 | 169ms | 解析命中 15 条 |
-| 10108 | YTS 影视 API | JSON_API | 可用 | 457ms | 解析命中 1 条 (探针页) |
-| 10109 | 蜜柑计划 RSS | RSS | 可用 | 487ms | 解析命中 100 条 (词:frieren) |
-| 10110 | TokyoTosho RSS | RSS | 可用 | 1342ms | 解析命中 149 条 (词:frieren) |
-| 10111 | Knaben 多站聚合 | HTML | 可用 | 435ms | 解析命中 30 条 |
-| 10201 | Uindex | HTML | 剔除 | 46ms | HTTP 403 Cloudflare 盾 |
-| 10202 | Nyaa.si | HTML | 去重跳过 | 1932ms | 解析命中 30 条 (词:frieren) [镜像:https://nyaa.wiki]（与优先源 [Nyaa 动漫 RSS #10102] 重复） |
-| 10203 | Tokyo Toshokan | HTML | 去重跳过 | 666ms | 解析命中 15 条 (词:frieren) [镜像:https://www.tokyotosho.se]（与优先源 [TokyoTosho RSS #10110] 重复） |
-| 10204 | dmhy | HTML | 去重跳过 | 149ms | 解析命中 30 条 (词:frieren)（与优先源 [动漫花园 RSS #10103] 重复） |
-| 10205 | LimeTorrents | HTML | 剔除 | 51ms | HTTP 403 Cloudflare 盾 |
-| 10206 | The Pirate Bay | JSON_API | 剔除 | 12ms | HTTP 403 Cloudflare 盾 |
-| 10207 | 1337x | HTML | 剔除 | 37ms | HTTP 403 Cloudflare 盾 |
-| 10208 | ACG.RIP | HTML | 剔除 | 550ms | HTML 命中 30 组但未解析到有效条目 |
-| 10209 | 0Magnet | HTML | 去重跳过 | 684ms | 解析命中 29 条 · 详情页磁力可用（与优先源 [ØMagnet #10007] 重复） |
-| 10210 | Magnet Cat | HTML | 剔除 | 27ms | HTTP 403 |
+| 10002 | 磁力引擎搜索 | HTML | 可用 | 585ms | 解析命中 10 条 · 详情页磁力可用 |
+| 10007 | ØMagnet | HTML | 可用 | 579ms | 解析命中 29 条 · 详情页磁力可用 |
+| 10027 | 磁力多 | HTML | 可用 | 1200ms | 解析命中 12 条 |
+| 10032 | 天天磁力 | HTML | 可用 | 1203ms | 解析命中 15 条 |
+| 10041 | 磁力片 | HTML | 可用 | 118ms | 解析命中 12 条 |
+| 10101 | 海盗湾 API | JSON_API | 剔除 | 77ms | HTTP 403 Cloudflare 盾 |
+| 10102 | Nyaa 动漫 RSS | RSS | 可用 | 1355ms | 解析命中 75 条 (词:frieren) |
+| 10103 | 动漫花园 RSS | RSS | 可用 | 750ms | 解析命中 500 条 (词:frieren) |
+| 10105 | Torrents-CSV API | JSON_API | 可用 | 483ms | 解析命中 25 条 |
+| 10106 | SolidTorrents API | JSON_API | 剔除 | 468ms | HTTP 404 |
+| 10107 | BT4G 磁力 RSS | RSS | 可用 | 272ms | 解析命中 15 条 |
+| 10108 | YTS 影视 API | JSON_API | 可用 | 493ms | 解析命中 1 条 (探针页) |
+| 10109 | 蜜柑计划 RSS | RSS | 可用 | 864ms | 解析命中 100 条 (词:frieren) |
+| 10110 | TokyoTosho RSS | RSS | 可用 | 1556ms | 解析命中 149 条 (词:frieren) |
+| 10111 | Knaben 多站聚合 | HTML | 可用 | 639ms | 解析命中 30 条 |
+| 10201 | Uindex | HTML | 剔除 | 60ms | HTTP 403 Cloudflare 盾 |
+| 10202 | Nyaa.si | HTML | 去重跳过 | 1935ms | 解析命中 30 条 (词:frieren) [镜像:https://nyaa.wiki]（与优先源 [Nyaa 动漫 RSS #10102] 重复） |
+| 10203 | Tokyo Toshokan | HTML | 去重跳过 | 820ms | 解析命中 15 条 (词:frieren) [镜像:https://www.tokyotosho.se]（与优先源 [TokyoTosho RSS #10110] 重复） |
+| 10204 | dmhy | HTML | 去重跳过 | 172ms | 解析命中 30 条 (词:frieren)（与优先源 [动漫花园 RSS #10103] 重复） |
+| 10205 | LimeTorrents | HTML | 剔除 | 142ms | HTTP 403 Cloudflare 盾 |
+| 10206 | The Pirate Bay | JSON_API | 剔除 | 40ms | HTTP 403 Cloudflare 盾 |
+| 10207 | 1337x | HTML | 剔除 | 91ms | HTTP 403 Cloudflare 盾 |
+| 10208 | ACG.RIP | HTML | 剔除 | 1167ms | HTML 命中 30 组但未解析到有效条目 |
+| 10209 | 0Magnet | HTML | 去重跳过 | 668ms | 解析命中 29 条 · 详情页磁力可用（与优先源 [ØMagnet #10007] 重复） |
+| 10210 | Magnet Cat | HTML | 剔除 | 93ms | HTTP 403 |
